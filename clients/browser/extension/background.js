@@ -119,7 +119,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   show();
 });
 
-setInterval(() => { for (const h of helpers) h.peek(); }, 1000);
+setInterval(() => { for (const h of helpers) h.peek(); }, 250); // as often as the desktop client captures (fps 4)
 
 function used(u) {
   if (!u?.model_calls) return "";
@@ -570,12 +570,14 @@ function helper(n) {
   }
 
   // Between lines: pages go on loading, and the preview should show it.
+  let peeking = false; // a slow look must not leave more waiting ahead of the next line
   function peek() {
-    if (!busy() || s.ask || dialog()) return;
+    if (peeking || !busy() || s.ask || dialog()) return;
+    peeking = true;
     line(async () => {
       const tab = s.current != null && (await chrome.tabs.get(s.current).catch(() => null));
       if (tab && web(tab.url) && (await inPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
-    });
+    }).finally(() => (peeking = false));
   }
 
   async function rest() { // nothing to do: let go of the pages, and the debugging bar with them
