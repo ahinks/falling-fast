@@ -115,7 +115,7 @@ async def _replay(brain, routine: Routine | Replay) -> RunResult | None:
             return RunResult("stopped")  # _wait_frames gives up on the kill switch too: a stop, not a hold
         if why is not None:
             return RunResult("error", error=f"the app stopped sending the screen: {why}")
-        if step.action == "plan":
+        if step.action == "plan" or brain.added.new:  # a model, not a replay, follows new words
             return None
         learned = isinstance(step, Bound)
         cmd, frame, table = await _later(
@@ -135,6 +135,8 @@ async def _replay(brain, routine: Routine | Replay) -> RunResult | None:
             # the send: it was never sent, so the replay neither moves on nor
             # counts it as done.
             return RunResult("stopped")
+        if brain.added.new and not error and timing.extra.get("verdict") == "deny":
+            return None  # asked about this step, the user said something else
         if brain.killswitch.stopped or timing.extra.get("verdict") not in ("allow", "confirm"):
             return RunResult("stopped", "routine action refused")
         if error and _halted(session, brain):
@@ -158,7 +160,7 @@ async def _replay(brain, routine: Routine | Replay) -> RunResult | None:
                 return RunResult("stopped") if _stopped(session, brain) else None  # it did nothing this time
     if _stopped(session, brain):
         return RunResult("stopped")  # after the last step: never reported as done
-    if getattr(routine, "ends", ""):
+    if getattr(routine, "ends", "") or brain.added.new:
         return None  # the model reads the answer, or does the rest
     summary = "Done, the same way as last time." if isinstance(routine, Replay) else "Routine finished"
     result = RunResult("done", summary, commands=len(routine.steps), timings=brain.timings)

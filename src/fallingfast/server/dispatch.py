@@ -193,6 +193,7 @@ class WireGate(SafetyGate):
         dialog = "" if target else element_dialog(command_element(cmd) or {})
         if dialog:  # OK to what: the box's own words
             what += f" in dialog {quote(dialog[:200])}"
+        s.asking = key
         approved = await s.request(
             key,
             "confirm.request",
@@ -202,6 +203,7 @@ class WireGate(SafetyGate):
             summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
             countdown_s=60,
         )
+        s.asking = None
         await s.label("Working")
         return approved is True
 
@@ -593,7 +595,9 @@ class SessionBrain(Brain):
             # A previous click may have succeeded. Its screen cannot verify the refused step.
             self._refused_turn = True
             self.interrupt("command rejected")
-            if error == "stale_target":
+            if not error and self.added.new:
+                pass  # the user answered the question with other words: the task goes on with those
+            elif error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
             elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:

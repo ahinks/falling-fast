@@ -84,6 +84,9 @@ pub struct InputTextAppend {
     /// The explicit Run button: the text names a routine, never a new prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_only: Option<bool>,
+    /// Words for the running task, which reads them before its next step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add: Option<bool>,
     /// The Mac app's on-device transcript of a push to talk the brain could
     /// not transcribe: handled as speech.
     #[serde(default, skip_serializing_if = "Option::is_none")]

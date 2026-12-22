@@ -158,6 +158,8 @@ pub enum Said {
 enum Command {
     /// A request (and how it was said); it starts a task in this generation.
     Text(String, Said, u64),
+    /// Words for the task that runs, in its generation.
+    Add(String, Said),
     Audio(Vec<u8>),
     /// End of push to talk; with a generation it starts a task.
     EndAudio {
@@ -297,6 +299,11 @@ impl AssistantHandle {
     pub fn send_said(&self, text: &str, said: Said) {
         let generation = self.new_generation();
         self.send(Command::Text(text.to_string(), said, generation));
+    }
+
+    /// Words for the running task, which reads them before its next step.
+    pub fn add_words(&self, text: &str, said: Said) {
+        self.send(Command::Add(text.to_string(), said));
     }
 
     /// Push-to-talk audio, PCM16 24 kHz mono.
@@ -575,7 +582,7 @@ impl Worker {
                     self.stop.store(false, Ordering::SeqCst);
                 }
                 // No session: no pill to answer, no one to hear the audio.
-                Msg::Command(Command::Confirm(..) | Command::Learn(_) | Command::Audio(_)) => {}
+                Msg::Command(Command::Add(..) | Command::Confirm(..) | Command::Learn(_) | Command::Audio(_)) => {}
                 Msg::Command(Command::Text(_, _, g)) => {
                     generation.set(g);
                     self.disconnected(generation);
@@ -709,6 +716,17 @@ impl Worker {
                 }
                 .map_err(lost)
             }
+            Command::Add(text, said) => s
+                .client
+                .add_words(
+                    &text,
+                    match said {
+                        Said::Typed => serde_json::json!({}),
+                        Said::Transcript(id) => serde_json::json!({ "transcript_id": id }),
+                        Said::Spoken => serde_json::json!({ "modality": "voice" }),
+                    },
+                )
+                .map_err(lost),
             Command::Audio(pcm) => s.client.send_audio(&pcm).map_err(lost),
             Command::EndAudio {
                 transcribe_only,
@@ -817,6 +835,8 @@ impl Worker {
                 }
             }
             BrainEvent::Error(e) if e.code == "audio" => emit(AssistantEvent::AudioFailed(e.message)),
+            // About the words, not the task they were for.
+            BrainEvent::Error(e) if e.code == "cannot_add" => emit(AssistantEvent::Error(e.message)),
             BrainEvent::Error(e) => {
                 emit(AssistantEvent::Error(e.message));
                 if s.task.running() {

@@ -44,6 +44,9 @@ pub enum Route {
     Run(AssistantId, String),
     /// The assistant is busy; the request waits at this position (from 1).
     Queue(AssistantId, usize),
+    /// Words that change the task this assistant is on; its brain reads them
+    /// before the next step.
+    Add(AssistantId, String),
     /// A hearing check while busy: the app answers it, the brain never sees it.
     AnswerHearing(AssistantId),
     /// A parallel request on a new assistant, or on a reused extra one that
@@ -218,6 +221,9 @@ impl Coordinator {
         // Answered at once, also in a busy assistant's card; it never queues.
         if a.is_busy() && cue::is_hearing_check(&request) {
             return Route::AnswerHearing(a.id);
+        }
+        if a.is_busy() && cue::changes_task(&request) {
+            return Route::Add(a.id, request);
         }
         run_or_queue(a, request, now)
     }
@@ -412,6 +418,16 @@ fn run_or_queue(a: &mut Assistant, request: String, now: f64) -> Route {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_goes_to_the_running_task_and_runs_as_a_request_without_one() {
+        let mut c = Coordinator::new(Mode::DryRun);
+        let change = "actually, the blue one";
+        assert_eq!(c.route(change, None, 1.0), Route::Run(FIRST, change.into()));
+        assert_eq!(c.route(change, None, 2.0), Route::Add(FIRST, change.into()));
+        assert_eq!(c.assistant(FIRST).expect("open").queued(), 0);
+        assert_eq!(c.route("then close Mail", None, 3.0), Route::Queue(FIRST, 1));
+    }
 
     const FIRST: AssistantId = AssistantId(0);
     const SECOND: AssistantId = AssistantId(1);
@@ -989,6 +1005,7 @@ mod tests {
                                     prop_assert_eq!(Some(id), receiver);
                                     prop_assert!(receiver_busy);
                                 }
+                                Route::Add(..) => prop_assert!(false, "none of these change a task"),
                                 Route::Refuse(_) => {}
                             }
                         }

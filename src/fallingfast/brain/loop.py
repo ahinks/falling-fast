@@ -62,6 +62,7 @@ from ..types import Frame
 from ..usage import UsageSink, usage_kw
 from ..verdict import LoopGuard
 from ..platforms import resolve_platform
+from .added import Added
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -492,6 +493,8 @@ class Brain:
         # User takeovers that were not ignored: the CLI stops a type line
         # when this changes while it types (Executor.user_event_count).
         self.takeovers = 0
+        self._waited_for = 0  # takeovers the loop has waited out
+        self.added = Added()  # words the user adds while the task runs
         self.task_from_partial = False
         self._done_summary: str | None = None
         self._last_dispatch_t: float | None = None
@@ -2465,10 +2468,12 @@ class Brain:
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
+        self.added.wake = lambda: self.interrupt("new words")
         turn = await self._turns(result, 0, start)
-        while self._take_over(result):
+        while self._more_to_do(result) or self._take_over(result):
             result = RunResult("max_turns", commands=result.commands)
             turn = await self._turns(result, turn, start)
+        self.added.open = False
         result.turns = turn
         # Clocks still waiting for a screen change are not worth waiting for.
         for w in self._watchers:
@@ -2513,11 +2518,15 @@ class Brain:
                 released = self.executor.release_all()
                 if released:
                     self.print(f"released held input: {' '.join(e.describe() for e in released)}")
-                self.print("interrupted: waiting for the user to be idle for 1.5 s")
-                while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
-                    await asyncio.sleep(0.1)
+                if not self.added.new or self.takeovers != self._waited_for:
+                    self.print("interrupted: waiting for the user to be idle for 1.5 s")
+                    while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
+                        await asyncio.sleep(0.1)
+                    self.feedback.append("The user interrupted; re-check the screen before acting.")
+                self._waited_for = self.takeovers
                 self.interrupted.clear()
-                self.feedback.append("The user interrupted; re-check the screen before acting.")
+            if self.added.new:
+                self._read_added()
             if (why := await self._wait_frames()) is not None:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
@@ -2711,6 +2720,22 @@ class Brain:
             if self._after_repeat(changes0, result):
                 break
         return turn
+
+    def _read_added(self) -> None:
+        """The task from here on is what was asked and what the user added."""
+        self.task = self.added.join(self.task)
+        self.recording = None  # these steps are not how the first request alone is done
+        self._done_summary = None
+        self.feedback.append(
+            "The user just added to the task, see its last line. Lines of your last reply that had not run "
+            "were dropped. Go on from the screen as it is."
+        )
+        self.print("the user added to the task")
+        self._log("added", count=self.added.count)
+
+    def _more_to_do(self, result: RunResult) -> bool:
+        """The user added words as the task was ending: it goes on with them."""
+        return bool(self.added.new) and result.status not in ("stopped", "timeout", "error")
 
     def _take_over(self, result: RunResult) -> bool:
         """Hand a task the model could not finish to the backup model the user

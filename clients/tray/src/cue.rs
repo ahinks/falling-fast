@@ -1,5 +1,6 @@
-//! Words in a request that steer routing: a parallel cue ("meanwhile ...")
-//! and a hearing check ("can you hear me").
+//! Words in a request that steer routing: a parallel cue ("meanwhile ..."),
+//! a change to the running task ("actually, ...", "... instead") and a
+//! hearing check ("can you hear me").
 //!
 //! Ported from Airglide's `Assignment` cue pattern (`Worker.swift`, MIT, see
 //! THIRD_PARTY_NOTICES.md), without "in the background", which here would be
@@ -19,6 +20,47 @@ const CUES: &[&str] = &[
     "separately",
     "/parallel",
 ];
+
+/// How words that change the running task start. Each must be followed by a
+/// word boundary.
+const CHANGES: &[&str] = &[
+    "actually",
+    "instead",
+    "no",
+    "not",
+    "don't",
+    "don’t",
+    "do not",
+    "wait",
+    "i meant",
+    "i mean",
+    "make that",
+    "make it",
+    "change that",
+    "change of plan",
+    "scratch that",
+    "correction",
+];
+
+/// Words about the task that runs ("actually, the blue one", "use Firefox
+/// instead"), rather than a request to do after it.
+pub fn changes_task(request: &str) -> bool {
+    let text = request.trim();
+    let rest = after_fillers(text);
+    let starts = CHANGES
+        .iter()
+        .filter_map(|cue| prefix(rest, cue))
+        .any(|after| !after.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_'));
+    let last = text.trim_end_matches(|c: char| !c.is_alphanumeric());
+    let ends = last
+        .len()
+        .checked_sub("instead".len())
+        .and_then(|at| last.get(..at).zip(last.get(at..)))
+        .is_some_and(|(before, word)| {
+            word.eq_ignore_ascii_case("instead") && before.ends_with(|c: char| c == ',' || c.is_whitespace())
+        });
+    starts || ends
+}
 
 /// Splits a request into (parallel, request without the cue). Without a
 /// cue, or with nothing after it, the trimmed input comes back unchanged
@@ -49,14 +91,7 @@ pub fn is_hearing_check(input: &str) -> bool {
 /// then `(?:(?:can|could|would) (?:you|u) (?:also )?)?`: what follows the
 /// cue, or None without one.
 fn after_cue(text: &str) -> Option<&str> {
-    let mut rest = text;
-    while let Some(after) = ["hey", "okay", "ok", "and"]
-        .iter()
-        .find_map(|word| prefix(rest, word))
-        .filter(|after| after.starts_with(is_filler_gap))
-    {
-        rest = after.trim_start_matches(is_filler_gap);
-    }
+    let rest = after_fillers(text);
     let rest = while_cue(rest).or_else(|| CUES.iter().find_map(|cue| prefix(rest, cue)))?;
     if rest.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_') {
         return None;
@@ -67,6 +102,19 @@ fn after_cue(text: &str) -> Option<&str> {
         .find_map(|modal| prefix(rest, modal))
         .and_then(|after| ["you ", "u "].iter().find_map(|you| prefix(after, you)));
     Some(asked.map_or(rest, |after| prefix(after, "also ").unwrap_or(after)))
+}
+
+/// `text` without "hey", "okay" and the like at its start.
+fn after_fillers(text: &str) -> &str {
+    let mut rest = text;
+    while let Some(after) = ["hey", "okay", "ok", "and"]
+        .iter()
+        .find_map(|word| prefix(rest, word))
+        .filter(|after| after.starts_with(is_filler_gap))
+    {
+        rest = after.trim_start_matches(is_filler_gap);
+    }
+    rest
 }
 
 /// "while you're doing that", "while you work on this" and the like.
@@ -165,6 +213,35 @@ mod tests {
         );
         assert_eq!(cue("ok meanwhile can u open Notes").as_deref(), Some("open Notes"));
         assert_eq!(cue("Separately — rename the file").as_deref(), Some("rename the file"));
+    }
+
+    #[test]
+    fn words_that_change_the_running_task_are_told_from_the_next_request() {
+        for change in [
+            "Actually, the blue one",
+            "ok, actually use Firefox",
+            "no, the second one",
+            "No the second one",
+            "don't send it",
+            "Use the blue one instead.",
+            "wait, not that",
+            "make it two tickets",
+        ] {
+            assert!(changes_task(change), "{change}");
+        }
+        for next in [
+            "open Notes",
+            "note the price",
+            "nothing",
+            "",
+            "waiter jobs near me",
+            "then close Mail",
+            "what does steadinstead mean",
+            "look up steadinstead",
+            "make a list",
+        ] {
+            assert!(!changes_task(next), "{next}");
+        }
     }
 
     #[test]

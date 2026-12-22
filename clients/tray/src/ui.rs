@@ -50,6 +50,8 @@ pub const BRAIN_DISCONNECTED: &str = "Brain disconnected";
 pub const NO_APP_CHOSEN: &str = "Choose an app for Private mode first.";
 /// The app's own answer to "can you hear me" while the assistant is busy.
 pub const HEARD: &str = "Yes, I can hear you.";
+/// Shown when words went to the task that runs, until its next step.
+pub const ADDED: &str = "Got it, changing course";
 /// A card before its first task.
 pub const NO_TASK: &str = "No task yet";
 /// A tap on Drive while it is locked on this desktop (its real-desktop
@@ -445,6 +447,10 @@ impl Assistants {
                 }
                 None
             }
+            Route::Add(id, words) => {
+                self.add_words(id, &words);
+                Some(id)
+            }
             Route::Queue(id, _) => Some(id),
             Route::Refuse(copy) => {
                 self.refuse_aloud(copy, aloud);
@@ -453,6 +459,20 @@ impl Assistants {
         };
         self.settle();
         taken
+    }
+
+    /// Words that change `id`'s task: to its brain, or into the request when
+    /// the brain does not have that yet (another assistant holds the input).
+    fn add_words(&mut self, id: AssistantId, words: &str) {
+        let said = self.said(id, words);
+        let Some(slot) = self.slots.get_mut(&id) else { return };
+        if let Some(request) = &mut slot.waiting {
+            request.push('\n');
+            request.push_str(words);
+            return;
+        }
+        slot.handle.add_words(words, said);
+        slot.detail = ADDED.into();
     }
 
     // ------------------------------------------------------------ voice

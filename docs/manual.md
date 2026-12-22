@@ -214,12 +214,15 @@ hold mouse [left|right|middle] | release mouse
 inspect X Y W H     say "short spoken reply"                done "summary"
 task add "..." | task activate ID | task done ID | note "..."
 point "Click the \"Apply\" button"   (pointer lane, when configured)
+find "opening hours"                                        (browser: jump to these words, again for the next place)
 press #N            type #N "text"      focus #N             (accessibility element N)
 open "Safari"       open "Downloads"                        (open an app or a folder)
 open "https://example.com"   open "mailto:hello@example.com"  (web page or mail draft)
 point X Y ["label"] | point #N ["label"]                     (Guide mode: show, never act)
 circle X Y R        arrow X1 Y1 X2 Y2   highlight X Y W H    clear   (ink on the overlay)
 ```
+
+**Words while a task runs.** Requests that change the running task go to it instead of waiting in line: ones that start with "actually", "no", "not", "don't", "wait", "instead", "make it", "make that", "I meant" or "change that", or end with "instead". The task finishes the line it is on, drops the rest and plans again with your words. A step that was asking you closes without a Yes. "Meanwhile" and "also" still start another assistant, and anything else runs afterwards. In the browser panel everything you add goes to the running task. Over the protocol it is `input.text.append` with `add: true`.
 
 **Instant commands.** These requests skip the model: the brain matches them first and sends the lines above through the same safety gate and mode.
 

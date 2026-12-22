@@ -70,8 +70,7 @@ port.onMessage.addListener((s) => {
     down();
   }
   if (JSON.stringify(was?.learned) !== JSON.stringify(s.learned)) listLearned(s.learned);
-  $("#go").textContent = s.busy ? "Stop" : "Start";
-  $("#go").disabled = s.link !== "ready";
+  button();
 
   $("#never ul").replaceChildren(...s.blocked.map((b) => el("li", {}, el("span", { textContent: b }), el("button", { className: "quiet", textContent: "Remove", onclick: () => tell("unblock", { site: b }) }))));
   listMine();
@@ -125,14 +124,24 @@ async function listMine() {
 $("#mine").addEventListener("toggle", (e) => { mineOpen = e.target.open; listMine(); });
 for (const what of ["onUpdated", "onRemoved", "onCreated"]) chrome.tabs[what].addListener(listMine);
 
+// While it works the button stops it, or with words in the box adds them to the task.
+function button() {
+  $("#go").textContent = !state?.busy ? "Start" : $("#text").value.trim() ? "Add" : "Stop";
+  $("#go").disabled = state?.link !== "ready";
+  $("#text").placeholder = state?.busy ? "Change or add something" : idle;
+}
+const idle = $("#text").placeholder;
+$("#text").addEventListener("input", button);
 $("#composer").addEventListener("submit", (e) => {
   e.preventDefault();
-  if (state?.busy) return tell("stop");
   const text = $("#text").value.trim();
-  if (text) { tell("ask", { text }); $("#text").value = ""; }
+  if (!text) return state?.busy && tell("stop");
+  tell("ask", { text });
+  $("#text").value = "";
+  button();
 });
 $("#text").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !state?.busy) { e.preventDefault(); $("#composer").requestSubmit(); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if ($("#text").value.trim()) $("#composer").requestSubmit(); } // an empty Enter never stops
 });
 $("#this").onclick = async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

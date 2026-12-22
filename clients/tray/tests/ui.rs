@@ -140,6 +140,15 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                 "session.created",
                 json!({"session": format!("s_{n}"), "brain": "wire", "learned": true}),
             ),
+            Some("input.text.append") if event["data"]["add"] == true => {
+                let heard = event["data"]["text"].as_str().unwrap_or("");
+                if heard.contains("late") {
+                    let refused = json!({"code": "cannot_add", "message": "That task had just ended."});
+                    send(&mut ws, "error", refused)
+                } else {
+                    send(&mut ws, "say", json!({"text": format!("Now {heard}")}))
+                }
+            }
             Some("input.text.append") => {
                 task += 1;
                 let title = event["data"]["text"].as_str().unwrap_or("").to_string();
@@ -414,6 +423,27 @@ fn ids(cards: &[Card]) -> Vec<u8> {
 }
 
 // ------------------------------------------------------------------ tests
+
+#[test]
+fn a_change_reaches_the_running_task_and_does_not_queue() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.submit("hold one");
+    h.until("running", |c| c[0].status == "Working");
+    h.submit("actually, the blue one");
+    h.until("the change", |c| c[0].detail == "Now actually, the blue one");
+    let cards = h.ui.cards();
+    assert_eq!(
+        (card(&cards, 0).queued, card(&cards, 0).title.as_str()),
+        (0, "hold one")
+    );
+    // Refused by the brain: shown, and the task is no failure for it.
+    h.submit("no, too late");
+    h.until("the refusal", |c| c[0].detail == "That task had just ended.");
+    assert_eq!(card(&h.ui.cards(), 0).status, "Working");
+    h.submit("then close Mail");
+    assert_eq!(card(&h.ui.cards(), 0).queued, 1);
+}
 
 #[test]
 fn requests_fill_cards_sorted_by_id_with_queue_counts() {

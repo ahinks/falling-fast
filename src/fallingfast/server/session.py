@@ -27,6 +27,7 @@ from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
+from ..brain.added import Added, CannotAdd
 from ..brain.loop import REFUSED_STUCK
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
@@ -405,6 +406,8 @@ class Session:
         self._history = []  # (brain clock, mode, request, result, from_user)
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
+        self.added = None  # Added: where words for the running task go
+        self.asking = None  # confirm_id of the question about its next step, while one is open
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
         self.guard_stopped = False
@@ -878,6 +881,9 @@ class Session:
                 spoken = d.get("spoken", False)
                 if not isinstance(spoken, bool) or (spoken and replay):
                     raise ValueError("invalid spoken flag")
+                add = d.get("add", False)
+                if not isinstance(add, bool) or (add and (replay or spoken or d.get("routine_only"))):
+                    raise ValueError("invalid add flag")
                 required = d.get("routine_only", False)
                 if not isinstance(required, bool) or (
                     required and (replay or spoken or not routines.match(self.routines, d["text"], exact=True))
@@ -901,6 +907,8 @@ class Session:
                     # brain could not transcribe (`speech_fallback`): handled
                     # as speech, with the pointer from its input.audio.end.
                     await self.heard(d["text"])
+                elif add:
+                    await self.add_words(d["text"], absorbed)
                 else:
                     self.request_pointer = _point(d.get("pointer"))
                     # Typed by the user, unless it is a History replay: a replayed
@@ -1231,13 +1239,21 @@ class Session:
         self._history = [h for h in self._history if h[1] == self.mode and now - h[0] <= HISTORY_TTL_S]
         return [(q, a, user) for _, _, q, a, user in self._history]
 
-    def remember(self, t, outcome):
+    def remember(self, t, outcome, asked=None):
         """Keep a finished acting task for follow-ups, only while Memory is on."""
         if not self.memory:
             self._history.clear()
             return
         _ = self.history  # expire first
-        self._history.append((self.clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks))
+        self._history.append(
+            (
+                self.clock.now(),
+                self.mode,
+                " ".join((asked or t.title).split())[:300],
+                outcome[:400],
+                t.id in self.user_tasks,
+            )
+        )
         del self._history[:-TASK_HISTORY]
 
     def turn_busy(self):
@@ -1316,6 +1332,7 @@ class Session:
             self.user_tasks.add(t.id)
         b.usage = self.begin_run(t, instant=False, spoken=spoken)
         b.before_turn = self.over_budget
+        self.added = getattr(b, "added", None)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
@@ -1328,6 +1345,19 @@ class Session:
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
 
+    async def add_words(self, text, spoken=None):
+        """The user adds to the task that is running: it reads the words before its next step."""
+        if self.stopping or self.job is None or self.job.done() or self.added is None:
+            raise CannotAdd("No task is running that could take this. Ask again as a new request.")
+        self.added.put(text)
+        if spoken is not None and (usage := self.current_usage()):
+            usage.absorb(spoken)
+        asker = self.helper if self.helper is not None and self.helper.follower is self else self
+        if key := asker.asking:  # about a step it may not take now: not a Yes, and nothing to answer any more
+            asker.resolve(key, False)
+            if asker.follower is None:  # `request` says so to both ends itself
+                await asker.emit("confirm.closed", confirm_id=key)
+
     def start_in_browser(self, text, key, user, spoken):
         if not user or self.lend is None:
             raise ValueError(in_browser.ONLY_THE_USER)
@@ -1339,6 +1369,7 @@ class Session:
         self.asked.discard(t.id)
         self.drop_offer()
         self.current = t.id
+        self.added = Added()
         self.job = asyncio.create_task(in_browser.run(self, t, spoken))
         return self.describe(t)
 
@@ -1478,7 +1509,7 @@ class Session:
                             replayed, b = b, self.brain(planning=True)
                             # The same task goes on: one count, the same hold.
                             b.usage, b.acting_hold = replayed.usage, replayed.acting_hold
-                            b.before_turn = replayed.before_turn
+                            b.before_turn, b.added = replayed.before_turn, replayed.added
                             b.recording = replayed.recording
                             b.gate.confirmations = replayed.gate.confirmations
                             b.gate.hard_blocks = replayed.gate.hard_blocks
@@ -1488,6 +1519,8 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
+                    if self.added is not None:
+                        self.added.open = False
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
@@ -1501,7 +1534,7 @@ class Session:
                         if outcome != result.status
                         else f"not finished ({result.status})"
                     )
-                self.remember(t, outcome)
+                self.remember(t, outcome, getattr(b, "task", None))
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
             if result.status in ("done", "asked"):
@@ -1670,6 +1703,7 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
+        self.added = None  # over in a moment
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
 

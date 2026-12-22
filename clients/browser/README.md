@@ -38,7 +38,8 @@ python3 clients/browser/build.py
 - **Your open tabs:** press **Use this tab**, or open **Let it use your open tabs** and turn on the ones you want. **Take back** ends that. It never closes your tabs.
 - **From the tray:** pick **Browser** in the Falling Fast tray, then type or say what you want. It runs in tabs of its own, with this panel closed too. If Falling Fast was not running, the extension connects by itself a second or two after you open it. A follow-up goes on in the same tabs. A question shows in the tray and here, and the first answer counts. To end this, turn off **Take tasks from the tray** under **Tray and other AIs**.
 - **Other AIs:** turn on **Let other AIs hand it tasks**, and an AI that uses Falling Fast over [MCP](../../docs/manual.md#tasks-in-your-browser) can start tasks here, each in tabs of its own. Off until you turn it on. The panel still asks you first before it sends, pays or deletes.
-- **Stop** ends the task at once.
+- **Change your mind:** type while it works and press **Add** ("actually, only the direct trains"). It reads that before its next step and drops what it had planned. If it was asking you something, that question closes without a Yes.
+- **Stop** (the same button with an empty box) ends the task at once.
 - When it is done, its tabs stay open so you can read them. **Close the ones it opened** tidies up.
 
 ## Requests it can repeat

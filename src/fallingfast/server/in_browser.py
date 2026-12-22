@@ -43,6 +43,10 @@ async def run(s, t, spoken=None) -> None:
         s.declined = helper.declined  # a No in the app holds for the helper that would offer again
         theirs = (await helper.start(t.title, user=True, spoken=spoken))["task_id"]
         s.runs[t.id] = helper.runs[theirs]
+        if helper.added is not None:
+            for text in s.added.new:  # added before the browser had the task
+                helper.added.put(text)
+            s.added = helper.added
         await asyncio.wait([helper.job])
         while helper.stopping:  # its own stop says so only at the end
             await asyncio.sleep(0.01)

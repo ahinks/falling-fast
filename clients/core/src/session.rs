@@ -373,6 +373,16 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// Words for the running task, which reads them before its next step.
+    /// `how`: `transcript_id` or `modality`, as for a request.
+    pub fn add_words(&mut self, text: &str, how: serde_json::Value) -> Result<(), String> {
+        let mut data = json!({ "text": text, "add": true });
+        if let (Some(data), serde_json::Value::Object(how)) = (data.as_object_mut(), how) {
+            data.extend(how);
+        }
+        self.send(ev::INPUT_TEXT_APPEND, &data)
+    }
+
     /// Words that came from a transcribe_only request: the task they start counts
     /// that speech's usage and is a voice request. Unknown or used ids are ignored.
     pub fn send_text_from_transcript(&mut self, text: &str, transcript_id: &str) -> Result<(), String> {

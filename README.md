@@ -76,6 +76,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 **Talk or type**
 - **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#decision-and-speech-models). Replies can be read aloud by your desktop's own voice.
 - **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use the mouse and keyboard at a time.
+- **Change your mind while it works.** Say "actually, the blue one" or "use Firefox instead". It reads that before its next step and drops what it had planned. In the browser panel, type it and press **Add**.
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model.
 - **Saved workflows.** Save steps you repeat and run them by name, again without the main model.
 
@@ -102,7 +103,7 @@ It works in the browser, and in the tray when **Private** is on. A request that 
 - **Watch or ignore it.** The panel shows a live picture of what it does and a list of its tabs. Click one to go there, or turn on Follow along.
 - **Your open tabs, when you say so.** Turn on a tab in the panel and it can work in that one too. It never closes your tabs and cannot reach the others.
 - **Other AIs can use it too, if you allow it.** Claude Code or Hermes plans, and hands browser tasks to the panel. Each gets tabs of its own, and the panel still asks you before it sends, pays or deletes. Off until you turn it on.
-- **Text first.** It reads pages as text and sends the model a picture only when the text says too little.
+- **Text first.** It reads pages as text and sends the model a picture only when the text says too little. On a long page it jumps straight to the words it needs, instead of scrolling and reading every part.
 
 <p align="center">
   <picture>
@@ -298,6 +299,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - **[Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B)** by Steelman Labs (Apache 2.0). Optional, downloaded only when you ask.
 - **[Paraglide](https://github.com/priyanshusaini105/paraglide)** showed that repeating what worked before is worth it. Our version is written from scratch.
 - **OpenDive, OpenSky** and the other projects above, for ideas and for publishing how they measure.
+- **[openSkydive](https://github.com/ThinkFlowLab/openSkydive), [Kelpie](https://github.com/HenriGrimm/Kelpie), [Hush](https://github.com/OgnjenAdzic28/hush)** and other projects from a wider search in December 2026, for ideas such as changing course while a task runs. No code of theirs is in here.
 
 ## License
 

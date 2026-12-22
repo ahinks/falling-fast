@@ -25,6 +25,7 @@ from websockets.exceptions import ConnectionClosed
 
 from ..browser.channel import BROWSER_OP, Channel
 from ..safety.acting import SharedActing
+from ..brain.added import CannotAdd
 from .dispatch import DryRunOnly, MissingKey
 from .session import Session
 
@@ -187,6 +188,8 @@ class Hub:
             async for msg in ws:
                 try:
                     await s.receive(msg)
+                except CannotAdd as exc:
+                    await s.emit("error", code="cannot_add", message=str(exc))
                 except DryRunOnly as exc:
                     await s.emit("error", code="dry_run_only", message=str(exc))
                 except MissingKey as exc:

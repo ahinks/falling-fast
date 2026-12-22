@@ -613,7 +613,11 @@ function helper(n) {
   async function ask(text) {
     if (!text.trim()) return;
     if (!(await ready())) return log("error", "Falling Fast is not running on this computer. Open it, then try again.");
-    if (busy() || s.promised) return log("error", "It is still working. Press Stop first.");
+    if (busy()) { // words for the task that runs: it reads them before its next step
+      log("you", text.trim());
+      return send("input.text.append", { text: text.trim(), add: true });
+    }
+    if (s.promised) return log("error", "It is just starting. Try again in a moment.");
     s.guest = "";
     s.offer = null;
     s.title = text.trim().slice(0, 80);
