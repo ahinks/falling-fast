@@ -129,6 +129,17 @@
     return el;
   }
 
+  // Is the point of el's frame covered in a page around that frame?
+  function buried(el, x, y) {
+    for (let w = el.ownerDocument.defaultView; w !== window && w.frameElement; w = w.parent) {
+      const f = w.frameElement, r = f.getBoundingClientRect();
+      x += r.left + f.clientLeft; y += r.top + f.clientTop;
+      const hit = deepest(f.ownerDocument, x, y);
+      if (hit && !within(hit, f)) return true;
+    }
+    return false;
+  }
+
   // A point of the control that nothing covers, in its own frame, or null.
   function openPoint(el) {
     const w = el.ownerDocument.defaultView;
@@ -138,7 +149,7 @@
       for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.25], [0.5, 0.75]]) {
         const x = l + (rt - l) * fx, y = t + (b - t) * fy;
         const hit = deepest(el.ownerDocument, x, y);
-        if (hit && (within(hit, el) || (hit.localName === "label" && hit.control === el))) return [x, y];
+        if (hit && (within(hit, el) || (hit.localName === "label" && hit.control === el)) && !buried(el, x, y)) return [x, y];
       }
     }
     return null;
