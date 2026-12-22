@@ -205,6 +205,19 @@ def test_an_unknown_cost_is_never_free():
     assert bench.cost_of(used | {"partial": True}, (2.0, 4.0)) is None
 
 
+def test_a_real_models_brain_gets_the_server_and_key_the_app_would_use(monkeypatch):
+    monkeypatch.delenv("FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_API_KEY", raising=False)
+    monkeypatch.setenv("MY_OWN_KEY", "not-a-real-key")
+    monkeypatch.setenv("FALLINGFAST_BACKUP_PROVIDER", "openai:paid")
+    cfg = config(**{"openai-compatible": "http://127.0.0.1:9/v1"})
+    cfg.set_key_env("openai-compatible", "MY_OWN_KEY")
+    env = bench.model_env("openai-compatible:m", cfg)
+    assert env["FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL"] == "http://127.0.0.1:9/v1"
+    assert env["OPENAI_COMPATIBLE_API_KEY"] == "not-a-real-key"
+    assert "FALLINGFAST_BACKUP_PROVIDER" not in env  # it would be a second model, outside the cap
+
+
 def one_run(task, cost):
     return dict(
         task=task["id"], kind=task["kind"], passed=True, why=[], outcome="done", error=None, answer="",

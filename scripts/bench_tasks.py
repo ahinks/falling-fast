@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from fallingfast.cli import _key_vendor  # noqa: E402
-from fallingfast.config import _is_loopback, load_config, split_spec  # noqa: E402
+from fallingfast.config import DEFAULT_KEY_ENVS, _is_loopback, load_config, split_spec  # noqa: E402
 from fallingfast.providers import get_provider  # noqa: E402
 
 TASKS_DIR = ROOT / "benchmarks" / "tasks"
@@ -50,6 +50,7 @@ LOCAL_SERVERS = ("ollama", "lmstudio", "vllm", "openai-compatible")
 REPORTS_COST = ("openrouter",)  # these say what a call cost; the others need --price
 CAP_QUESTION = "Falling Fast has spent"  # the app's own daily limit: never answered with yes
 PUT = "<script>function put(o){fetch('/_state',{method:'POST',body:JSON.stringify(o),keepalive:true})}</script>"
+PLAIN_ENV = ("PATH", "DISPLAY", "XAUTHORITY", "NODE_PATH", "BROWSER", "HEADED", "PLAYWRIGHT_BROWSERS_PATH")
 FILLER = "The society keeps ordinary records of ordinary matters, and little of it needs a second look. "
 
 
@@ -320,6 +321,26 @@ async def request(port: int, token: str, text: str, refuse, seconds: float) -> d
     }
 
 
+def model_env(spec: str, cfg) -> dict:
+    """What a fresh brain needs to reach the model the way the app does: the
+    environment, and what the user's config says about this server and its
+    key, which the brain's empty home would not have."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("FALLINGFAST_FAKE_") and k != "FALLINGFAST_BACKUP_PROVIDER"
+    }
+    vendor = split_spec(spec)[0]
+    if base := cfg.base_url_unchecked(vendor):
+        env[f"FALLINGFAST_{vendor.upper().replace('-', '_')}_BASE_URL"] = base
+    key_vendor = vendor if vendor in cfg.key_envs else "openai-compatible"
+    if (key := cfg.api_key(key_vendor)) and (usual := DEFAULT_KEY_ENVS.get(key_vendor)):
+        env[usual[0]] = key  # the config may name another variable
+    if cfg.reasoning_effort:
+        env["FALLINGFAST_REASONING_EFFORT"] = cfg.reasoning_effort
+    return env
+
+
 async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
     """One fresh browser, brain and site for one task."""
     home = Path(tempfile.mkdtemp(prefix="ff-bench-"))
@@ -328,29 +349,16 @@ async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
     try:
         servers.append(site := site_server(state, visited))
         url = f"http://127.0.0.1:{site.server_port}"
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith("FALLINGFAST_FAKE_") and k != "FALLINGFAST_BACKUP_PROVIDER"
-        }
-        spec, key_args = model, []
+        spec = model
         if model in STAND_INS:
-            env = {k: env[k] for k in ("PATH", "DISPLAY", "XAUTHORITY", "NODE_PATH", "BROWSER", "HEADED",
-                                      "PLAYWRIGHT_BROWSERS_PATH") if k in env}  # fmt: skip
+            env = {k: os.environ[k] for k in PLAIN_ENV if k in os.environ}
             turns = [['done "done"']] if model == "noop" else task["oracle"]
             turns = [[line.replace("{site}", url) for line in turn] for turn in turns]
             servers.append(stand_in := model_server(turns))
             env["FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL"] = f"http://127.0.0.1:{stand_in.server_port}/v1"
             spec = f"openai-compatible:{model}"
         else:
-            vendor = split_spec(model)[0]
-            if base := cfg.base_url_unchecked(vendor):
-                env[f"FALLINGFAST_{vendor.upper().replace('-', '_')}_BASE_URL"] = base
-            key_vendor = vendor if vendor in cfg.key_envs else "openai-compatible"
-            for name in reversed(cfg.key_envs.get(key_vendor, [])):  # the user's own variable first
-                key_args += ["--key-env", f"{key_vendor}={name}"]
-            if cfg.reasoning_effort:
-                env["FALLINGFAST_REASONING_EFFORT"] = cfg.reasoning_effort
+            env = model_env(model, cfg)
         if cap is not None:
             env["FALLINGFAST_DAILY_SPEND_CAP_USD"] = str(cap)  # the app asks mid-task; the answer is no
         port, token = free_port(), secrets.token_hex(32)
@@ -368,7 +376,7 @@ async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
         await browser_env(home, env)
         brain = await spawn(
             sys.executable, "-m", "fallingfast", "serve", "--port", str(port), "--provider", spec,
-            "--decider", "local", "--runs-dir", str(home / "runs"), *key_args,
+            "--decider", "local", "--runs-dir", str(home / "runs"),
             env=env | {"FALLINGFAST_OWNER_TOKEN": token}, cwd=home, log=log,
         )  # fmt: skip
         browser = await spawn(
@@ -397,7 +405,7 @@ async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
             server.shutdown()
             server.server_close()
         log.close()
-        print(home) if os.environ.get("BENCH_KEEP") else shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
     usage = result.pop("usage")
     known = model not in STAND_INS
     return {
