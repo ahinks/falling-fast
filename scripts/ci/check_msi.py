@@ -309,7 +309,7 @@ def missing_dlls(folder: Path, system: Path) -> list[str]:
     Visual C++ runtime there came with some other program)."""
     out = []
     top = {f.name.lower() for f in folder.iterdir()}
-    for f in sorted(p for p in folder.rglob("*") if p.suffix.lower() in (".exe", ".dll")):
+    for f in sorted((p for p in folder.rglob("*") if p.suffix.lower() in (".exe", ".dll")), key=str):
         near = top | {n.name.lower() for n in f.parent.iterdir()}
         for name in pe_imports(f.read_bytes()):
             low = name.lower()

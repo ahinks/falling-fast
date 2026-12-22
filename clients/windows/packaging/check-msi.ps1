@@ -137,6 +137,7 @@ Write-Host "Start menu: Falling Fast -> $($Link.TargetPath)"
 
 # As on a PC without Qt: only Windows' own folders on PATH, no Qt variables.
 $OldPath = $env:Path
+$OldData = $env:APPDATA, $env:LOCALAPPDATA
 $QtVars = @(Get-ChildItem env: | Where-Object { $_.Name -match '^(QT_|QML|Qt6_)' })
 $TrayOut = Join-Path $Logs "tray.log"
 try {
@@ -149,6 +150,12 @@ try {
   Get-Content -LiteralPath $TrayOut, "$TrayOut.err" | ForEach-Object { Write-Host "  $_" }
   if ($Tray.ExitCode -ne 0) { throw "the installed tray app failed its self-test ($($Tray.ExitCode))" }
   # The real app: its brain is listening soon after, and goes when it goes.
+  # Its own settings folder, with the demo model: without a key it waits for one.
+  $Data = Join-Path $Logs "tray-data"
+  New-Item -ItemType Directory -Force (Join-Path $Data "FallingFast") | Out-Null
+  Set-Content -LiteralPath (Join-Path $Data "FallingFast\tray.toml") -Value 'provider = "Demo"' -Encoding ascii
+  $env:APPDATA = $Data
+  $env:LOCALAPPDATA = $Data
   $Tray = Start-Process -FilePath $Want -PassThru -WorkingDirectory $env:TEMP
   $Up = $false
   foreach ($i in 1..120) {
@@ -158,13 +165,18 @@ try {
     if ($Up) { break }
     Start-Sleep -Milliseconds 500
   }
-  if (-not $Up) { throw "the installed tray app did not start its brain" }
+  if (-not $Up) {
+    $Tray.Kill()
+    Get-ChildItem -LiteralPath (Join-Path $Data "FallingFast") -Filter "*.log" | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 | ForEach-Object { Write-Host "  $_" } }
+    throw "the installed tray app did not start its brain"
+  }
   $Tray.Kill()
   $null = $Tray.WaitForExit(10000)
   Start-Sleep -Seconds 2
   if (Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallDir*" }) { throw "the brain outlived the tray app" }
 } finally {
   $env:Path = $OldPath
+  $env:APPDATA, $env:LOCALAPPDATA = $OldData
   $QtVars | ForEach-Object { Set-Item -LiteralPath "env:$($_.Name)" -Value $_.Value }
 }
 Write-Host "tray app: loads from the install folder, starts the installed brain, and takes it down with it"
