@@ -48,6 +48,8 @@ Item {
     property var pills: []
     property real confirmSeconds: 10
     property var assistiveCheck: () => false
+    // Reminders, requests for later and watches (ui.rs `ScheduledRow`), next first.
+    property var scheduled: []
     // The Activity view's rows (activity.rs `Row`), newest first.
     property var activity: []
     // The Activity view shows in place of the rest.
@@ -82,6 +84,8 @@ Item {
     signal pillCancelled(int aid)
     // Esc with nothing asking: close the popover.
     signal dismissed
+    // The × on something scheduled.
+    signal scheduledCancelled(int id)
     // The Activity view's Clear.
     signal activityCleared
 
@@ -731,6 +735,73 @@ Item {
                         onOfferAnswered: keep => popover.offerAnswered(aid, keep)
                         onHoverChanged: hovered => popover.cardHovered(aid, hovered)
                     }
+                }
+            }
+
+            // What waits for its time, at most four rows of it.
+            ColumnLayout {
+                objectName: "scheduled"
+                Layout.fillWidth: true
+                visible: (popover.scheduled || []).length > 0
+                spacing: 6
+
+                Text {
+                    text: "Later"
+                    color: popover.theme.textSecondary
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                }
+
+                Repeater {
+                    model: (popover.scheduled || []).slice(0, 4)
+
+                    RowLayout {
+                        id: later
+                        required property var modelData
+                        objectName: "scheduled-" + modelData.id
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: later.modelData.title
+                                textFormat: Text.PlainText
+                                color: popover.theme.text
+                                font.pixelSize: 14
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: later.modelData.when
+                                textFormat: Text.PlainText
+                                color: popover.theme.textSecondary
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        CardButton {
+                            objectName: "cancel-" + later.modelData.id
+                            theme: popover.theme
+                            label: "×"
+                            accessibleName: "Cancel " + later.modelData.title
+                            onClicked: popover.scheduledCancelled(later.modelData.id)
+                        }
+                    }
+                }
+
+                Text {
+                    objectName: "scheduledMore"
+                    visible: (popover.scheduled || []).length > 4
+                    text: "and " + ((popover.scheduled || []).length - 4) + " more. Ask \"what is scheduled\"."
+                    color: popover.theme.textSecondary
+                    font.pixelSize: 12
                 }
             }
 

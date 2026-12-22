@@ -109,8 +109,7 @@ class Scheduler:
     async def attach(self, session) -> None:
         self.load()
         self.sessions.append(session)
-        if self.entries:
-            await self.publish(session)
+        await self.publish(session)
         if self.entries or self.notices:
             self.start()
 
@@ -362,25 +361,27 @@ class Scheduler:
         for any other the brain starts it when a session is free."""
         if entry.id in self.offered:
             return
-        for s in list(self.sessions):
-            if "schedule" in s.capabilities:
-                self.offered[entry.id] = s
-                with suppress(ConnectionClosed):
-                    await s.emit("schedule.due", id=entry.id, text=entry.text)
-                return
-        for s in list(self.sessions):
-            if not s.turn_busy():
-                return await self.begin(s, entry)
+        clients = [s for s in self.sessions if "schedule" in s.capabilities]
+        free = next((s for s in clients or self.sessions if not s.turn_busy()), None)
+        if free is None:
+            return  # tried again on the next tick
+        if not clients:
+            return await self.begin(free, entry)
+        self.offered[entry.id] = free
+        with suppress(ConnectionClosed):
+            await free.emit("schedule.due", id=entry.id, text=entry.text)
 
     async def requested(self, session, ident: int) -> None:
         """schedule.set run: the client submits a due request it was offered."""
         async with self.lock:
             entry = next((e for e in self.entries if e.id == ident and self.offered.get(e.id) is session), None)
-            if entry is None:
-                return  # cancelled or missed meanwhile
-            if session.turn_busy():
-                del self.offered[entry.id]  # offered again on the next tick
-                return
+            # The client shows it as started: say so when it does not.
+            why = "That scheduled request was cancelled or is over." if entry is None else ""
+            if entry is not None and session.turn_busy():
+                del self.offered[entry.id]  # offered again once it is free
+                why = "Busy. The scheduled request starts when this is done."
+            if why:
+                return await session.emit("error", code="schedule", message=why)
             await self.begin(session, entry)
 
     async def begin(self, session, entry: Entry) -> None:

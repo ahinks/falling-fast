@@ -181,6 +181,22 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                         send(&mut ws, "task.updated", done)
                     } else if title.starts_with("finish") || title == "open Kate" {
                         send(&mut ws, "task.updated", done)
+                    } else if title.starts_with("schedule") {
+                        // Listed, then due while the task that asked still runs.
+                        let row = json!({"id": 7, "kind": "run", "text": "finish the backup", "when": "18:00 today",
+                                         "due": 1.0, "repeat": ""});
+                        let watch = json!({"id": 8, "kind": "watch", "text": "Build passed", "what": "appear",
+                                           "when": "for up to an hour", "due": 2.0, "repeat": ""});
+                        send(&mut ws, "schedule.list", json!({"items": [row, watch]}))
+                            .and_then(|()| send(&mut ws, "schedule.due", json!({"id": 7, "text": "finish the backup"})))
+                            .and_then(|()| {
+                                let said = json!({"id": 9, "entry": "remind", "state": "due", "text": "Reminder: tea"});
+                                send(&mut ws, "schedule.notice", said)
+                            })
+                            .and_then(|()| {
+                                thread::sleep(Duration::from_millis(200));
+                                send(&mut ws, "task.updated", done)
+                            })
                     } else if title.starts_with("instant") {
                         let usage = json!({"model_calls": 0, "elapsed_ms": 120, "instant": true, "scope": ["planner"]});
                         let done = json!({"task_id": task, "state": "done", "title": title, "usage": usage});
@@ -236,6 +252,14 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                 } else {
                     Ok(())
                 }
+            }
+            Some("schedule.set") if event["data"]["run"].is_u64() => {
+                task += 1;
+                let done = json!({"task_id": task, "state": "done", "title": "finish the backup"});
+                let active = json!({"task_id": task, "state": "active", "title": "finish the backup"});
+                send(&mut ws, "schedule.list", json!({"items": []}))
+                    .and_then(|()| send(&mut ws, "task.updated", active))
+                    .and_then(|()| send(&mut ws, "task.updated", done))
             }
             Some("learned.set") => {
                 let one = json!({"id": "a1", "request": "teach me", "name": "", "where": "", "on": true, "ends": "",
@@ -322,6 +346,7 @@ impl Harness {
             cfg.confirm = ConfirmPolicy::Ask;
             cfg.mode = spec.mode;
             cfg.learned = true;
+            cfg.schedule = true;
             if let Some(target) = &spec.target {
                 cfg.scope = CaptureScope::Private {
                     display: 1,
@@ -529,6 +554,43 @@ fn a_card_offers_to_keep_the_steps_and_says_when_they_were_replayed() {
     h.submit("hold on");
     h.until("working", |c| c[0].status == "Working");
     assert_eq!(h.ui.cards()[0].replay, "");
+}
+
+#[test]
+fn a_scheduled_request_waits_for_the_task_and_runs_by_its_id() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.submit("schedule it");
+    let mut rows = Vec::new();
+    let mut notices = Vec::new();
+    let deadline = Instant::now() + WAIT;
+    while rows.is_empty() || notices.is_empty() {
+        assert!(Instant::now() < deadline, "{rows:?} {notices:?}");
+        h.until("a moment", |_| true);
+        rows = h.ui.scheduled();
+        notices.extend(h.ui.take_notices());
+        assert!(brain.got("schedule.set").is_empty() || h.ui.scheduled().is_empty());
+    }
+    assert_eq!(notices, ["Reminder: tea"]);
+    assert_eq!(rows[0].title, "finish the backup");
+    assert_eq!(rows[1].title, "Watching for \u{201c}Build passed\u{201d}");
+    assert_eq!(rows[1].when, "for up to an hour");
+    h.until("the scheduled one done", |c| {
+        c[0].status == "Done" && c[0].title == "finish the backup"
+    });
+    // The brain had the words: only the id went back, once.
+    assert_eq!(brain.requests(), ["schedule it"]);
+    let ran = brain.got("schedule.set");
+    assert_eq!(ran.len(), 1);
+    assert_eq!(ran[0]["data"], json!({"run": 7}));
+    assert!(h.ui.scheduled().is_empty());
+    h.ui.cancel_scheduled(8);
+    let deadline = Instant::now() + WAIT;
+    while brain.got("schedule.set").len() < 2 {
+        assert!(Instant::now() < deadline, "the cancel never arrived");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(brain.got("schedule.set")[1]["data"], json!({"cancel": 8}));
 }
 
 #[test]

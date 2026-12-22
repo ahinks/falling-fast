@@ -104,6 +104,7 @@ You can ask for something at a time, or ask to be told about something on screen
 | what is scheduled | the list, each with a number |
 | cancel reminder 2, cancel all reminders, stop watching | removes them |
 
+- **In the tray** they are listed under "Later" in the popover, each with a × to cancel it. A reminder is shown there, as a desktop notification, and read aloud if speech is on. A request that comes due waits for the one that is running.
 - **The time comes first, or the request starts with "remind me".** "book a table at 17:30" only mentions a time, so it is done now like any request.
 - **Times.** "17:30", "17 30", "5 pm", "half past 9", "noon". "at 9" with no "am" or "pm" means whichever 9 comes next. With "tomorrow" or "every", it means the morning.
 - **Nothing is approved ahead.** A request due later goes the way a typed one does, with the mode and the safety questions of that moment. If nobody answers a question, it is a No.

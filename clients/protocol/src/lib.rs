@@ -132,6 +132,10 @@ pub const LEARNED: &str = "learned";
 /// Capability: Background shows and acts on a desktop of the assistant's own,
 /// not the user's.
 pub const OWN_DESKTOP: &str = "own_desktop";
+/// It lists what is scheduled, shows notices and submits due requests itself.
+pub const SCHEDULE: &str = "schedule";
+/// It sends one frame when a watch asks (`screen.look`).
+pub const SCREEN_LOOK: &str = "screen.look";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -567,6 +571,45 @@ pub struct ScheduleSet {
     pub run: Option<u64>,
 }
 
+/// Everything scheduled, next first.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct ScheduleList {
+    pub items: Vec<Scheduled>,
+}
+
+/// A reminder ("remind"), a request for later ("run") or a watch ("watch").
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Scheduled {
+    pub id: u64,
+    pub kind: String,
+    /// The message, the request or the watched words (empty for a change).
+    pub text: String,
+    /// Watches only: "appear", "gone" or "change".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    /// When, in words for the row.
+    pub when: String,
+    pub due: f64,
+    pub repeat: String,
+}
+
+/// A reminder's time came, or what became of a scheduled request or a watch:
+/// `text` is a full sentence to show.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ScheduleNotice {
+    pub id: u64,
+    pub entry: String,
+    pub state: String,
+    pub text: String,
+}
+
+/// A request's time came: run it as the person's own, with `schedule.set` run.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ScheduleDue {
+    pub id: u64,
+    pub text: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct LearnedList {
     pub on: bool,
@@ -686,6 +729,11 @@ pub enum BrainEvent {
     Transcript(LiveTranscript),
     TaskUpdated(Box<TaskUpdated>),
     Learned(LearnedList),
+    Schedule(ScheduleList),
+    Notice(ScheduleNotice),
+    Due(ScheduleDue),
+    /// A watch wants one frame, outside any task.
+    Look,
     Other(String),
 }
 
@@ -717,6 +765,10 @@ impl BrainEvent {
             ev::LIVE_TRANSCRIPT => BrainEvent::Transcript(data(&env)?),
             ev::TASK_UPDATED => BrainEvent::TaskUpdated(Box::new(data(&env)?)),
             ev::LEARNED_LIST => BrainEvent::Learned(data(&env)?),
+            ev::SCHEDULE_LIST => BrainEvent::Schedule(data(&env)?),
+            ev::SCHEDULE_NOTICE => BrainEvent::Notice(data(&env)?),
+            ev::SCHEDULE_DUE => BrainEvent::Due(data(&env)?),
+            ev::SCREEN_LOOK => BrainEvent::Look,
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         })

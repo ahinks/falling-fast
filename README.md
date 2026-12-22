@@ -183,7 +183,7 @@ What keeps it low:
 - **Set a daily limit** in Settings. At the limit a task pauses and asks before it spends more. It counts only the costs your provider reports.
 - **Claude models read the standing instructions from the cache**, and skip the hidden thinking step where the model allows it.
 - **Waiting is free.** For a download, a build or a slow page, the model says what to wait for once. Falling Fast watches for it by itself, up to ten minutes, with no model calls in between.
-- **Later, or when something happens.** "remind me in 20 minutes to call Ana" and "every weekday at 9 run workflow report" wait without a model. [How it works](docs/manual.md#later-or-when-something-happens)
+- **Later, or when something happens.** "remind me in 20 minutes to call Ana" and "every weekday at 9 run workflow report" wait without a model. The tray lists them with a cancel button and shows a notification. [How it works](docs/manual.md#later-or-when-something-happens)
 - **No repeat checks.** When the screen has not changed since the last "is it done?" check, that answer is used again. In Linux browsers and GTK apps, clicking into or typing one line in an ordinary text field is checked on your computer, without a model. KDE and Windows apps do not say which fields hold one line, so those still ask.
 
 <p align="center">

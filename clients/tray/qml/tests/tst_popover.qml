@@ -30,6 +30,11 @@ Item {
         signalName: "deskOpened"
     }
     SignalSpy {
+        id: cancelled
+        target: popover
+        signalName: "scheduledCancelled"
+    }
+    SignalSpy {
         id: submitted
         target: popover
         signalName: "submitted"
@@ -156,6 +161,29 @@ Item {
             popover.cards = [again];
             verify(!findChild(popover, "offer-0").visible);
             verify(findChild(popover, "instant-0").visible);
+        }
+
+        function test_what_waits_for_its_time_is_listed_and_can_be_cancelled() {
+            verify(!findChild(popover, "scheduled").visible);
+            const rows = [];
+            for (let i = 1; i <= 6; ++i)
+                rows.push({
+                    id: i,
+                    title: "Reminder: " + i,
+                    when: "at 9:0" + i
+                });
+            popover.scheduled = rows;
+            verify(findChild(popover, "scheduled").visible);
+            verify(findChild(popover, "scheduled-4"));
+            verify(!findChild(popover, "scheduled-5"), "four rows, and how many more");
+            verify(findChild(popover, "scheduledMore").visible);
+            wait(0);
+            cancelled.clear();
+            mouseClick(findChild(popover, "cancel-2"));
+            compare(cancelled.count, 1);
+            compare(cancelled.signalArguments[0][0], 2);
+            popover.scheduled = [];
+            verify(!findChild(popover, "scheduled").visible);
         }
 
         function test_a_card_says_sent_or_not_checked_when_nothing_proved_it_worked() {

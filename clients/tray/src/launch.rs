@@ -64,6 +64,7 @@ pub fn client_config(spec: &SessionSpec, drive_consent: bool) -> ClientConfig {
     // the computer they are one agent (for a brain this app started).
     cfg.shared_acting = true;
     cfg.learned = true;
+    cfg.schedule = true;
     cfg.own_desktop = spec.own_desktop;
     if let Some(target) = &spec.target {
         cfg.scope = CaptureScope::Private {

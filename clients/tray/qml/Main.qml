@@ -206,6 +206,8 @@ Window {
         assistiveCheck: () => host.accessibilityActive()
         activity: JSON.parse(backend.activity || "[]")
         onActivityCleared: backend.clearActivity()
+        scheduled: JSON.parse(backend.scheduled || "[]")
+        onScheduledCancelled: id => backend.cancelScheduled(id)
         onSubmitted: text => backend.submit(text)
         onModePicked: mode => backend.setMode(mode)
         onDriveLockedPicked: backend.driveLocked()
@@ -376,7 +378,15 @@ Window {
         desktop.startHotkeys();
     }
 
+    Connections {
+        target: backend
+        function onNoticed(text) {
+            trayIcon.showMessage("Falling Fast", text);
+        }
+    }
+
     Platform.SystemTrayIcon {
+        id: trayIcon
         visible: available
         icon.source: backend.listening ? "icons/tray-listening.svg" : "icons/tray.svg"
         tooltip: "Falling Fast"

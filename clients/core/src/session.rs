@@ -43,6 +43,9 @@ pub struct ClientConfig {
     pub shared_acting: bool,
     /// Offers to keep what worked and repeats it without a model (`LEARNED`).
     pub learned: bool,
+    /// Lists what is scheduled, runs due requests as the person's own and
+    /// sends a frame when a watch asks (`SCHEDULE`, `SCREEN_LOOK`).
+    pub schedule: bool,
     /// The backends show and act on a desktop of the assistant's own that
     /// the user neither sees nor works on. Background then has the whole of
     /// it: a pointer, a keyboard, `open`, and the elements of whatever app
@@ -62,6 +65,7 @@ impl ClientConfig {
             owner_token: None,
             shared_acting: false,
             learned: false,
+            schedule: false,
             own_desktop: false,
         }
     }
@@ -275,6 +279,11 @@ impl<T: Transport> Client<T> {
         self.send(ev::LEARNED_SET, change)
     }
 
+    /// Cancel something scheduled, or run a request that is due now.
+    pub fn set_schedule(&mut self, change: &ScheduleSet) -> Result<(), String> {
+        self.send(ev::SCHEDULE_SET, change)
+    }
+
     fn reply_confirm(&mut self, confirm_id: &str, approved: bool) -> Result<(), String> {
         self.send(
             ev::CONFIRM_REPLY,
@@ -317,6 +326,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.learned {
             capabilities.push(LEARNED.to_string());
+        }
+        if self.cfg.schedule {
+            capabilities.extend([SCHEDULE.to_string(), SCREEN_LOOK.to_string()]);
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -653,7 +665,13 @@ impl<T: Transport> Client<T> {
                     self.armed_for = None;
                 }
             }
-            BrainEvent::Transcript(_) | BrainEvent::Learned(_) | BrainEvent::Other(_) => {}
+            BrainEvent::Transcript(_)
+            | BrainEvent::Learned(_)
+            | BrainEvent::Schedule(_)
+            | BrainEvent::Notice(_)
+            | BrainEvent::Due(_)
+            | BrainEvent::Look
+            | BrainEvent::Other(_) => {}
         }
         Ok(())
     }

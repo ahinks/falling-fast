@@ -27,7 +27,8 @@ use fallingfast_client_core::backend::{Accessibility, Backends};
 use fallingfast_client_core::lines::{self, Line};
 use fallingfast_client_core::privacy::ProcessProbe;
 use fallingfast_client_core::protocol::{
-    BrainEvent, ConfirmRequest, KindUsage, LearnedList, LearnedSet, Mode, Target, TaskUpdated,
+    BrainEvent, ConfirmRequest, KindUsage, LearnedList, LearnedSet, Mode, ScheduleDue, ScheduleSet, Scheduled, Target,
+    TaskUpdated,
 };
 use fallingfast_client_core::safety::{UserEvent, UserEventKind};
 use fallingfast_client_core::session::{ANOTHER_FALLINGFAST, NOT_OURS};
@@ -83,6 +84,12 @@ pub enum AssistantEvent {
     Task(Box<TaskUpdated>),
     /// What the brain can repeat without a model, after each change to it.
     Learned(LearnedList),
+    /// Everything scheduled, after each change to it.
+    Scheduled(Vec<Scheduled>),
+    /// A reminder, or what became of something scheduled: words to show.
+    Notice(String),
+    /// A scheduled request whose time came, for the queue.
+    Due(ScheduleDue),
     /// The task this assistant was asked to do is over. Its keys and buttons
     /// were let go of first.
     Finished {
@@ -153,6 +160,8 @@ pub enum Said {
     Transcript(String),
     /// Spoken, but transcribed by another session: marked voice only.
     Spoken,
+    /// Asked earlier for this time: the brain has the words, under this id.
+    Scheduled(u64),
 }
 
 enum Command {
@@ -168,6 +177,7 @@ enum Command {
     },
     Confirm(String, bool),
     Learn(LearnedSet),
+    Schedule(ScheduleSet),
     Stop(u64),
 }
 
@@ -335,6 +345,11 @@ impl AssistantHandle {
         self.send(Command::Learn(change));
     }
 
+    /// Cancel something scheduled.
+    pub fn schedule(&self, change: ScheduleSet) {
+        self.send(Command::Schedule(change));
+    }
+
     /// Stop this assistant: its task is cancelled and its queue cleared
     /// (coordinator), its input grant is released (lease), then its thread
     /// lets go of its keys and answers a pending pill No.
@@ -405,7 +420,14 @@ pub fn on_event(
     now: f64,
 ) -> Outcome {
     // The session's own news applies whatever task it came in.
-    let lifecycle = matches!(event.event, AssistantEvent::Connected | AssistantEvent::Disconnected);
+    let lifecycle = matches!(
+        event.event,
+        AssistantEvent::Connected
+            | AssistantEvent::Disconnected
+            | AssistantEvent::Scheduled(_)
+            | AssistantEvent::Notice(_)
+            | AssistantEvent::Due(_)
+    );
     if !lifecycle && !handle.is_current(event.generation) {
         return Outcome::Stale;
     }
@@ -582,7 +604,13 @@ impl Worker {
                     self.stop.store(false, Ordering::SeqCst);
                 }
                 // No session: no pill to answer, no one to hear the audio.
-                Msg::Command(Command::Add(..) | Command::Confirm(..) | Command::Learn(_) | Command::Audio(_)) => {}
+                Msg::Command(
+                    Command::Add(..)
+                    | Command::Confirm(..)
+                    | Command::Learn(_)
+                    | Command::Schedule(_)
+                    | Command::Audio(_),
+                ) => {}
                 Msg::Command(Command::Text(_, _, g)) => {
                     generation.set(g);
                     self.disconnected(generation);
@@ -717,6 +745,10 @@ impl Worker {
                     Said::Typed => s.client.send_text(&text),
                     Said::Transcript(id) => s.client.send_text_from_transcript(&text, &id),
                     Said::Spoken => s.client.send_spoken_text(&text),
+                    Said::Scheduled(id) => s.client.set_schedule(&ScheduleSet {
+                        run: Some(id),
+                        ..ScheduleSet::default()
+                    }),
                 }
                 .map_err(lost)
             }
@@ -725,7 +757,7 @@ impl Worker {
                 .add_words(
                     &text,
                     match said {
-                        Said::Typed => serde_json::json!({}),
+                        Said::Typed | Said::Scheduled(_) => serde_json::json!({}),
                         Said::Transcript(id) => serde_json::json!({ "transcript_id": id }),
                         Said::Spoken => serde_json::json!({ "modality": "voice" }),
                     },
@@ -751,6 +783,7 @@ impl Worker {
                 Ok(())
             }
             Command::Learn(change) => s.client.set_learned(&change).map_err(lost),
+            Command::Schedule(change) => s.client.set_schedule(&change).map_err(lost),
             Command::Stop(g) => {
                 let reopen = s.task.running() || s.client.pending_confirm().is_some();
                 if reopen {
@@ -825,6 +858,16 @@ impl Worker {
             BrainEvent::ConfirmRequest(r) => emit(AssistantEvent::Confirm(r)),
             BrainEvent::ConfirmClosed(c) => emit(AssistantEvent::ConfirmClosed(c.confirm_id)),
             BrainEvent::Learned(list) => emit(AssistantEvent::Learned(list)),
+            BrainEvent::Schedule(list) => emit(AssistantEvent::Scheduled(list.items)),
+            BrainEvent::Notice(notice) => emit(AssistantEvent::Notice(notice.text)),
+            BrainEvent::Due(due) => emit(AssistantEvent::Due(due)),
+            // A watch: one frame, and nothing on the card. One that fails is
+            // the brain's to notice (it gives up and says so).
+            BrainEvent::Look => {
+                if !s.task.running() && self.captures() {
+                    let _ = s.client.capture_once();
+                }
+            }
             // On a desktop of its own the places are not on this screen.
             BrainEvent::Commands(_) if self.cfg.own_desktop => {}
             BrainEvent::Commands(c) => {

@@ -13,7 +13,7 @@
 //! threads wake it through `qt_thread().queue`; it never polls, and runs a
 //! timer only while an extra assistant counts down to its automatic close.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -24,7 +24,8 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use fallingfast_client_core::privacy::TargetBinding;
 use fallingfast_client_core::protocol::{
-    ConfirmRequest, DisplayInfo, LearnedList, LearnedSet, Mode, Target as Spot, TaskLearned, Verdict,
+    ConfirmRequest, DisplayInfo, LearnedList, LearnedSet, Mode, ScheduleDue, ScheduleSet, Scheduled, Target as Spot,
+    TaskLearned, Verdict,
 };
 use serde::Serialize;
 
@@ -49,7 +50,6 @@ use crate::voice::{self, Voice};
 
 /// Every card says this while its brain is away (and the popover's headline).
 pub const BRAIN_DISCONNECTED: &str = "Brain disconnected";
-/// Private mode sees only the chosen app; without one nothing runs.
 /// How often, and how many times, the window of an app just opened is looked for.
 const OPEN_POLL: Duration = Duration::from_millis(500);
 const OPEN_LOOKS: usize = 20;
@@ -57,6 +57,7 @@ const OPEN_LOOKS: usize = 20;
 /// Opens an app or folder by its exact name (`platform::open`).
 pub type Open = Box<dyn FnMut(&str) -> Result<Option<Opened>, String> + Send>;
 
+/// Private mode sees only the chosen app; without one nothing runs.
 pub const NO_APP_CHOSEN: &str = "Choose an app for Private mode first.";
 /// The app's own answer to "can you hear me" while the assistant is busy.
 pub const HEARD: &str = "Yes, I can hear you.";
@@ -99,6 +100,32 @@ pub struct SessionSpec {
 /// uses (shared with the others on the same stream).
 pub type Spawn =
     Box<dyn FnMut(AssistantId, &SessionSpec) -> Result<(AssistantHandle, Arc<SharedCapture>), String> + Send>;
+
+/// One reminder, request for later or watch, as the popover shows it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ScheduledRow {
+    pub id: u64,
+    pub title: String,
+    pub when: String,
+}
+
+impl From<&Scheduled> for ScheduledRow {
+    fn from(s: &Scheduled) -> Self {
+        let title = match (s.kind.as_str(), s.what.as_deref()) {
+            ("remind", _) if s.text.is_empty() => "Reminder".into(),
+            ("remind", _) => format!("Reminder: {}", s.text),
+            ("watch", Some("change")) => "Watching for a change".into(),
+            ("watch", Some("gone")) => format!("Watching until \u{201c}{}\u{201d} is gone", s.text),
+            ("watch", _) => format!("Watching for \u{201c}{}\u{201d}", s.text),
+            _ => s.text.clone(),
+        };
+        ScheduledRow {
+            id: s.id,
+            title,
+            when: s.when.clone(),
+        }
+    }
+}
 
 /// One card, as the popover shows it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -360,6 +387,14 @@ pub struct Assistants {
     /// The last requests and what they used (memory only).
     activity: Activity,
     learned: Option<LearnedList>,
+    /// Reminders, requests for later and watches, next first.
+    scheduled: Vec<Scheduled>,
+    /// Notices to show as desktop notifications, oldest first.
+    notices: Vec<String>,
+    /// Scheduled requests whose time came, until their assistant is free.
+    due: VecDeque<(AssistantId, ScheduleDue)>,
+    /// The one that starts right now.
+    due_now: Option<u64>,
     /// Spoken requests not started yet, with their transcript: the task
     /// that runs them counts that speech when it runs in the same session.
     spoken: Vec<Spoken>,
@@ -398,6 +433,10 @@ impl Assistants {
             failed_task: false,
             activity: Activity::default(),
             learned: None,
+            scheduled: Vec::new(),
+            notices: Vec::new(),
+            due: VecDeque::new(),
+            due_now: None,
             spoken: Vec::new(),
         };
         let first = ui.coordinator.selected();
@@ -416,6 +455,9 @@ impl Assistants {
     /// row goes), spoken but heard by another session (voice only), or typed.
     fn said(&mut self, id: AssistantId, request: &str) -> Said {
         let text = request.trim();
+        if let Some(id) = self.due_now.take() {
+            return Said::Scheduled(id);
+        }
         let Some(at) = self
             .spoken
             .iter()
@@ -884,6 +926,13 @@ impl Assistants {
                 match &event.event {
                     AssistantEvent::Task(task) => self.activity.push(source, task),
                     AssistantEvent::Learned(list) => self.learned = Some(list.clone()),
+                    AssistantEvent::Scheduled(items) => self.scheduled = items.clone(),
+                    AssistantEvent::Due(due) => self.due.push_back((id, due.clone())),
+                    AssistantEvent::Notice(text) => {
+                        self.voice.speaker().say(id, text);
+                        self.refusal = Some(text.clone());
+                        self.notices.push(text.clone());
+                    }
                     AssistantEvent::Say(text) => {
                         let selected = self.coordinator.selected();
                         self.voice.speaker().select(selected);
@@ -931,7 +980,51 @@ impl Assistants {
         for (words, transcript) in heard {
             self.spoken(&words, transcript, now);
         }
+        self.run_due(now);
         self.settle();
+    }
+
+    /// Start a scheduled request whose time came, once its assistant is
+    /// free: as the person's own words, in the mode it has now.
+    fn run_due(&mut self, now: f64) {
+        let Some((id, due)) = self.due.front().cloned() else {
+            return;
+        };
+        let assistant = self.coordinator.assistant(id);
+        if assistant.is_some_and(|a| a.is_busy()) {
+            return;
+        }
+        self.due.pop_front();
+        let Some(mode) = assistant.map(|a| a.mode()) else {
+            return;
+        };
+        if self.needs_app(mode) {
+            self.refuse_aloud(&format!("Not run: {}. {NO_APP_CHOSEN}", due.text), false);
+        } else if let Route::Run(id, _) = self.coordinator.route(&due.text, Some(id), now) {
+            self.due_now = Some(due.id);
+            self.start(id, due.text, now);
+            self.due_now = None;
+        }
+    }
+
+    /// Reminders, requests for later and watches, as rows.
+    pub fn scheduled(&self) -> Vec<ScheduledRow> {
+        self.scheduled.iter().map(ScheduledRow::from).collect()
+    }
+
+    /// The × on such a row.
+    pub fn cancel_scheduled(&self, id: u64) {
+        if let Some(slot) = self.slots.values().find(|s| s.connected == Some(true)) {
+            slot.handle.schedule(ScheduleSet {
+                cancel: Some(id.into()),
+                ..ScheduleSet::default()
+            });
+        }
+    }
+
+    /// Notices not shown yet.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     /// Some assistant has a task: running, queued or waiting for an answer.
@@ -1588,6 +1681,7 @@ pub mod qobject {
         #[qproperty(bool, listening, READ, NOTIFY)]
         /// The Activity view's rows as JSON (activity.rs `Row`), newest first.
         #[qproperty(QString, activity, READ, NOTIFY)]
+        #[qproperty(QString, scheduled, READ, NOTIFY)]
         type AssistantsModel = super::AssistantsModelRust;
 
         /// Start the brain and the first assistant (once).
@@ -1676,6 +1770,14 @@ pub mod qobject {
         /// "auto", "name" or "remove"; `id` is empty for all of it.
         #[qinvokable]
         fn learned_set(self: Pin<&mut AssistantsModel>, id: &QString, what: &QString, value: &QString);
+
+        /// The × on something scheduled.
+        #[qinvokable]
+        fn cancel_scheduled(self: Pin<&mut AssistantsModel>, id: i32);
+
+        /// A reminder, or what became of something scheduled: a notification.
+        #[qsignal]
+        fn noticed(self: Pin<&mut AssistantsModel>, text: &QString);
 
         /// The Activity view's Clear: the list is forgotten.
         #[qinvokable]
@@ -1806,6 +1908,7 @@ pub struct AssistantsModelRust {
     settings_view: QString,
     listening: bool,
     activity: QString,
+    scheduled: QString,
     ui: Option<Assistants>,
     /// From the start: applies changed Settings, lists apps.
     settings_changed: Option<SettingsChanged>,
@@ -1865,6 +1968,7 @@ impl Default for AssistantsModelRust {
             settings_view: QString::default(),
             listening: false,
             activity: QString::from("[]"),
+            scheduled: QString::from("[]"),
             ui: None,
             settings_changed: None,
             brain_changed: None,
@@ -2217,6 +2321,12 @@ impl qobject::AssistantsModel {
         }
         if let Some(ui) = &self.ui {
             ui.learn(change);
+        }
+    }
+
+    fn cancel_scheduled(self: Pin<&mut Self>, id: i32) {
+        if let (Some(ui), Ok(id)) = (&self.ui, u64::try_from(id)) {
+            ui.cancel_scheduled(id);
         }
     }
 
@@ -2931,6 +3041,16 @@ impl qobject::AssistantsModel {
         if self.activity != activity {
             self.as_mut().rust_mut().activity = activity;
             self.as_mut().activity_changed();
+        }
+        let rows = self.ui.as_ref().map(Assistants::scheduled).unwrap_or_default();
+        let scheduled = QString::from(serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into()).as_str());
+        if self.scheduled != scheduled {
+            self.as_mut().rust_mut().scheduled = scheduled;
+            self.as_mut().scheduled_changed();
+        }
+        let notices = self.as_mut().rust_mut().ui.as_mut().map(Assistants::take_notices);
+        for text in notices.unwrap_or_default() {
+            self.as_mut().noticed(&QString::from(text.as_str()));
         }
         // What was learned changed while Settings shows it.
         self.as_mut().publish_settings();

@@ -72,6 +72,10 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 
 - [ ] Background with no app picked and Own desktop off: say "open KCalc" (Windows: "open Calculator"). Expect: it opens on your own desktop with no model call and becomes the app to work in. Then "open Downloads" opens the folder, and "open the March invoice" is an ordinary request.
 
+- [ ] "in 2 minutes remind me to stretch". Expect: it is listed under Later in the popover, then a desktop notification comes. Do it again and press ×. Expect: nothing comes.
+- [ ] "in 1 minute open Files", then start a longer request. Expect: Files opens when that one ends.
+- [ ] Private with a text editor: "tell me when "done" appears", then type done. Expect: a notification within about 15 seconds.
+
 ## 6. Local models and other AIs (20 minutes, plus downloads)
 
 - [ ] Settings, Local model: Ollama on this PC. Expect: a request works with no key and the network unplugged.
