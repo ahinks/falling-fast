@@ -218,6 +218,17 @@ pub fn frame_rect(screen: [f64; 4], region: [f64; 4], frame: [u32; 2]) -> [i64; 
     ]
 }
 
+/// Chromium (browsers and Electron apps) builds its tree only once something
+/// asks, so the first read of such a window has next to nothing in it.
+pub fn still_building(front_class: &str, window: &UiaElement) -> bool {
+    fn controls(e: &UiaElement) -> usize {
+        let own = !matches!(role(e.control_type), "group" | "window" | "text" | "image" | "document");
+        usize::from(own) + e.children.iter().map(controls).sum::<usize>()
+    }
+    // The title bar's three buttons are there from the start.
+    front_class.starts_with("Chrome_WidgetWin_") && controls(window) <= 3
+}
+
 /// The live element the session picked from the table: walked with the same
 /// rules as the table (other processes and password subtrees skipped), same
 /// role and names, rect within a pixel. None when it is gone.
@@ -450,6 +461,24 @@ mod tests {
         let mut pane = el(50033, "x", [0, 0, 1, 1]);
         pane.class_name = DIALOG_CLASS.into();
         assert!(!is_dialog(&el(control::WINDOW, "Reports", [0, 0, 1, 1])) && !is_dialog(&pane));
+    }
+
+    #[test]
+    fn only_a_nearly_empty_chromium_window_is_read_again() {
+        let el = |control_type, children| UiaElement {
+            control_type,
+            children,
+            ..Default::default()
+        };
+        let buttons = |n| (0..n).map(|_| el(control::BUTTON, Vec::new())).collect::<Vec<_>>();
+        let lazy = el(
+            control::WINDOW,
+            vec![el(control::DOCUMENT, Vec::new()), el(50033, buttons(3))],
+        );
+        let built = el(control::WINDOW, buttons(12));
+        assert!(still_building("Chrome_WidgetWin_1", &lazy));
+        assert!(!still_building("Chrome_WidgetWin_1", &built));
+        assert!(!still_building("Notepad", &lazy));
     }
 
     #[test]

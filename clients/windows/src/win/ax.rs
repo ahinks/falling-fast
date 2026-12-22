@@ -86,6 +86,8 @@ pub struct WinAx {
     /// Live elements of the last read, indexed by `UiaElement::handle`.
     store: Vec<IUIAutomationElement>,
     last: Vec<UiaElement>,
+    /// Chromium windows already given time to build their tree.
+    woken: Vec<isize>,
 }
 
 impl WinAx {
@@ -112,6 +114,7 @@ impl WinAx {
                 cache,
                 store: Vec::new(),
                 last: Vec::new(),
+                woken: Vec::new(),
             })
         }
     }
@@ -214,6 +217,40 @@ fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
     }
 }
 
+impl WinAx {
+    /// The elements of each of these windows of `target`, in frame pixels.
+    fn read_windows(
+        &mut self,
+        windows: &[isize],
+        target: TargetBinding,
+        region: [f64; 4],
+        frame: [u32; 2],
+    ) -> Result<(), String> {
+        self.store.clear();
+        self.last.clear();
+        for &hwnd in windows {
+            // A Store app is read from its CoreWindow: the frame around it
+            // belongs to the frame host, and to_ax drops other processes' nodes.
+            let (pid, root) = probe::owner_of(probe::hwnd(hwnd));
+            if pid != target.pid {
+                continue; // changed owner between the list and the read
+            }
+            // SAFETY: a window of the target, checked just above.
+            let root = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(root), &self.cache) } {
+                Ok(r) => r,
+                Err(_) => continue, // closed between the list and the read
+            };
+            let mut e = self.read(&root, false, 0)?;
+            map_rects(&mut e, region, frame);
+            self.last.push(e);
+        }
+        Ok(())
+    }
+}
+
+/// How long a Chromium window gets to build its tree after the first read.
+const BUILD_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
 impl Accessibility for WinAx {
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.store.clear();
@@ -230,21 +267,18 @@ impl Accessibility for WinAx {
             .map(|(hwnd, _)| (hwnd, probe::class_name(probe::hwnd(hwnd))))
             .collect();
         let classes: Vec<(isize, &str)> = classes.iter().map(|(h, c)| (*h, c.as_str())).collect();
-        for hwnd in winlist::ax_windows(&classes) {
-            // A Store app is read from its CoreWindow: the frame around it
-            // belongs to the frame host, and to_ax drops other processes' nodes.
-            let (pid, root) = probe::owner_of(probe::hwnd(hwnd));
-            if pid != target.pid {
-                continue; // changed owner between the list and the read
-            }
-            // SAFETY: a window of the target, checked just above.
-            let root = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(root), &self.cache) } {
-                Ok(r) => r,
-                Err(_) => continue, // closed between the list and the read
-            };
-            let mut e = self.read(&root, false, 0)?;
-            map_rects(&mut e, region, frame);
-            self.last.push(e);
+        let read = winlist::ax_windows(&classes);
+        self.read_windows(&read, target, region, frame)?;
+        // Once per window: one that stays empty is not waited for again.
+        if let (Some(&front), Some(tree)) = (read.first(), self.last.first())
+            && !self.woken.contains(&front)
+            && classes
+                .iter()
+                .any(|(h, class)| *h == front && uia::still_building(class, tree))
+        {
+            self.woken.push(front);
+            std::thread::sleep(BUILD_WAIT);
+            self.read_windows(&read, target, region, frame)?;
         }
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())
