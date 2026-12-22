@@ -17,7 +17,7 @@ use crate::consent;
 use crate::disclosure;
 use crate::fakes;
 use crate::owner;
-use crate::privacy::{CaptureScope, TargetBinding, private_display};
+use crate::privacy::{self, CaptureScope, HideList, TargetBinding, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
 use crate::session::{ANOTHER_FALLINGFAST, Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
@@ -219,6 +219,8 @@ pub fn run_with_output(
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(&a.brain));
     let verified = cfg.owner_token.is_some();
     cfg.mode = a.mode;
+    // The command line has no setting: the default list stays out of sight.
+    cfg.hide = HideList::new(privacy::app_list(privacy::DEFAULT_HIDDEN_APPS));
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {

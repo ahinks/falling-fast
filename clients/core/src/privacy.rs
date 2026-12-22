@@ -6,10 +6,18 @@
 //! from anything else or after the process is gone stops capture for good, and
 //! no window means no frame (never a fallback to the full display).
 //!
+//! Full screen never shows the apps the user chose to hide: the capture
+//! backend paints the uncovered parts of their windows black before the
+//! frame is encoded ([`HideFilter`]), and sends no frame when it cannot list
+//! the windows.
+//!
 //! Accessibility reads are always limited to the bound target: element tables
 //! never hold another process's elements, and secure (password) fields and
 //! everything under them are never listed. The OS crates normalize roles
 //! (UI Automation control types, AT-SPI roles) before calling in here.
+
+use std::sync::{Arc, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use crate::protocol::{AxElement, DisplayInfo};
 
@@ -63,6 +71,10 @@ pub struct CapturePlan {
     pub keep: Option<Vec<[f64; 4]>>,
     /// Private mode: number of the target's windows in the frame.
     pub windows: Option<u32>,
+    /// Full screen: apps whose windows the backend paints black (see
+    /// [`HideFilter`]). Empty in Private mode and on a desktop of its own.
+    /// A backend that cannot place windows (Wayland's portal) ignores it.
+    pub hide: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +128,7 @@ pub fn plan_capture(
                 region: display_bounds,
                 keep: None,
                 windows: None,
+                hide: Vec::new(),
             });
         }
         CaptureScope::Private { binding, .. } => *binding,
@@ -142,7 +155,161 @@ pub fn plan_capture(
         region,
         windows: Some(mine.len() as u32),
         keep: Some(mine),
+        hide: Vec::new(),
     })
+}
+
+// ------------------------------------------------------------------ hidden apps
+
+/// What Settings starts with: common password managers, by the names their
+/// processes and windows have.
+pub const DEFAULT_HIDDEN_APPS: &str = "1Password, Bitwarden, KeePass, KeePassXC, Enpass, Proton Pass, NordPass, \
+     Dashlane, Keeper, KeeperPasswordManager, RoboForm, Buttercup, Secrets, Seahorse, KWalletManager, \
+     KWalletManager5";
+
+/// A window that covers others may draw a see-through shadow inside its own
+/// rectangle, so it counts as covering this much less on each side.
+pub const COVER_MARGIN_PT: f64 = 32.0;
+
+/// Said instead of sending a picture that could show a hidden app.
+pub const HIDE_FAILED: &str = "no picture sent: the window list could not be read, so an app you chose to hide \
+     could be in it";
+
+/// A black box stays this long after a window left a place: a capture may
+/// still hold the screen as it was a moment before.
+const HIDE_LINGER: Duration = Duration::from_secs(3);
+
+/// The comma-separated names of Settings.
+pub fn app_list(text: &str) -> Vec<String> {
+    text.split([',', ';', '\n'])
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A name as it is compared: no case, no ".exe", no spaces, hyphens or
+/// underscores ("Proton Pass" is ProtonPass.exe).
+pub fn app_key(name: &str) -> String {
+    let lower = name.trim().to_lowercase();
+    lower
+        .strip_suffix(".exe")
+        .unwrap_or(&lower)
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '_'))
+        .collect()
+}
+
+/// One of the names a process or window goes by is on the list.
+pub fn is_hidden_app<S: AsRef<str>>(names: &[S], hide: &[String]) -> bool {
+    hide.iter()
+        .map(|h| app_key(h))
+        .any(|h| !h.is_empty() && names.iter().any(|n| app_key(n.as_ref()) == h))
+}
+
+/// The list every session of an app reads, so an edit counts at once.
+#[derive(Debug, Clone, Default)]
+pub struct HideList(Arc<RwLock<Vec<String>>>);
+
+impl HideList {
+    pub fn new(names: Vec<String>) -> HideList {
+        HideList(Arc::new(RwLock::new(names)))
+    }
+    pub fn set(&self, names: Vec<String>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = names;
+    }
+    pub fn get(&self) -> Vec<String> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// One on-screen window as the hiding sees it, rects in global points.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Stacked {
+    pub rect: [f64; 4],
+    /// Its app is on the list.
+    pub hidden: bool,
+    /// What it surely paints over: nothing for a window that may be see-through.
+    pub covers: Vec<[f64; 4]>,
+}
+
+/// `r` without `cut`: up to four rectangles.
+fn subtract(r: [f64; 4], cut: [f64; 4]) -> Vec<[f64; 4]> {
+    let Some([cx, cy, cw, ch]) = intersect(r, cut) else {
+        return vec![r];
+    };
+    let [x, y, w, h] = r;
+    let parts = [
+        [x, y, w, cy - y],
+        [x, cy + ch, w, y + h - (cy + ch)],
+        [x, cy, cx - x, ch],
+        [cx + cw, cy, x + w - (cx + cw), ch],
+    ];
+    parts.into_iter().filter(|p| p[2] > 0.0 && p[3] > 0.0).collect()
+}
+
+/// The parts of the hidden apps' windows that nothing above them surely
+/// covers. `windows` is topmost first.
+pub fn hidden_parts(windows: &[Stacked]) -> Vec<[f64; 4]> {
+    let mut covered: Vec<[f64; 4]> = Vec::new();
+    let mut out = Vec::new();
+    for w in windows {
+        if w.hidden {
+            let mut parts = vec![w.rect];
+            for c in &covered {
+                parts = parts.into_iter().flat_map(|p| subtract(p, *c)).collect();
+            }
+            out.extend(parts.into_iter().filter(|p| p[2] > 0.0 && p[3] > 0.0));
+            continue;
+        }
+        let m = COVER_MARGIN_PT;
+        covered.extend(
+            w.covers
+                .iter()
+                .map(|[x, y, w, h]| [x + m, y + m, w - 2.0 * m, h - 2.0 * m])
+                .filter(|c| c[2] > 0.0 && c[3] > 0.0),
+        );
+    }
+    out
+}
+
+/// Takes a picture with the hidden apps' places. The windows are listed
+/// before and after the pixels are read, so one that moved or appeared in
+/// between is painted too.
+#[derive(Debug, Default)]
+pub struct HideFilter {
+    last: Option<(Instant, Vec<[f64; 4]>)>,
+}
+
+impl HideFilter {
+    /// `list` reads the windows, topmost first; `grab` reads the pixels.
+    /// Returns the pixels and the global rects to paint black. With nothing
+    /// to hide, `list` is never called. A list that cannot be read is an
+    /// error: no picture.
+    pub fn grab<T>(
+        &mut self,
+        hide: &[String],
+        mut list: impl FnMut() -> Result<Vec<Stacked>, String>,
+        grab: impl FnOnce() -> Result<T, String>,
+    ) -> Result<(T, Vec<[f64; 4]>), String> {
+        if hide.is_empty() {
+            self.last = None;
+            return Ok((grab()?, Vec::new()));
+        }
+        let failed = |why: String| format!("{HIDE_FAILED} ({why})");
+        let before = hidden_parts(&list().map_err(failed)?);
+        let picture = grab()?;
+        let now = hidden_parts(&list().map_err(failed)?);
+        let mut rects = before;
+        if let Some((at, last)) = &self.last
+            && at.elapsed() < HIDE_LINGER
+        {
+            rects.extend(last);
+        }
+        rects.extend(&now);
+        self.last = Some((Instant::now(), now));
+        Ok((picture, rects))
+    }
 }
 
 /// Answers whether a pid is still the same process.
@@ -405,7 +572,8 @@ mod tests {
             CapturePlan {
                 region: [0.0, 0.0, 1920.0, 1080.0],
                 keep: None,
-                windows: None
+                windows: None,
+                hide: Vec::new(),
             }
         );
     }
@@ -470,6 +638,131 @@ mod tests {
         assert!(!g.allow(None, &alive), "unknown owner");
         let mut g = FrameGuard::new(&CaptureScope::FullScreen { display: 1 });
         assert!(g.allow(None, &Probe(None)));
+    }
+
+    fn window(rect: [f64; 4], hidden: bool) -> Stacked {
+        Stacked {
+            rect,
+            hidden,
+            covers: vec![rect],
+        }
+    }
+
+    fn area(rects: &[[f64; 4]]) -> f64 {
+        rects.iter().map(|r| r[2] * r[3]).sum()
+    }
+
+    fn inside(rects: &[[f64; 4]], x: f64, y: f64) -> bool {
+        rects
+            .iter()
+            .any(|r| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3])
+    }
+
+    #[test]
+    fn a_hidden_window_on_top_is_hidden_whole() {
+        let secret = [100.0, 100.0, 400.0, 300.0];
+        let below = window([0.0, 0.0, 1000.0, 800.0], false);
+        assert_eq!(hidden_parts(&[window(secret, true), below]), vec![secret]);
+    }
+
+    #[test]
+    fn covered_parts_stay_visible_less_the_shadow_margin() {
+        // A window over the right half.
+        let secret = window([100.0, 100.0, 400.0, 300.0], true);
+        let over = window([300.0, 0.0, 600.0, 800.0], false);
+        let parts = hidden_parts(&[over.clone(), secret.clone()]);
+        assert!(inside(&parts, 101.0, 101.0), "the uncovered left");
+        assert!(inside(&parts, 320.0, 200.0), "under the cover's shadow margin");
+        assert!(!inside(&parts, 333.0, 200.0), "under the cover itself");
+        assert_eq!(area(&parts), (332.0 - 100.0) * 300.0, "no part twice");
+        // A hole in the middle: four strips around it.
+        let hole = window([150.0, 150.0, 164.0, 164.0], false);
+        let parts = hidden_parts(&[hole, secret.clone()]);
+        assert_eq!(parts.len(), 4);
+        assert_eq!(area(&parts), 400.0 * 300.0 - 100.0 * 100.0);
+        // Covered all over, margin included: nothing to paint.
+        let all = window([0.0, 0.0, 1000.0, 800.0], false);
+        assert_eq!(hidden_parts(&[all, secret.clone()]), Vec::<[f64; 4]>::new());
+        // A window too small for the margin covers nothing.
+        let small = window([200.0, 200.0, 60.0, 60.0], false);
+        assert_eq!(hidden_parts(&[small, secret.clone()]), vec![secret.rect]);
+        // A see-through window covers nothing; one below never does.
+        let glass = Stacked {
+            covers: Vec::new(),
+            ..all_screen()
+        };
+        assert_eq!(hidden_parts(&[glass, secret.clone(), all_screen()]), vec![secret.rect]);
+    }
+
+    fn all_screen() -> Stacked {
+        window([0.0, 0.0, 1000.0, 800.0], false)
+    }
+
+    #[test]
+    fn apps_match_by_name_without_case_exe_or_spaces() {
+        let hide = app_list(" KeePassXC, Proton Pass,;1password.exe,,");
+        assert_eq!(hide, ["KeePassXC", "Proton Pass", "1password.exe"]);
+        assert!(is_hidden_app(&["keepassxc"], &hide));
+        assert!(is_hidden_app(&["something", "ProtonPass.EXE"], &hide));
+        assert!(is_hidden_app(&["1Password"], &hide));
+        assert!(!is_hidden_app(&["keepass"], &hide), "whole names only");
+        assert!(!is_hidden_app::<&str>(&[], &hide));
+        assert!(!is_hidden_app(&[""], &["  ".to_string()]));
+        let defaults = app_list(DEFAULT_HIDDEN_APPS);
+        for name in ["Bitwarden.exe", "kwalletmanager5", "KeePass.exe", "seahorse"] {
+            assert!(is_hidden_app(&[name], &defaults), "{name}");
+        }
+        assert!(!is_hidden_app(&["firefox", "explorer.exe"], &defaults));
+    }
+
+    #[test]
+    fn no_picture_when_the_windows_cannot_be_listed() {
+        let hide = vec!["KeePassXC".to_string()];
+        let mut filter = HideFilter::default();
+        let mut grabbed = false;
+        let err = filter
+            .grab(
+                &hide,
+                || Err("gone".into()),
+                || {
+                    grabbed = true;
+                    Ok(())
+                },
+            )
+            .unwrap_err();
+        assert!(err.starts_with(HIDE_FAILED) && err.contains("gone"), "{err}");
+        assert!(!grabbed, "the screen is not even read");
+        // The list failing after the read throws the picture away.
+        let mut calls = 0;
+        let list = || {
+            calls += 1;
+            if calls == 1 {
+                Ok(Vec::new())
+            } else {
+                Err("late".to_string())
+            }
+        };
+        assert!(filter.grab(&hide, list, || Ok(())).is_err());
+        // Nothing to hide: the windows are never asked for.
+        let out = filter.grab(&[], || panic!("listed"), || Ok(7)).unwrap();
+        assert_eq!(out, (7, Vec::new()));
+    }
+
+    #[test]
+    fn a_window_that_moved_is_hidden_where_it_was_and_where_it_is() {
+        let hide = vec!["x".to_string()];
+        let (a, b) = ([0.0, 0.0, 10.0, 10.0], [50.0, 0.0, 10.0, 10.0]);
+        let mut filter = HideFilter::default();
+        let mut calls = 0;
+        let list = || {
+            calls += 1;
+            Ok(vec![window(if calls == 1 { a } else { b }, true)])
+        };
+        let (_, rects) = filter.grab(&hide, list, || Ok(())).unwrap();
+        assert_eq!(rects, vec![a, b]);
+        // Minimized just now: the next frame may still be the old one.
+        let (_, rects) = filter.grab(&hide, || Ok(Vec::new()), || Ok(())).unwrap();
+        assert_eq!(rects, vec![b]);
     }
 
     fn node(role: &str, title: &str, owner: TargetBinding, rect: [i64; 4]) -> AxNode {

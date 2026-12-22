@@ -1466,3 +1466,70 @@ fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures(
     assert_eq!(r[0]["error"], "no_target_app");
     assert!(c.refusal_hints().next().is_none());
 }
+
+#[test]
+fn only_a_full_screen_picture_carries_the_apps_to_hide() {
+    use fallingfast_client_core::backend::{Capture, Frame};
+    use fallingfast_client_core::privacy::{CapturePlan, HIDE_FAILED, HideList, WindowInfo};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Seen(fakes::FakeCapture, Rc<RefCell<Vec<Vec<String>>>>, bool);
+
+    impl Capture for Seen {
+        fn displays(&self) -> Vec<DisplayInfo> {
+            self.0.displays()
+        }
+        fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
+            self.0.display_bounds(display)
+        }
+        fn windows(&self) -> Vec<WindowInfo> {
+            self.0.windows()
+        }
+        fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+            self.1.borrow_mut().push(plan.hide.clone());
+            if self.2 {
+                return Err(HIDE_FAILED.into());
+            }
+            self.0.grab(display, plan)
+        }
+    }
+
+    let run = |own_desktop: bool, list: &HideList, broken: bool| {
+        let (client_end, brain_end) = mem_pair();
+        let mut brain = Brain(brain_end);
+        brain.say("session.created", json!({"session": "s_1", "brain": "test"}));
+        let (mut backends, _h) = fakes::backends(None);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        backends.capture = Box::new(Seen(fakes::FakeCapture::new(), seen.clone(), broken));
+        let mut cfg = ClientConfig::new("fallingfast-test/0.1");
+        cfg.own_desktop = own_desktop;
+        if own_desktop {
+            cfg.mode = Mode::Background;
+        }
+        cfg.hide = list.clone();
+        let mut c = Client::new(cfg, client_end, backends);
+        c.start(T).unwrap();
+        brain.expect("session.create");
+        let sent = c.capture_once();
+        (c, brain, seen, sent)
+    };
+
+    let list = HideList::new(vec!["KeePassXC".into()]);
+    let (mut c, _brain, seen, sent) = run(false, &list, false);
+    assert_eq!(sent, Ok(true));
+    // An edit of the list counts from the next frame.
+    list.set(vec!["Bitwarden".into()]);
+    c.capture_once().unwrap();
+    assert_eq!(
+        *seen.borrow(),
+        [vec!["KeePassXC".to_string()], vec!["Bitwarden".into()]]
+    );
+
+    let (_c, _brain, seen, _) = run(true, &list, false);
+    assert_eq!(*seen.borrow(), [Vec::<String>::new()], "not the user's screen");
+
+    let (_c, mut brain, _seen, sent) = run(false, &list, true);
+    assert_eq!(sent, Err(HIDE_FAILED.to_string()));
+    assert!(brain.idle(), "no frame left the client");
+}
