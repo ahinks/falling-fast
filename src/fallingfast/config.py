@@ -126,6 +126,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
+        # Uses up the user's ChatGPT plan sooner.
+        "codex_fast",
     }
 )
 
@@ -293,6 +295,9 @@ class Config:
     # installed or downloaded by Falling Fast, and never set by ./fallingfast.toml.
     codex_bin: str = ""
     codex_effort: str = "low"  # reasoning effort per planner turn; "" = the model's default
+    # Codex's own Fast mode: replies 1.5 to 2 times as fast, and the plan's
+    # limits are reached sooner. A model without it answers at normal speed.
+    codex_fast: bool = False
 
     # Ollama: thinking is off by default so thinking models
     # answer with command lines fast. [ollama] think = true keeps it on for
