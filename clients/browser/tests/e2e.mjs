@@ -563,6 +563,15 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     assert.match((await said()).at(-1), /^done: back/);
   },
+  async "a list you are clicking in is not drawn again under your mouse"() {
+    await panel.evaluate(() => (document.querySelector("#mine").open = true));
+    await until("your tab in the list", () => panel.$(`#mine li:has-text("yours") input`));
+    await new Promise((r) => setTimeout(r, 300));
+    await panel.evaluate(() => (window.held = [...document.querySelectorAll("#mine li")].find((e) => /yours/.test(e.textContent)).querySelector("input")));
+    await start([`say "one"\nwait 200\nsay "two"`, 'done "three"']);
+    await finished();
+    assert.ok(await panel.evaluate(() => window.held.isConnected), "the same box is still there");
+  },
   async "works in an open tab you hand over, and leaves it open"() {
     const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));
     await panel.evaluate(() => (document.querySelector("#mine").open = true));
@@ -688,6 +697,7 @@ print(json.dumps(asyncio.run(Bridge().call("run_task", text=sys.argv[1], place="
     assert.equal(first.outcome, "completed", JSON.stringify(first));
     // You go to the helper it used and hand it your own tab.
     await panel.evaluate(() => [...document.querySelectorAll("#helpers .pick")].find((b) => b.title.startsWith("read the prices"))?.click());
+    await until("shown", () => panel.evaluate(() => /read the prices/.test(document.querySelector("#helpers .pick[aria-pressed=true]")?.title)));
     await panel.evaluate(() => (document.querySelector("#mine").open = true));
     const box = await until("your tab in the list", () => panel.$(`#mine li:has-text("yours") input`));
     await box.evaluate((b) => b.click());

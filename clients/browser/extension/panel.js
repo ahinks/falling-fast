@@ -4,6 +4,8 @@ const port = chrome.runtime.connect({ name: "panel" });
 const tell = (what, more = {}) => port.postMessage({ do: what, n: state?.n, ...more });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 let state = null, mineOpen = false;
+// A list is drawn again only when it changed: a click or the focus on the old one would be lost.
+const draw = (list, of, make) => { const key = JSON.stringify(of); if (list.dataset.key !== key) { list.dataset.key = key; list.replaceChildren(...make()); } };
 
 const HELP = {
   missing: () => [el("h2", { textContent: "One step to connect" }), el("p", { textContent: "Run this once in a terminal, then try again:" }), el("code", { textContent: "fallingfast browser install" }), retry()],
@@ -39,7 +41,7 @@ port.onMessage.addListener((s) => {
   if (s.preview && s.preview !== was?.preview) $("#preview img").src = s.preview;
 
   $("#tabs").hidden = !s.tabs.length;
-  $("#tabs ul").replaceChildren(...s.tabs.map((t) => el("li", { className: t.current ? "current" : "" },
+  draw($("#tabs ul"), [s.n, s.tabs], () => s.tabs.map((t) => el("li", { className: t.current ? "current" : "" },
     el("button", { className: "name", textContent: t.title || t.url, title: "Go to this tab", onclick: () => tell("show", { tab: t.id }) }),
     ...(t.mine ? [] : [el("span", { className: "tag", textContent: "yours" }), el("button", { className: "quiet", textContent: "Take back", onclick: () => tell("release", { tab: t.id }) })]))));
   $("#follow").checked = s.follow;
@@ -72,7 +74,7 @@ port.onMessage.addListener((s) => {
   if (JSON.stringify(was?.learned) !== JSON.stringify(s.learned)) listLearned(s.learned);
   button();
 
-  $("#never ul").replaceChildren(...s.blocked.map((b) => el("li", {}, el("span", { textContent: b }), el("button", { className: "quiet", textContent: "Remove", onclick: () => tell("unblock", { site: b }) }))));
+  draw($("#never ul"), s.blocked, () => s.blocked.map((b) => el("li", {}, el("span", { textContent: b }), el("button", { className: "quiet", textContent: "Remove", onclick: () => tell("unblock", { site: b }) }))));
   listMine();
 });
 port.onDisconnect.addListener(() => location.reload());
@@ -116,8 +118,11 @@ async function listMine() {
   if (!mineOpen) return;
   const its = new Map((state?.tabs || []).map((t) => [t.id, t]));
   const tabs = (await chrome.tabs.query({})).filter((t) => /^https?:/.test(t.url || "") && !its.get(t.id)?.mine && !state?.taken.includes(t.id));
-  $("#mine ul").replaceChildren(...tabs.map((t) => {
-    const box = el("input", { type: "checkbox", checked: its.has(t.id), onchange: () => tell(box.checked ? "use" : "release", { tab: t.id }) });
+  draw($("#mine ul"), [state?.n, tabs.map((t) => [t.id, t.title, t.url, its.has(t.id)])], () => tabs.map((t) => {
+    const box = el("input", { type: "checkbox", checked: its.has(t.id), onchange: () => {
+      delete $("#mine ul").dataset.key; // drawn again after this: the answer may be no
+      tell(box.checked ? "use" : "release", { tab: t.id });
+    } });
     return el("li", {}, el("label", { className: "switch" }, box, el("i")), el("span", { textContent: t.title || t.url, title: t.url }));
   }));
 }
