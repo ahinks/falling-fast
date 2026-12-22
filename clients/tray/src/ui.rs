@@ -18,7 +18,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
@@ -32,12 +32,13 @@ use crate::activity::{self, Activity, Source};
 use crate::assistant::{AssistantEvent, AssistantHandle, Notify, Outcome, Said, on_event, stop_everything};
 use crate::capture::{KnownDisplays, SharedCapture};
 use crate::coordinator::{AssistantId, AssistantState, Coordinator, ModeChange, Route};
+use crate::cue;
 use crate::desks::{self, Desks};
 use crate::engines::{self, Dexter, Engines, Layout};
 use crate::lease::{Lease, LeaseDecision};
 use crate::mcp_server::{McpError, McpServer};
 use crate::overlay::{self, Mark, QtScreen};
-use crate::platform::{self, App};
+use crate::platform::{self, App, Opened};
 use crate::platform_flags;
 use crate::pointer_auto::{self, Choice, Timings};
 use crate::secrets::Secrets;
@@ -49,6 +50,13 @@ use crate::voice::{self, Voice};
 /// Every card says this while its brain is away (and the popover's headline).
 pub const BRAIN_DISCONNECTED: &str = "Brain disconnected";
 /// Private mode sees only the chosen app; without one nothing runs.
+/// How often, and how many times, the window of an app just opened is looked for.
+const OPEN_POLL: Duration = Duration::from_millis(500);
+const OPEN_LOOKS: usize = 20;
+
+/// Opens an app or folder by its exact name (`platform::open`).
+pub type Open = Box<dyn FnMut(&str) -> Result<Option<Opened>, String> + Send>;
+
 pub const NO_APP_CHOSEN: &str = "Choose an app for Private mode first.";
 /// The app's own answer to "can you hear me" while the assistant is busy.
 pub const HEARD: &str = "Yes, I can hear you.";
@@ -336,6 +344,10 @@ pub struct Assistants {
     /// Assistants whose session is transcribing speech, one entry per
     /// utterance sent and not yet answered.
     awaiting: Vec<AssistantId>,
+    /// Starts what "open Kate" names, without a model; None: the brain gets it.
+    open: Option<Open>,
+    /// An app just opened to work in, until its window is found.
+    opened: Option<Opened>,
     /// Drive acts through the whole screen's sharing session (Wayland), so
     /// it cannot run in Private mode.
     drive_needs_full_screen: bool,
@@ -378,6 +390,8 @@ impl Assistants {
             primary: 0,
             voice: Voice::none(),
             awaiting: Vec::new(),
+            open: None,
+            opened: None,
             drive_needs_full_screen: false,
             own_desktop: false,
             desks: Desks::default(),
@@ -435,6 +449,9 @@ impl Assistants {
             return None;
         }
         self.refusal = None;
+        if self.open_by_name(text, aloud) {
+            return None;
+        }
         if self.needs_app(self.mode) {
             // Without an app, a Private session would see the whole screen.
             self.refuse_aloud(NO_APP_CHOSEN, aloud);
@@ -469,6 +486,51 @@ impl Assistants {
         };
         self.settle();
         taken
+    }
+
+    /// "open Kate", said by the person while the selected assistant is free,
+    /// in a mode that acts on their desktop: opened here, as from the menu.
+    /// Any other words, and names nothing has, are a request like any other.
+    fn open_by_name(&mut self, text: &str, aloud: bool) -> bool {
+        let acts = self.mode == Mode::Drive || (self.mode == Mode::Background && !self.own_desktop);
+        let busy = self
+            .coordinator
+            .assistant(self.coordinator.selected())
+            .is_some_and(|a| a.is_busy());
+        let (true, false, Some(name)) = (acts, busy, cue::opens(text)) else {
+            return false;
+        };
+        let Some(open) = &mut self.open else { return false };
+        match open(name) {
+            Ok(None) => return false,
+            Ok(Some(opened)) => {
+                self.refuse_aloud(&format!("Opened {}.", opened.name), aloud);
+                // Naming the app is choosing it, when none was chosen.
+                let choose = self.mode == Mode::Background && self.target.is_none() && !opened.names.is_empty();
+                self.opened = choose.then_some(opened);
+            }
+            Err(e) => self.refuse_aloud(&format!("Could not open {name}. {e}"), aloud),
+        }
+        true
+    }
+
+    /// How "open Kate" opens things (the app gives the platform's).
+    pub fn set_open(&mut self, open: Open) {
+        self.open = Some(open);
+    }
+
+    /// An app that was just opened to work in: find its window, then
+    /// [`Self::work_in`].
+    pub fn take_opened(&mut self) -> Option<Opened> {
+        self.opened.take()
+    }
+
+    /// Work in the app that was opened, unless one was chosen meanwhile.
+    pub fn work_in(&mut self, target: Target) {
+        if self.target.is_none() && self.mode == Mode::Background && !self.own_desktop {
+            self.refusal = Some(format!("{} is open. Say what to do in it.", target.name));
+            self.set_target(Some(target));
+        }
     }
 
     /// Words that change `id`'s task: to its brain, or into the request when
@@ -2764,6 +2826,33 @@ impl qobject::AssistantsModel {
         self.publish();
     }
 
+    /// Look for the window of an app that was just opened to work in.
+    fn follow_opened(mut self: Pin<&mut Self>) {
+        let opened = self.as_mut().rust_mut().ui.as_mut().and_then(Assistants::take_opened);
+        let (Some(opened), Some(apps)) = (opened, self.apps.clone()) else {
+            return;
+        };
+        let qt = self.qt_thread();
+        thread::spawn(move || {
+            for _ in 0..OPEN_LOOKS {
+                thread::sleep(OPEN_POLL);
+                let list = (apps.lock().unwrap_or_else(PoisonError::into_inner))().unwrap_or_default();
+                if let Some(app) = opened.among(&list) {
+                    let _ = qt.queue(move |mut model| {
+                        if let Some(ui) = model.as_mut().rust_mut().ui.as_mut() {
+                            ui.work_in(Target {
+                                binding: app.binding,
+                                name: app.name,
+                            });
+                        }
+                        model.publish();
+                    });
+                    return;
+                }
+            }
+        });
+    }
+
     fn list_apps(self: Pin<&mut Self>) {
         let apps = self.apps.clone();
         let qt = self.qt_thread();
@@ -2829,6 +2918,7 @@ impl qobject::AssistantsModel {
 
     /// Hand the current view to QML; only what changed is announced.
     fn publish(mut self: Pin<&mut Self>) {
+        self.as_mut().follow_opened();
         let now = self.now();
         let view = self.ui.as_ref().map(Assistants::overlay).unwrap_or_default();
         let overlay = QString::from(serde_json::to_string(&view).unwrap_or_else(|_| "{}".into()).as_str());

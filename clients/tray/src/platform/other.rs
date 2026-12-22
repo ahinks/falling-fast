@@ -44,6 +44,10 @@ pub fn input() -> Box<dyn Input + Send> {
     Box::new(super::NoInput)
 }
 
+pub fn open(_name: &str) -> Result<Option<super::Opened>, String> {
+    Ok(None)
+}
+
 pub fn apps() -> Result<Vec<App>, String> {
     Err(NONE.into())
 }

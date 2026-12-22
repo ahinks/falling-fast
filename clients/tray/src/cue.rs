@@ -160,6 +160,29 @@ fn prefix<'a>(text: &'a str, start: &str) -> Option<&'a str> {
     head.eq_ignore_ascii_case(start).then(|| &text[start.len()..])
 }
 
+/// What a request that only says to open something names: "open Kate",
+/// "launch the Text Editor app". The caller opens it only when an app or
+/// folder is called exactly that.
+pub fn opens(request: &str) -> Option<&str> {
+    let request = request.trim().trim_end_matches(['.', '!']);
+    let (verb, rest) = request.split_once(char::is_whitespace)?;
+    if !["open", "launch", "start"].iter().any(|v| verb.eq_ignore_ascii_case(v)) {
+        return None;
+    }
+    let cut = |s: &'_ str, word: &str, end: bool| -> Option<(usize, usize)> {
+        let at = if end { s.len().checked_sub(word.len())? } else { 0 };
+        let hit = s.get(at..at + word.len())?.eq_ignore_ascii_case(word);
+        hit.then_some(if end { (0, at) } else { (word.len(), s.len()) })
+    };
+    let mut name = rest.trim();
+    for (word, end) in [("the ", false), ("my ", false), (" app", true), (" folder", true)] {
+        if let Some((from, to)) = cut(name, word, end) {
+            name = name[from..to].trim();
+        }
+    }
+    (!name.is_empty() && name.chars().count() <= 80).then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,6 +195,25 @@ mod tests {
                 None
             }
         }
+    }
+
+    #[test]
+    fn open_requests_name_one_thing() {
+        assert_eq!(opens("Open Kate."), Some("Kate"));
+        assert_eq!(opens(" launch the Text Editor app "), Some("Text Editor"));
+        assert_eq!(opens("open my Downloads folder"), Some("Downloads"));
+        assert_eq!(opens("open É"), Some("É"), "no cut inside a letter");
+        for not in [
+            "open",
+            "open ",
+            "opening Kate",
+            "reopen Kate",
+            "please open Kate",
+            "open the app",
+        ] {
+            assert_ne!(opens(not), Some("Kate"), "{not}");
+        }
+        assert_eq!((opens("open"), opens("reopen Kate")), (None, None));
     }
 
     #[test]

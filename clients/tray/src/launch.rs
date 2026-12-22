@@ -224,6 +224,9 @@ fn start(
         missing_key: false,
     })?;
     assistants.set_desks(desks.clone());
+    if backends == Backends::Real {
+        assistants.set_open(Box::new(platform::open));
+    }
     let brain = Arc::new(Mutex::new(brain));
     Ok(Started {
         desks,

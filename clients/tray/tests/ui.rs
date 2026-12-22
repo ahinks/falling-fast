@@ -23,6 +23,7 @@ use fallingfast_tray::coordinator::{ALL_BUSY, AUTO_CLOSE_S, AssistantId, QUEUE_F
 use fallingfast_tray::launch::{self, Backends};
 use fallingfast_tray::lease::{Lease, shared_input};
 use fallingfast_tray::overlay::{QtScreen, screens};
+use fallingfast_tray::platform::{App, Opened};
 use fallingfast_tray::secrets::Secrets;
 use fallingfast_tray::settings::Settings;
 use fallingfast_tray::ui::{
@@ -178,7 +179,7 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                         };
                         let done = json!({"task_id": task, "state": "done", "title": title, "learned": learned});
                         send(&mut ws, "task.updated", done)
-                    } else if title.starts_with("finish") {
+                    } else if title.starts_with("finish") || title == "open Kate" {
                         send(&mut ws, "task.updated", done)
                     } else if title.starts_with("instant") {
                         let usage = json!({"model_calls": 0, "elapsed_ms": 120, "instant": true, "scope": ["planner"]});
@@ -772,6 +773,58 @@ fn background_on_a_desktop_of_its_own_needs_no_app_and_no_input_lease() {
         !theirs.own_desktop && theirs.target.is_some(),
         "off: at once, back to the chosen app"
     );
+}
+
+/// "open Kate" starts it without a model and makes it the app to work in.
+#[test]
+fn opening_an_app_by_name_needs_no_brain_and_chooses_it() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = asked.clone();
+    h.ui.set_open(Box::new(move |name| {
+        log.lock().unwrap().push(name.into());
+        let names = vec!["kate".to_string()];
+        Ok((name.to_lowercase() == "kate").then(|| Opened {
+            name: "Kate".into(),
+            names,
+        }))
+    }));
+    h.submit("open Kate");
+    h.until("dry run: a request", |c| c[0].status == "Done");
+    assert_eq!(brain.requests(), ["open Kate"]);
+    assert!(asked.lock().unwrap().is_empty(), "Dry-run opens nothing");
+    h.ui.set_private(true);
+    assert!(h.ui.set_mode(Mode::Background, false));
+    h.submit("Open Kate.");
+    assert_eq!(h.ui.refusal(), Some("Opened Kate."));
+    let opened = h.ui.take_opened().expect("to find its window");
+    let app = |pid, name: &str| App {
+        binding: TargetBinding { pid, start_time: 1 },
+        name: name.into(),
+    };
+    assert_eq!(opened.among(&[app(1, "Files"), app(2, "kate")]), Some(app(2, "kate")));
+    assert_eq!(
+        opened.among(&[app(1, "Kate"), app(2, "kate")]),
+        None,
+        "two: the person picks"
+    );
+    h.ui.work_in(Target {
+        binding: APP,
+        name: "Kate".into(),
+    });
+    h.submit("finish one");
+    h.until("done", |c| c[0].status == "Done");
+    assert_eq!(brain.requests(), ["open Kate", "finish one"]);
+    // A chosen app stays chosen, and other names are ordinary requests.
+    h.submit("open Kate");
+    assert_eq!(h.ui.take_opened(), None);
+    h.submit("open the March invoice");
+    h.until("a request", |_| brain.requests().len() == 3);
+    // While it works, the words are for the task.
+    h.submit("hold one");
+    h.submit("open Kate");
+    assert_eq!(asked.lock().unwrap().len(), 3);
 }
 
 #[test]

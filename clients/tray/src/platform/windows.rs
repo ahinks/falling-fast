@@ -9,9 +9,9 @@ use std::thread;
 use fallingfast_client_core::backend::{Accessibility, Capture, Input};
 use fallingfast_client_core::privacy::{ProcessProbe, TargetBinding};
 use fallingfast_windows::hotkey::HotkeyEvent;
-use fallingfast_windows::win::{glass, hotkey, tray};
+use fallingfast_windows::win::{apps, glass, hotkey, tray};
 
-use super::{App, ByMode, Key, OnKey};
+use super::{App, ByMode, Key, OnKey, Opened};
 use crate::desktop::qobject;
 use crate::platform_flags;
 
@@ -103,4 +103,21 @@ pub fn apps() -> Result<Vec<App>, String> {
         .into_iter()
         .map(|(binding, name)| App { binding, name })
         .collect())
+}
+
+pub fn open(name: &str) -> Result<Option<Opened>, String> {
+    let wanted = name.trim().to_lowercase();
+    if let Some((name, id)) = apps::list()?.into_iter().find(|(n, _)| n.to_lowercase() == wanted) {
+        apps::start(&id)?;
+        let names = vec![name.to_lowercase()];
+        return Ok(Some(Opened { name, names }));
+    }
+    let Some(folder) = apps::folder(name) else {
+        return Ok(None);
+    };
+    apps::run(folder)?;
+    Ok(Some(Opened {
+        name: name.trim().into(),
+        names: Vec::new(),
+    }))
 }

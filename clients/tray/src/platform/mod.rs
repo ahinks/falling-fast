@@ -50,6 +50,31 @@ pub fn apps() -> Result<Vec<App>, String> {
     os::apps()
 }
 
+/// An app or folder that was opened by its name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    pub name: String,
+    /// What the app's window may be listed as in [`apps`], lower case; empty
+    /// for a folder.
+    pub names: Vec<String>,
+}
+
+impl Opened {
+    /// The opened app among `apps`, when exactly one can be it.
+    pub fn among(&self, apps: &[App]) -> Option<App> {
+        let mut hits = apps
+            .iter()
+            .filter(|a| self.names.contains(&a.name.trim().to_lowercase()));
+        hits.next().filter(|_| hits.next().is_none()).cloned()
+    }
+}
+
+/// Open the app or the user's folder that is called exactly `name`, as a
+/// click in the menu does. None: nothing has that name.
+pub fn open(name: &str) -> Result<Option<Opened>, String> {
+    os::open(name)
+}
+
 /// Opens the full screen (None) or one app's capture, on the calling
 /// thread; it may wait for the user (Wayland's picker). The app runs it on
 /// the capture's own thread (`capture::on_own_thread`).

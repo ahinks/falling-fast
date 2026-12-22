@@ -18,9 +18,9 @@ use fallingfast_client_core::safety::{KillSwitch, UserEventKind};
 use fallingfast_linux::display::DisplayServer;
 use fallingfast_linux::monitor::{Shortcut, ShortcutEvent, Signal};
 use fallingfast_linux::portal::{self, Ask};
-use fallingfast_linux::{portal_dbus, tray, x11};
+use fallingfast_linux::{installed, portal_dbus, tray, x11};
 
-use super::{App, ByMode, Key, OnKey};
+use super::{App, ByMode, Key, OnKey, Opened as ByName};
 use crate::desktop::qobject;
 use crate::platform_flags;
 use crate::settings::{self, PortalTokens};
@@ -501,6 +501,33 @@ pub fn apps() -> Result<Vec<App>, String> {
             })
         })
         .collect())
+}
+
+pub fn open(name: &str) -> Result<Option<ByName>, String> {
+    let env = |k: &str| std::env::var(k).ok();
+    let apps = installed::list(&installed::folders(&env), &installed::languages(&env));
+    if let Some(app) = installed::exact(name, &apps) {
+        installed::start(&app.command)?;
+        return Ok(Some(ByName {
+            name: app.name.clone(),
+            names: app.names(),
+        }));
+    }
+    let Some(home) = std::env::home_dir() else {
+        return Ok(None);
+    };
+    let config = env("XDG_CONFIG_HOME")
+        .filter(|c| !c.is_empty())
+        .map_or_else(|| home.join(".config"), Into::into);
+    let user_dirs = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+    let Some(folder) = installed::folder(name, &home, &user_dirs).filter(|f| f.is_dir()) else {
+        return Ok(None);
+    };
+    installed::start(&["xdg-open".into(), folder.to_string_lossy().into_owned()])?;
+    Ok(Some(ByName {
+        name: name.trim().into(),
+        names: Vec::new(),
+    }))
 }
 
 #[cfg(test)]

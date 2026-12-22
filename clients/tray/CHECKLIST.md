@@ -70,7 +70,7 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 - [ ] Linux, with `xorg-server-xvfb` and `openbox` installed: Background, **Own desktop** on, then "open KCalc and add 12 and 30" while you type in another window. Expect: nothing opens on your desktop, your pointer and focus never move, no screen sharing dialog, and the popover shows a picture of its desktop. Turn it off. Expect: KCalc is gone (`pgrep kcalc` finds nothing).
 - [ ] The same with an app that is already open on your desktop and allows one copy, such as Firefox. Expect: it says so and opens nothing.
 
-Known gap: opening an app by name on your own desktop is refused on Linux and Windows for now.
+- [ ] Background with no app picked and Own desktop off: say "open KCalc" (Windows: "open Calculator"). Expect: it opens on your own desktop with no model call and becomes the app to work in. Then "open Downloads" opens the folder, and "open the March invoice" is an ordinary request.
 
 ## 6. Local models and other AIs (20 minutes, plus downloads)
 

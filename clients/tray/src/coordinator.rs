@@ -126,7 +126,7 @@ impl Assistant {
         self.queue.len()
     }
 
-    fn is_busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         matches!(
             self.state,
             AssistantState::Queued

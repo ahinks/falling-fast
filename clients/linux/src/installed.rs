@@ -1,9 +1,11 @@
 //! The apps installed here, from their .desktop files, so `open "Name"` can
 //! start one on a desktop of the assistant's own (`desk`). Only what the
 //! menu could start: a name picks an entry, never a command line, and no
-//! shell reads any of it.
+//! shell reads any of it. `start` starts one on the user's own desktop, as a
+//! click in the menu does.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct App {
@@ -25,6 +27,25 @@ impl App {
     /// The program's file name: `kate` for `/usr/bin/kate -b`.
     pub fn program(&self) -> &str {
         file_name(self.command.first().map_or("", String::as_str))
+    }
+
+    /// What its process or windows may be called, lower case.
+    pub fn names(&self) -> Vec<String> {
+        let last = self.id.rsplit('.').next().unwrap_or(&self.id);
+        let own = [
+            Some(self.name.as_str()),
+            self.local_name.as_deref(),
+            self.wm_class.as_deref(),
+        ];
+        let mut out: Vec<String> = [self.id.as_str(), last, self.program()]
+            .into_iter()
+            .chain(own.into_iter().flatten())
+            .filter(|n| !n.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        out.sort();
+        out.dedup();
+        out
     }
 
     /// Whether a window of this class (WM_CLASS, either part) is the app's.
@@ -152,6 +173,71 @@ pub fn find<'a>(wanted: &str, apps: &'a [App]) -> Option<&'a App> {
         .or_else(|| apps.iter().find(called))
         .or_else(|| shown().find(|a| a.generic.iter().any(|g| is(g))))
         .or_else(|| shown().filter(holds).min_by_key(|a| a.name.len()))
+}
+
+/// The app in the menu that is called exactly `wanted`: its name, id,
+/// program or what it is. For words that may not be about an app at all.
+pub fn exact<'a>(wanted: &str, apps: &'a [App]) -> Option<&'a App> {
+    let wanted = wanted.trim().to_lowercase();
+    let shown = || apps.iter().filter(|a| !a.hidden && !wanted.is_empty());
+    shown()
+        .find(|a| {
+            [Some(&a.name), a.local_name.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|n| n.to_lowercase() == wanted)
+        })
+        .or_else(|| shown().find(|a| a.names().contains(&wanted)))
+        .or_else(|| shown().find(|a| a.generic.iter().any(|g| g.to_lowercase() == wanted)))
+}
+
+/// One of the user's own folders by its everyday name: `downloads`. The
+/// file says where it is in their language (`$HOME/Téléchargements`).
+pub fn folder(wanted: &str, home: &Path, user_dirs: &str) -> Option<PathBuf> {
+    let key = match wanted.trim().to_lowercase().as_str() {
+        "files" | "file manager" | "home" => return Some(home.to_path_buf()),
+        "downloads" => "DOWNLOAD",
+        "documents" => "DOCUMENTS",
+        "desktop" => "DESKTOP",
+        "pictures" => "PICTURES",
+        "music" => "MUSIC",
+        "videos" => "VIDEOS",
+        _ => return None,
+    };
+    let line = format!("XDG_{key}_DIR=");
+    let set = user_dirs
+        .lines()
+        .find_map(|l| l.trim().strip_prefix(&line))?
+        .trim_matches('"');
+    match set.strip_prefix("$HOME") {
+        Some(rest) => Some(home.join(rest.trim_start_matches('/'))),
+        None => Path::new(set).is_absolute().then(|| PathBuf::from(set)),
+    }
+}
+
+/// Start `command` in the user's session, on its own: it outlives this
+/// program and is waited for, so it leaves no zombie.
+pub fn start(command: &[String]) -> Result<(), String> {
+    let mut cmd = Command::new(command.first().ok_or("no program")?);
+    cmd.args(&command[1..]);
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("FALLINGFAST_") {
+            cmd.env_remove(name); // the brain's token and test switches are not for apps
+        }
+    }
+    if let Some(home) = std::env::home_dir() {
+        cmd.current_dir(home);
+    }
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// `LC_MESSAGES`-like value to the keys a .desktop file uses:
@@ -372,6 +458,34 @@ mod tests {
         );
         assert_eq!(id("settings"), Some("org.kde.kwrite.settings"), "or its id's last part");
         assert_eq!((id("rm -rf /"), id(""), id("  ")), (None, None, None));
+    }
+
+    #[test]
+    fn plain_words_open_only_what_is_called_exactly_that() {
+        let mut tool = app("org.kde.tool", "Shut everything down", "tool");
+        tool.hidden = true;
+        let apps = [
+            parse("org.kde.kate", KATE, &[]).unwrap(),
+            app("libreoffice-writer", "LibreOffice Writer", "libreoffice --writer %U"),
+            tool,
+        ];
+        let id = |q: &str| exact(q, &apps).map(|a| a.id.as_str());
+        assert_eq!((id("Kate"), id(" kate ")), (Some("org.kde.kate"), Some("org.kde.kate")));
+        assert_eq!(id("advanced text editor"), Some("org.kde.kate"));
+        assert_eq!((id("writer"), id("the report in writer"), id("")), (None, None, None));
+        assert_eq!(id("shut everything down"), None, "not in the menu");
+        assert_eq!(apps[0].names(), ["kate", "org.kde.kate"]);
+    }
+
+    #[test]
+    fn folders_are_where_the_user_has_them() {
+        let dirs = "# made by xdg\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\nXDG_MUSIC_DIR=\"/data/music\"\n\
+            XDG_VIDEOS_DIR=\"../x\"\n";
+        let at = |w: &str| folder(w, Path::new("/home/a"), dirs).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(at("Downloads").as_deref(), Some("/home/a/Téléchargements"));
+        assert_eq!(at("music").as_deref(), Some("/data/music"));
+        assert_eq!(at("files").as_deref(), Some("/home/a"));
+        assert_eq!((at("videos"), at("documents"), at("secrets")), (None, None, None));
     }
 
     #[test]
