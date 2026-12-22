@@ -18,6 +18,7 @@ const only = process.argv.slice(2);
 const shots = process.env.SHOTS; // a folder for pictures of the panel
 const PAGES = {
   form: `<label>Name <input id=a></label><label>City <input id=c></label><label>Plan <select id=p><option>Small<option>Large</select></label><button id=b onclick="document.querySelector('#out').textContent='Hello '+a.value+' of '+c.value+', '+p.value">Show greeting</button><p id=out></p>`,
+  later: `<ul id=list><li><button>First row</button></li></ul><script>setTimeout(() => list.insertAdjacentHTML("afterbegin", "<li><button>Arrived row</button></li>"), 500)</script>`,
   yours: `<label>Notes <textarea id=notes></textarea></label>`,
   prices: `<h2>Prices</h2><table><tr><th>Shop<th>Price<tr><td>North<td>12<tr><td>South<td>9</table><p>${"Plenty of ordinary words here. ".repeat(8)}</p>`,
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
@@ -147,6 +148,13 @@ const tests = {
     assert.match(seen[3], /nine to five/);
     assert.match(seen[5], /those words are not on this page/);
     assert.match((await said()).at(-1), /^done: /);
+  },
+  async "reads the page again after a wait"() {
+    const before = logged().length;
+    await start([`open "${at("later")}"`, "wait 1200", 'done "waited"']);
+    await finished();
+    const seen = logged().slice(before).filter((e) => "context" in e).map((e) => e.context);
+    assert.match(seen[2], /button "Arrived row"/);
   },
   async "goes between its tabs"() {
     await start([`open "${at("prices")}"`, `open "${at("form")}"`, "focus #5", 'done "back"']);

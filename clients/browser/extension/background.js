@@ -446,7 +446,7 @@ function helper(n) {
       at = did?.at ?? did ?? now();
       observed = did?.observed;
       ran = cmd_id;
-      if (s.current != null && !["wait", "inspect", "hold"].includes(parsed.verb)) {
+      if (s.current != null && !["inspect", "hold"].includes(parsed.verb)) {
         if (parsed.verb !== "move") await settle(s.current, before, parsed.verb === "el_type" || parsed.verb === "type" ? 50 : 120);
         await look();
       }
