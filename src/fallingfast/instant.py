@@ -14,7 +14,8 @@
     (and Spanish: buscar en esta página, atrás, adelante, recargar, nueva pestaña, deshacer)
                                -> press cmd+f | cmd+[ | cmd+] | cmd+r | cmd+t | cmd+z
                                   (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t, ctrl+z off macOS)
-                                  all but undo only in a known browser (is_browser)
+                                  all but undo only in a known browser (is_browser);
+                                  "undo that" right after a model task is undo.py's
     what is 12 times 7 | what's 15 percent of 80 | add 2 and 2
                                -> answered here in words (no model, no screen); typed into
                                   Calculator instead when Calculator is in front
