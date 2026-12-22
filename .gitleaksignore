@@ -8,3 +8,5 @@
 92d7f7c0da43366ca28ac0bc0758f24536b4c8be:tests/test_pointer_time.py:generic-api-key:76
 # clients/browser/extension/manifest.json: the extension's public key, which gives it a fixed id.
 3151b389a4bd01b82bc1db4289f111a1fb13c889:clients/browser/extension/manifest.json:generic-api-key:6
+# clients/tray/src/settings.rs: a made-up key in a test ("anthropic-key-1").
+79db6002e9ac6afe2ebc818b00901d4feb56856d:clients/tray/src/settings.rs:generic-api-key:823
