@@ -530,6 +530,32 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await panel.evaluate(() => document.querySelector("#never ul button").click());
     assert.deepEqual([read, listed], [false, "xn--bro-hoa.example"]);
   },
+  async "never gives another AI a tab you handed over"() {
+    const script = (...turns) => writeFileSync(scriptFile, turns.join("\n---\n") + "\n");
+    const hand = (text) => new Promise((done) => execFile(python, ["-c", `
+import asyncio, json, sys
+from fallingfast.mcp import Bridge
+print(json.dumps(asyncio.run(Bridge().call("run_task", text=sys.argv[1], place="browser", wait_s=20))))`, text], { env }, (e, out, err) => done(out ? JSON.parse(out) : { crashed: err })));
+    await you.fill("#notes", "mine");
+    await panel.evaluate(() => document.querySelector("#guests").click());
+    await until("allowed", () => worker.evaluate(async () => (await chrome.storage.local.get("guests")).guests === true));
+    script(`open "${at("prices")}"`, 'done "read"');
+    const first = await hand("read the prices");
+    assert.equal(first.outcome, "completed", JSON.stringify(first));
+    // You go to the helper it used and hand it your own tab.
+    await panel.evaluate(() => [...document.querySelectorAll("#helpers .pick")].find((b) => b.title.startsWith("read the prices"))?.click());
+    await panel.evaluate(() => (document.querySelector("#mine").open = true));
+    const box = await until("your tab in the list", () => panel.$(`#mine li:has-text("yours") input`));
+    await box.evaluate((b) => b.click());
+    await until("handed over", () => panel.evaluate(() => /yours/.test(document.querySelector("#tabs ul").textContent)));
+    script('type #1 "written for another AI"', 'done "written"');
+    await hand("write a note");
+    const notes = await you.inputValue("#notes");
+    await panel.evaluate(() => document.querySelector("#guests").click());
+    await panel.evaluate(() => [...document.querySelectorAll("#tabs button")].find((b) => b.textContent === "Take back")?.click());
+    for (let i = 0; i < 3; i++) await panel.evaluate(() => [...document.querySelectorAll("#helpers .end")].at(-1)?.click());
+    assert.equal(notes, "mine");
+  },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());
     await start([`open "${at("form")}"`, "wait 8000", 'done "late"']);

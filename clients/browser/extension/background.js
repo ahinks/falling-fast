@@ -179,7 +179,8 @@ async function takeOver(asked, { request_id, text, sender, again }) {
   const no = (reason) => asked.send("handover.reply", { request_id, reason });
   const yours = sender === "user", from = yours ? "tray" : "ai";
   if (!(yours ? settings.tray : settings.guests)) return no("off");
-  const free = helpers.filter((h) => !h.busy() && !h.s.promised);
+  // A tab you handed over is for your own requests: another AI gets no helper that holds one.
+  const free = helpers.filter((h) => !h.busy() && !h.s.promised && (yours || [...h.s.tabs.values()].every((t) => t.mine)));
   const h = (again && free.includes(asked) && asked) || free.find((h) => h.s.guest === from) || free.find((h) => !h.s.log.length && !h.s.tabs.size)
     || (helpers.length < MOST ? addHelper() : null) || (yours && free[0]);
   if (!h) return no("busy");
