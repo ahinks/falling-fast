@@ -511,7 +511,6 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
   },
   async "fills a date field"() {
     await start([`open "${at("date")}"`, 'type #1 "the fifth of March"', 'type #1 "2027-03-05"', 'done "set"']);
-    await answer(true); // typing into such a field asks first
     await finished();
     assert.equal(await (await page("date")).inputValue("#d"), "2027-03-05");
   },
