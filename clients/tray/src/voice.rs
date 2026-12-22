@@ -53,6 +53,15 @@ mod ffi {
         #[cxx_name = "voiceOnMicFull"]
         fn voice_on_mic_full(callback: fn());
         #[namespace = "fallingfast"]
+        #[cxx_name = "voiceWakeOpen"]
+        fn voice_wake_open(rate: &mut i32, channels: &mut i32, kind: &mut i32) -> QString;
+        #[namespace = "fallingfast"]
+        #[cxx_name = "voiceWakeClose"]
+        fn voice_wake_close();
+        #[namespace = "fallingfast"]
+        #[cxx_name = "voiceOnWakeSound"]
+        fn voice_on_wake_sound(callback: fn(&[u8]));
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceSay"]
         fn voice_say(text: &QString) -> bool;
         #[namespace = "fallingfast"]
@@ -120,9 +129,14 @@ pub trait MicDevice: Send {
     fn close(&mut self) -> Recording;
 }
 
-/// Raw samples to PCM16, 24 kHz, mono: channels averaged, then each output
-/// sample is the average of the input it covers (the rate need not divide).
+/// Raw samples to what the brain takes ([`pcm16_mono`] at [`SAMPLE_RATE`]).
 pub fn pcm16_24k_mono(rec: &Recording) -> Vec<u8> {
+    pcm16_mono(rec, SAMPLE_RATE)
+}
+
+/// Raw samples to PCM16 at `rate`, mono: channels averaged, then each output
+/// sample is the average of the input it covers (the rate need not divide).
+pub fn pcm16_mono(rec: &Recording, rate: u32) -> Vec<u8> {
     let (size, channels) = (rec.kind.size(), usize::from(rec.channels.max(1)));
     let frames = rec.data.len() / (size * channels);
     let sample = |at: usize| -> f32 {
@@ -137,11 +151,11 @@ pub fn pcm16_24k_mono(rec: &Recording) -> Vec<u8> {
     let mono: Vec<f32> = (0..frames)
         .map(|f| (0..channels).map(|c| sample(f * channels + c)).sum::<f32>() / channels as f32)
         .collect();
-    let out = if rec.rate == SAMPLE_RATE || rec.rate == 0 {
+    let out = if rec.rate == rate || rec.rate == 0 {
         mono
     } else {
         // Input samples per output sample.
-        let ratio = f64::from(rec.rate) / f64::from(SAMPLE_RATE);
+        let ratio = f64::from(rec.rate) / f64::from(rate);
         let n = (mono.len() as f64 / ratio).floor() as usize;
         (0..n)
             .map(|i| {
@@ -223,6 +237,70 @@ pub fn on_mic_full(then: impl Fn() + Send + 'static) {
     });
 }
 
+type WakeSound = Box<dyn FnMut(Option<Vec<u8>>) + Send>;
+
+static WAKE_SOUND: std::sync::Mutex<Option<WakeSound>> = std::sync::Mutex::new(None);
+
+fn kind_of(kind: i32) -> Kind {
+    match kind {
+        0 => Kind::U8,
+        2 => Kind::I32,
+        3 => Kind::F32,
+        _ => Kind::I16,
+    }
+}
+
+/// The wake phrase's microphone (GUI thread only). Dropping it closes it.
+pub struct WakeMic(());
+
+impl WakeMic {
+    /// `sound` gets PCM16 mono at `rate` as it is heard, on the GUI thread,
+    /// and None when the microphone is gone.
+    pub fn open(rate: u32, mut sound: impl FnMut(Option<Vec<u8>>) + Send + 'static) -> Result<WakeMic, String> {
+        let (mut from, mut channels, mut kind) = (0, 0, 0);
+        let error = ffi::voice_wake_open(&mut from, &mut channels, &mut kind).to_string();
+        if !error.is_empty() {
+            return Err(error);
+        }
+        let from = u32::try_from(from).unwrap_or(rate).max(100);
+        let (channels, kind) = (u16::try_from(channels).unwrap_or(1).max(1), kind_of(kind));
+        // Whole pieces of 10 ms, so no sample is lost between them.
+        let piece = from as usize / 100 * usize::from(channels) * kind.size();
+        let mut rest = Vec::new();
+        *WAKE_SOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move |raw| {
+            let Some(raw) = raw else { return sound(None) };
+            rest.extend_from_slice(&raw);
+            let data: Vec<u8> = rest.drain(..rest.len() / piece * piece).collect();
+            if !data.is_empty() {
+                let raw = Recording {
+                    data,
+                    rate: from,
+                    channels,
+                    kind,
+                };
+                sound(Some(pcm16_mono(&raw, rate)));
+            }
+        }));
+        ffi::voice_on_wake_sound(|raw| {
+            if let Some(sound) = WAKE_SOUND
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_mut()
+            {
+                sound((!raw.is_empty()).then(|| raw.to_vec()));
+            }
+        });
+        Ok(WakeMic(()))
+    }
+}
+
+impl Drop for WakeMic {
+    fn drop(&mut self) {
+        ffi::voice_wake_close();
+        *WAKE_SOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
 /// Qt's microphone: one at a time (the state is in `voice.cpp`).
 struct QtMic;
 
@@ -240,12 +318,7 @@ impl MicDevice for QtMic {
             data: Vec::from(&raw),
             rate: u32::try_from(ffi::voice_mic_rate()).unwrap_or(SAMPLE_RATE),
             channels: u16::try_from(ffi::voice_mic_channels()).unwrap_or(1),
-            kind: match ffi::voice_mic_kind() {
-                0 => Kind::U8,
-                2 => Kind::I32,
-                3 => Kind::F32,
-                _ => Kind::I16,
-            },
+            kind: kind_of(ffi::voice_mic_kind()),
         }
     }
 }
@@ -420,9 +493,15 @@ impl Voice {
         if self.mic.is_some() {
             return Ok(());
         }
+        let device = (self.open_mic)();
+        self.listen_with(device)
+    }
+
+    /// As `listen`, with a microphone that is open already (the wake phrase's).
+    pub fn listen_with(&mut self, device: Result<Box<dyn MicDevice>, String>) -> Result<(), String> {
         let mute = self.speaker.mute_left();
         self.speaker.stop();
-        let mic = Mic::open((self.open_mic)())?.muted(mute);
+        let mic = Mic::open(device)?.muted(mute);
         self.mic = Some(mic);
         self.speaker.listening(true);
         Ok(())

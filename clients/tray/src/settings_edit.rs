@@ -389,6 +389,7 @@ impl SettingsController {
             }
             "hidden_apps" => s.hidden_apps = privacy::app_list(value).join(", "),
             "speak_replies" => s.speak_replies = on(),
+            "wake_phrase" => s.wake_phrase = on(),
             "shake_to_open" => s.shake_to_open = on(),
             "confirmations" => s.confirmations = on(),
             "hard_blocks" => s.hard_blocks = on(),

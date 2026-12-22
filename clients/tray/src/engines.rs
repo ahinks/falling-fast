@@ -494,6 +494,9 @@ pub fn wipe_half_install(layout: &Layout, installing: &Mutex<bool>) -> bool {
     true
 }
 
+pub const NO_UV: &str =
+    "Installing needs uv, which this Falling Fast did not bring. Install uv (docs.astral.sh/uv), then try again.";
+
 /// Shown when Install is pressed while an unfinished install is being deleted.
 pub const WIPING: &str = "An unfinished install is being removed. Try again in a moment.";
 
@@ -527,7 +530,7 @@ fn run_plan(plan: &Plan, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result
     Ok(installed)
 }
 
-fn run_step(step: &Step, layout: &Layout, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result<(), String> {
+pub(crate) fn run_step(step: &Step, layout: &Layout, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result<(), String> {
     let mut cmd = Command::new(&step.program);
     cmd.args(&step.args)
         .envs(layout.env())
@@ -578,7 +581,7 @@ fn run_step(step: &Step, layout: &Layout, progress: &dyn Fn(Progress), cancel: &
 }
 
 /// The last of a child's stderr, read on a thread so the pipe never fills.
-fn tail_reader(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+pub(crate) fn tail_reader(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
         let mut tail = String::new();
         if let Some(pipe) = pipe {
@@ -645,7 +648,7 @@ pub fn record_step_ms(layout: &Layout, ms: f64) -> Result<(), String> {
 
 /// Removes a folder, trying again for a moment (Windows keeps a file busy
 /// for a little after its process ended).
-fn remove_dir(dir: &Path) {
+pub(crate) fn remove_dir(dir: &Path) {
     for _ in 0..20 {
         match std::fs::remove_dir_all(dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(Duration::from_millis(100)),
@@ -1184,6 +1187,10 @@ impl Engines {
         self.ollama.as_deref()
     }
 
+    pub fn uv(&self) -> Option<&Path> {
+        self.uv.as_deref()
+    }
+
     pub fn torch(&self) -> Torch {
         self.torch
     }
@@ -1203,9 +1210,7 @@ impl Engines {
             return Err("Dexter-1 is being installed.".into());
         }
         let Some(uv) = self.uv.clone() else {
-            self.dexter_message =
-                "Installing needs uv, which this Falling Fast did not bring. Install uv (docs.astral.sh/uv), then try again."
-                    .into();
+            self.dexter_message = NO_UV.into();
             return Err(self.dexter_message.clone());
         };
         // A wipe holds the lock from its check to the end of its delete:
@@ -1400,7 +1405,7 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
     })
 }
 
-fn no_window(_cmd: &mut Command) {
+pub(crate) fn no_window(_cmd: &mut Command) {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(_cmd, 0x0800_0000);
 }

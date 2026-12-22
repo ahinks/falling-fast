@@ -2,6 +2,7 @@
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
+#include <QtCore/QTimer>
 #include <QtMultimedia/QAudioDevice>
 #include <QtMultimedia/QAudioFormat>
 #include <QtMultimedia/QAudioSource>
@@ -29,6 +30,10 @@ struct Mic {
 };
 
 std::optional<rust::Fn<void()>> onFull;
+
+// The wake phrase's own microphone.
+QAudioSource* wake = nullptr;
+std::optional<rust::Fn<void(rust::Slice<const std::uint8_t>)>> onWakeSound;
 
 // Heap state, so nothing here is destroyed after the application is gone.
 Mic* mic = nullptr;
@@ -127,6 +132,69 @@ std::int32_t voiceMicChannels()
 std::int32_t voiceMicKind()
 {
   return kindOf(micFormat.sampleFormat());
+}
+
+QString voiceWakeOpen(std::int32_t& rate, std::int32_t& channels, std::int32_t& kind)
+{
+  voiceWakeClose();
+  const QAudioDevice device = QMediaDevices::defaultAudioInput();
+  if (device.isNull()) {
+    return QStringLiteral("No microphone found.");
+  }
+  QAudioFormat format;
+  format.setSampleRate(16000);
+  format.setChannelCount(1);
+  format.setSampleFormat(QAudioFormat::Int16);
+  if (!device.isFormatSupported(format)) {
+    format = device.preferredFormat();
+  }
+  rate = format.sampleRate();
+  channels = format.channelCount();
+  kind = kindOf(format.sampleFormat());
+  auto source = std::make_unique<QAudioSource>(device, format);
+  QIODevice* io = source->start();
+  if (io == nullptr || source->error() != QAudio::NoError) {
+    return QStringLiteral("The microphone could not be opened.");
+  }
+  wake = source.release();
+  QObject::connect(io, &QIODevice::readyRead, wake, [io]() {
+    const QByteArray chunk = io->readAll();
+    if (onWakeSound && !chunk.isEmpty()) {
+      (*onWakeSound)({reinterpret_cast<const std::uint8_t*>(chunk.constData()), std::size_t(chunk.size())});
+    }
+  });
+  QObject::connect(wake, &QAudioSource::stateChanged, wake, [source = wake](QAudio::State state) {
+    if (state != QAudio::StoppedState || source != wake || source->error() == QAudio::NoError) {
+      return;
+    }
+    // Not from inside its own signal.
+    QTimer::singleShot(0, source, [source]() {
+      if (source != wake) {
+        return;
+      }
+      voiceWakeClose();
+      if (onWakeSound) {
+        (*onWakeSound)({});
+      }
+    });
+  });
+  return QString();
+}
+
+void voiceWakeClose()
+{
+  if (wake == nullptr) {
+    return;
+  }
+  QAudioSource* source = wake;
+  wake = nullptr;
+  source->stop();
+  source->deleteLater();
+}
+
+void voiceOnWakeSound(rust::Fn<void(rust::Slice<const std::uint8_t>)> callback)
+{
+  onWakeSound = callback;
 }
 
 void voiceOnMicFull(rust::Fn<void()> callback)

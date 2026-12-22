@@ -506,6 +506,28 @@ Item {
                 onToggled: on => settings.changed("speak_replies", on ? "true" : "false")
             }
 
+            GlassToggle {
+                objectName: "wakePhrase"
+                Layout.fillWidth: true
+                theme: settings.theme
+                label: "Listen for \"hey falling fast\""
+                checked: settings.view.wake?.on || false
+                onToggled: on => settings.changed("wake_phrase", on ? "true" : "false")
+            }
+
+            Note {
+                objectName: "wakeNote"
+                text: settings.view.wake?.note || ""
+            }
+
+            GlassButton {
+                objectName: "wakeRemove"
+                visible: settings.view.wake?.removable || false
+                theme: settings.theme
+                text: "Remove the download"
+                onClicked: settings.engineRemoveRequested("wake")
+            }
+
             Note {
                 text: "Push to talk: hold " + (settings.view.ptt_key || "Ctrl+Space") + " and speak. A tap opens the popover."
             }

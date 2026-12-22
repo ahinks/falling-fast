@@ -11,6 +11,10 @@ it (the start of the phrase) and one second after it.
 Needs the `wake` extra (sherpa-onnx, numpy) on Python 3.12 or newer. The model
 is fetched once with `fallingfast wake --install`, checked against the SHA-256
 below; only the four files the spotter reads are kept.
+
+The tray app runs this one file by itself, in an environment of its own that
+holds only what it needs: `python wake.py FOLDER` listens, with the model in
+FOLDER; `--install` downloads it there.
 """
 
 from __future__ import annotations
@@ -30,8 +34,6 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Protocol
 
 import httpx
-
-from .local_speech import models_root
 
 RATE = 16_000
 FRAME = RATE // 50  # 20 ms, the gate's step
@@ -254,7 +256,14 @@ def run() -> None:
 # ---------------------------------------------------------------- the model
 
 
+_folder: Path | None = None  # the tray app's, when it runs this file
+
+
 def model_dir() -> Path:
+    if _folder is not None:
+        return _folder
+    from .local_speech import models_root
+
     return models_root() / MODEL
 
 
@@ -362,3 +371,18 @@ def remove() -> None:
         if isinstance(exc, FileNotFoundError) and not folder.exists():
             return
         raise WakeError(f"Cannot remove the wake phrase model: {exc.strerror or exc}") from exc
+
+
+def main(folder: str, *options: str) -> int:
+    global _folder
+    _folder = Path(folder)
+    try:
+        install() if options == ("--install",) else run()
+    except WakeError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]))

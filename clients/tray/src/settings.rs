@@ -90,6 +90,8 @@ pub struct Settings {
     pub start_at_login: bool,
     pub look: Look,
     pub speak_replies: bool,
+    /// "Hey falling fast" starts a request: the microphone stays open.
+    pub wake_phrase: bool,
     /// Shaking the mouse opens the popover (Windows and X11).
     pub shake_to_open: bool,
     pub drive_consent: bool,
@@ -121,6 +123,7 @@ impl Default for Settings {
             daily_cap_usd: 0.0,
             ptt_key: "Ctrl+Space".into(),
             start_at_login: false,
+            wake_phrase: false,
             shake_to_open: false,
             look: Look::default(),
             speak_replies: true,

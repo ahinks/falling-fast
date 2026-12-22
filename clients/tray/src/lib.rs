@@ -39,3 +39,4 @@ pub mod takeover;
 pub mod tied;
 pub mod ui;
 pub mod voice;
+pub mod wake;

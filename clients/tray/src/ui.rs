@@ -47,7 +47,8 @@ use crate::settings::{self, AutoPick, Look, PointerMode, Settings};
 use crate::settings_edit::{self, RestartGate, SettingsController};
 use crate::shake::Shake;
 use crate::skill;
-use crate::voice::{self, Voice};
+use crate::voice::{self, MicDevice, Voice, WakeMic};
+use crate::wake::{self, Ears, End, Heard, Listener};
 
 /// Every card says this while its brain is away (and the popover's headline).
 pub const BRAIN_DISCONNECTED: &str = "Brain disconnected";
@@ -380,6 +381,9 @@ pub struct Assistants {
     /// Assistants whose session is transcribing speech, one entry per
     /// utterance sent and not yet answered.
     awaiting: Vec<AssistantId>,
+    /// The request being listened to, or turned into words, began with the
+    /// wake phrase.
+    by_name: bool,
     /// Starts what "open Kate" names, without a model; None: the brain gets it.
     open: Option<Open>,
     /// For jobs on copied text (`copied`), done without a model; None: the
@@ -443,6 +447,7 @@ impl Assistants {
             primary: 0,
             voice: Voice::none(),
             awaiting: Vec::new(),
+            by_name: false,
             open: None,
             clip: None,
             opened: None,
@@ -712,9 +717,21 @@ impl Assistants {
     /// Push to talk is held: speech is cut off and the microphone opens.
     pub fn listen(&mut self) {
         self.refusal = None;
+        self.by_name &= self.voice.listening();
         if let Err(e) = self.voice.listen() {
             self.refuse_aloud(&format!("{} {e}", voice::MIC_UNAVAILABLE), true);
         }
+    }
+
+    /// The wake phrase was heard: `device` has what is said after it. False
+    /// when the microphone is in use already.
+    pub fn listen_by_name(&mut self, device: Box<dyn MicDevice>) -> bool {
+        if self.voice.listening() || !self.awaiting.is_empty() || self.voice.listen_with(Ok(device)).is_err() {
+            return false;
+        }
+        self.refusal = None;
+        self.by_name = true;
+        true
     }
 
     /// Push to talk was let go: the microphone closes and what it heard goes
@@ -1036,18 +1053,22 @@ impl Assistants {
                         self.voice.speaker().say(id, text);
                     }
                     AssistantEvent::Transcript { text, id: tid, usage } => {
+                        let by_name = self.awaiting.contains(&id) && std::mem::take(&mut self.by_name);
+                        let words = if by_name { wake::without_phrase(text) } else { text };
                         if let Some(tid) = tid {
                             self.activity.push_transcript(source, tid, text, usage.as_ref());
                         }
                         if let Some(at) = self.awaiting.iter().position(|a| *a == id) {
                             self.awaiting.remove(at);
-                            if text.trim().is_empty() {
+                            if by_name && words.trim().is_empty() {
+                                // The phrase alone, or something like it: nobody asked for anything.
+                            } else if words.trim().is_empty() {
                                 // Transcribed (and counted) but nothing was left of
                                 // it: said now, no task, no empty request. The
                                 // brain's error after it finds this utterance over.
                                 self.refuse_aloud(voice::NOT_HEARD, true);
                             } else {
-                                heard.push((text.clone(), tid.clone().map(|t| (t, source))));
+                                heard.push((words.to_owned(), tid.clone().map(|t| (t, source))));
                             }
                         }
                     }
@@ -1307,6 +1328,14 @@ impl Assistants {
             }
             view.ink
                 .extend(slot.marks.iter().filter_map(|m| ink_view(aid, m, &self.screens)));
+        }
+        // Said without a key or the popover: this is what shows it listens.
+        let selected = self.coordinator.selected().0;
+        if self.by_name
+            && self.voice.listening()
+            && let Some(drop) = view.drops.iter_mut().find(|d| d.aid == selected)
+        {
+            (drop.state, drop.busy, drop.label) = ("working", true, "Listening".into());
         }
         view.drops.sort_by_key(|d| d.aid);
         view.pills.sort_by_key(|p| p.aid);
@@ -1960,7 +1989,8 @@ pub mod qobject {
 
         /// Local engines (`kind`: "dexter" or "small"): download and install
         /// (the size was shown first), cancel a download (nothing is kept),
-        /// remove Dexter-1 or stop using the small pointer model.
+        /// remove Dexter-1 or stop using the small pointer model. "wake" is
+        /// the wake phrase's download; its switch installs it.
         #[qinvokable]
         fn engine_install(self: Pin<&mut AssistantsModel>, kind: &QString);
 
@@ -2053,6 +2083,14 @@ pub struct AssistantsModelRust {
     engines_layout: Option<Layout>,
     /// The installed Dexter-1 server; threads start it, quit stops it.
     dexter: Option<Arc<Mutex<Dexter>>>,
+    /// The wake phrase, while it listens.
+    wake: Option<Wake>,
+    wake_layout: Option<Layout>,
+    /// Its download, while that runs, and where that is.
+    wake_job: Option<(engines::Cancel, String)>,
+    /// Why it does not listen, for Settings.
+    wake_message: String,
+    wake_count: u64,
     window_open: bool,
     /// The assistants are being started (off the GUI thread).
     starting: bool,
@@ -2068,6 +2106,46 @@ pub struct AssistantsModelRust {
     offline: String,
     started: bool,
     clock: Instant,
+}
+
+/// After the wake phrase stopped by itself: how long until it tries again.
+const WAKE_RETRY: Duration = Duration::from_secs(30);
+
+/// The wake phrase's microphone and what follows it.
+struct Wake {
+    ears: Arc<Mutex<Ears>>,
+    _mic: WakeMic,
+}
+
+impl Wake {
+    /// `count` tells its reports from those of one before.
+    fn start(layout: &Layout, count: u64, qt: &CxxQtThread<ffi::AssistantsModel>) -> Result<Wake, String> {
+        let reports = qt.clone();
+        let listener = Listener::start(layout, move |heard| {
+            let _ = reports.queue(move |model| model.wake_heard(count, heard));
+        })?;
+        let ears = Arc::new(Mutex::new(Ears::default()));
+        let (follow, qt) = (Arc::clone(&ears), qt.clone());
+        // The listener goes with the microphone's closure.
+        let mic = WakeMic::open(wake::RATE, move |pcm| {
+            let Some(pcm) = pcm else {
+                let gone = Heard::Ended("The microphone is gone.".into());
+                let _ = qt.queue(move |model| model.wake_heard(count, gone));
+                return;
+            };
+            let ended = follow.lock().unwrap_or_else(PoisonError::into_inner).hear(&pcm);
+            listener.hear(pcm);
+            if let Some(end) = ended {
+                let _ = qt.queue(move |model| model.wake_ended(count, end));
+            }
+        })
+        .map_err(|e| format!("{} {e}", voice::MIC_UNAVAILABLE))?;
+        Ok(Wake { ears, _mic: mic })
+    }
+
+    fn ears(&self) -> std::sync::MutexGuard<'_, Ears> {
+        self.ears.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Default for AssistantsModelRust {
@@ -2118,6 +2196,11 @@ impl Default for AssistantsModelRust {
                 .clone()
                 .map(|layout| Arc::new(Mutex::new(Dexter::new(layout)))),
             engines_layout,
+            wake: None,
+            wake_layout: settings::engines_dir().map(|d| wake::layout(&d)),
+            wake_job: None,
+            wake_message: String::new(),
+            wake_count: 0,
             window_open: false,
             starting: false,
             apps: None,
@@ -2247,6 +2330,7 @@ impl qobject::AssistantsModel {
                         if model.settings.pointer == PointerMode::Auto {
                             model.as_mut().time_servers();
                         }
+                        model.wake_sync();
                     }
                     Err(offline) => {
                         eprintln!("fallingfast-tray: not started: {}", offline.message);
@@ -2633,6 +2717,7 @@ impl qobject::AssistantsModel {
             let mut view = self.controller.view(&self.settings, self.drive_platform);
             view["engines"] = self.engines.view(&self.settings);
             view["hidden_apps_note"] = serde_json::json!(settings_edit::hidden_apps_note(platform::hiding()));
+            view["wake"] = self.wake_view();
             view["can_shake"] = serde_json::json!(!crate::app::pointer_x().is_nan());
             view["learned"] = serde_json::json!(self.ui.as_ref().and_then(Assistants::learned));
             view.to_string()
@@ -2714,6 +2799,15 @@ impl qobject::AssistantsModel {
         if effects.time_servers {
             self.as_mut().time_servers();
         }
+        if field == "wake_phrase" {
+            self.as_mut().rust_mut().wake_message.clear();
+            let missing = self.wake_layout.as_ref().is_none_or(|l| !wake::installed(l));
+            match &self.wake_job {
+                Some((cancel, _)) if !self.settings.wake_phrase => cancel.cancel(),
+                None if self.settings.wake_phrase && missing => self.as_mut().wake_install(),
+                _ => self.as_mut().wake_sync(),
+            }
+        }
         self.publish_settings();
     }
 
@@ -2780,6 +2874,10 @@ impl qobject::AssistantsModel {
         // A download stops too; its thread then removes what it fetched.
         self.engines.dexter_cancel();
         self.engines.small_cancel();
+        if let Some((cancel, _)) = &self.wake_job {
+            cancel.cancel();
+        }
+        self.as_mut().rust_mut().wake = None;
         if let Some(dexter) = &self.dexter {
             lock_dexter(dexter).close();
         }
@@ -2812,6 +2910,11 @@ impl qobject::AssistantsModel {
         match kind.to_string().as_str() {
             "dexter" => self.engines.dexter_cancel(),
             "small" => self.engines.small_cancel(),
+            "wake" => {
+                if let Some((cancel, _)) = &self.wake_job {
+                    cancel.cancel();
+                }
+            }
             _ => {}
         }
     }
@@ -2843,9 +2946,166 @@ impl qobject::AssistantsModel {
                 });
             }
             "small" => self.as_mut().edit_settings("local_pointer", "", false),
+            "wake" => {
+                let Some(layout) = self.wake_layout.clone() else { return };
+                if self.settings.wake_phrase || self.wake_job.is_some() {
+                    return;
+                }
+                let qt = self.qt_thread();
+                thread::spawn(move || {
+                    wake::remove(&layout);
+                    let _ = qt.queue(|model| model.publish_settings());
+                });
+            }
             _ => {}
         }
         self.publish_settings();
+    }
+
+    // ------------------------------------------------------------ the wake phrase
+
+    /// Listens for the wake phrase while Settings say so and it is installed.
+    fn wake_sync(mut self: Pin<&mut Self>) {
+        if !self.settings.wake_phrase || self.ui.is_none() || crate::bench::on() {
+            self.as_mut().rust_mut().wake = None;
+            return self.publish_settings();
+        }
+        if self.wake.is_some() || self.wake_job.is_some() {
+            return;
+        }
+        let Some(layout) = self.wake_layout.clone() else { return };
+        if !wake::installed(&layout) {
+            self.as_mut().rust_mut().wake_message = "Turn it off and on again to download it.".into();
+            return self.publish_settings();
+        }
+        self.as_mut().rust_mut().wake_count += 1;
+        let count = self.wake_count;
+        match Wake::start(&layout, count, &self.qt_thread()) {
+            Ok(wake) => {
+                self.as_mut().rust_mut().wake = Some(wake);
+                self.as_mut().rust_mut().wake_message.clear();
+                self.publish_settings();
+            }
+            Err(why) => self.wake_failed(why),
+        }
+    }
+
+    /// It cannot listen now (the microphone was unplugged, the program
+    /// ended): Settings say why, and it tries again in a while.
+    fn wake_failed(mut self: Pin<&mut Self>, why: String) {
+        eprintln!("fallingfast-tray: the wake phrase stopped: {why}");
+        self.as_mut().rust_mut().wake = None;
+        self.as_mut().rust_mut().wake_message = why;
+        let (count, qt) = (self.wake_count, self.qt_thread());
+        thread::spawn(move || {
+            thread::sleep(WAKE_RETRY);
+            let _ = qt.queue(move |model| {
+                if model.wake_count == count {
+                    model.wake_sync();
+                }
+            });
+        });
+        self.publish_settings();
+    }
+
+    fn wake_heard(mut self: Pin<&mut Self>, count: u64, heard: Heard) {
+        if self.wake.is_none() || self.wake_count != count {
+            return; // turned off, or started again since
+        }
+        match heard {
+            Heard::Ready => {}
+            Heard::Phrase => {
+                let mut rust = self.as_mut().rust_mut();
+                let rust = &mut *rust;
+                if let (Some(ui), Some(wake)) = (rust.ui.as_mut(), rust.wake.as_ref())
+                    && !ui.listening()
+                {
+                    let mut ears = wake.ears();
+                    if !ui.listen_by_name(ears.take()) {
+                        ears.let_go();
+                    }
+                }
+                self.publish();
+            }
+            Heard::Ended(why) if why.is_empty() => self.wake_failed("The listener stopped.".into()),
+            Heard::Ended(why) => self.wake_failed(why),
+        }
+    }
+
+    /// The person stopped talking, or never began.
+    fn wake_ended(mut self: Pin<&mut Self>, count: u64, end: End) {
+        if self.wake_count != count {
+            return;
+        }
+        if let Some(ui) = self.as_mut().rust_mut().ui.as_mut()
+            && ui.listening()
+        {
+            match end {
+                End::Said => ui.listen_end(),
+                End::Nothing => ui.stop_listening(),
+            }
+        }
+        self.publish();
+    }
+
+    /// Downloads what the wake phrase needs, on a thread. When that fails its
+    /// switch goes off again.
+    fn wake_install(mut self: Pin<&mut Self>) {
+        let (Some(layout), Some(uv)) = (self.wake_layout.clone(), self.engines.uv().map(Path::to_path_buf)) else {
+            self.as_mut().edit_settings("wake_phrase", "false", false);
+            self.as_mut().rust_mut().wake_message = engines::NO_UV.into();
+            return self.publish_settings();
+        };
+        let cancel = engines::Cancel::default();
+        self.as_mut().rust_mut().wake_message.clear();
+        self.as_mut().rust_mut().wake_job = Some((cancel.clone(), "Starting".into()));
+        let qt = self.qt_thread();
+        thread::spawn(move || {
+            let ticks = qt.clone();
+            let result = wake::install(
+                &layout,
+                &uv,
+                &|p| {
+                    let _ = ticks.queue(move |mut model| {
+                        if let Some((_, step)) = &mut model.as_mut().rust_mut().wake_job {
+                            *step = p.step;
+                        }
+                        model.publish_settings();
+                    });
+                },
+                &cancel,
+            );
+            let _ = qt.queue(move |mut model| {
+                model.as_mut().rust_mut().wake_job = None;
+                match result {
+                    Ok(()) => model.wake_sync(),
+                    Err(why) => {
+                        model.as_mut().edit_settings("wake_phrase", "false", false);
+                        model.as_mut().rust_mut().wake_message = why;
+                        model.publish_settings();
+                    }
+                }
+            });
+        });
+        self.publish_settings();
+    }
+
+    fn wake_view(&self) -> serde_json::Value {
+        let installed = self.wake_layout.as_ref().is_some_and(wake::installed);
+        let size = engines::size_text(wake::DOWNLOAD_BYTES);
+        let note = match (&self.wake_job, self.settings.wake_phrase) {
+            (Some((_, step)), _) => format!("{step}..."),
+            _ if !self.wake_message.is_empty() => self.wake_message.clone(),
+            (None, true) => "Listening for it on this computer. The microphone stays open while this is on.".into(),
+            (None, false) if installed => "The microphone stays open while this is on. Nothing you say leaves this computer before the phrase.".into(),
+            (None, false) => format!("Downloads about {size} once. The microphone then stays open while this is on. Nothing you say leaves this computer before the phrase."),
+        };
+        serde_json::json!({
+            "on": self.settings.wake_phrase,
+            "busy": self.wake_job.is_some(),
+            "removable": installed && !self.settings.wake_phrase && self.wake_job.is_none(),
+            "note": note,
+        })
     }
 
     /// Installs Dexter-1 on a thread, then starts it and times one step:
@@ -3236,6 +3496,10 @@ impl qobject::AssistantsModel {
         // What was learned changed while Settings shows it.
         self.as_mut().publish_settings();
         let listening = self.ui.as_ref().is_some_and(Assistants::listening);
+        if !listening && let Some(wake) = &self.wake {
+            // Ended another way (Escape, the key): nothing more is kept.
+            wake.ears().let_go();
+        }
         if self.listening != listening {
             self.as_mut().rust_mut().listening = listening;
             self.as_mut().listening_changed();

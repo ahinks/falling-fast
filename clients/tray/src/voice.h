@@ -25,6 +25,14 @@ std::int32_t voiceMicRate();
 std::int32_t voiceMicChannels();
 std::int32_t voiceMicKind();
 
+// A second microphone, for the wake phrase: open from voiceWakeOpen until
+// voiceWakeClose. What it hears goes to the callback (GUI thread) as it
+// comes, raw, in the format given back; nothing is kept here. An empty piece
+// means the microphone is gone (unplugged): it is closed by then.
+QString voiceWakeOpen(std::int32_t& rate, std::int32_t& channels, std::int32_t& kind);
+void voiceWakeClose();
+void voiceOnWakeSound(rust::Fn<void(rust::Slice<const std::uint8_t>)> callback);
+
 // Runs the callback (GUI thread) when a recording reaches its longest: the
 // microphone has stopped by then; voiceMicClose still returns what it heard.
 void voiceOnMicFull(rust::Fn<void()> callback);
