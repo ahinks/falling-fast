@@ -2610,6 +2610,7 @@ impl qobject::AssistantsModel {
         let json = if self.window_open {
             let mut view = self.controller.view(&self.settings, self.drive_platform);
             view["engines"] = self.engines.view(&self.settings);
+            view["hidden_apps_note"] = serde_json::json!(settings_edit::hidden_apps_note(platform::hiding()));
             view["learned"] = serde_json::json!(self.ui.as_ref().and_then(Assistants::learned));
             view.to_string()
         } else {

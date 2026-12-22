@@ -88,6 +88,25 @@ Limits:
 - A checkbox is pressed again only when it is in the same state as last time. If not, the model looks. In desktop apps the model always does that step, because they do not tell us the state yet.
 - Recording stops at the first step with no named control. The model does the rest, and at least 2 steps are needed for that.
 
+## Apps the model never sees
+
+In the tray, Settings, Privacy and Drive, **Never show these apps to the model** holds program names with commas. It starts with common password managers. Case, spaces, hyphens and `.exe` do not matter, but the whole name must match what the program is called. The command line clients for Linux and Windows always use the starting list.
+
+| Desktop | What happens |
+|---|---|
+| Windows, Linux X11 | Their windows are painted black before a picture of the whole screen is sent. Where another window is surely solid and lies over them, that window stays visible, apart from a narrow black edge. If the window list cannot be read, no picture is sent |
+| KDE Plasma 6.6 or later, Wayland | A small KWin script has KDE leave their windows out of every capture while Falling Fast runs. That includes your own screenshots, recordings and screen sharing. It is undone when Falling Fast quits |
+| Other Wayland desktops (GNOME), older Plasma | It does not work. These apps can show in pictures. Use Private to share one app only |
+
+It does not cover:
+
+- Small previews of a window (taskbar, Alt+Tab, overview) and notifications.
+- A password manager inside another program, such as a browser extension's popup or a web vault.
+- A window in the middle of an opening or closing animation.
+- `fallingfast` on its own (`fallingfast run`, or `fallingfast mcp` with no app connected) and the Mac app: they take their own pictures.
+
+Private mode and a desktop of its own never show other apps in the first place.
+
 ## Ask about a part of the screen
 
 In the tray, press the button with four corners in the ask field and drag a box around the part. Then type or say what you want to know, for example "what does this error mean". The × on the button lets go of the part, and Esc closes the layer with nothing marked.

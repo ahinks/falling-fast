@@ -6,7 +6,7 @@
 //! time (GetProcessTimes); a process counts as alive only while a zero-timeout
 //! wait on its handle times out (win/probe.rs), never from its exit time.
 
-use fallingfast_client_core::privacy::{TargetBinding, WindowInfo};
+use fallingfast_client_core::privacy::{Stacked, TargetBinding, WindowInfo, is_hidden_app};
 
 /// Which monitor streams a re-enumerated layout invalidates (#748), pure:
 /// a stream (keyed by -(display index + 1)) survives only when its monitor
@@ -40,6 +40,9 @@ pub struct RawWindow {
     /// DWMWA_CLOAKED: on another virtual desktop, or a suspended UWP frame.
     pub cloaked: bool,
     pub iconic: bool,
+    /// May not paint all of its rectangle: layered, click-through, drawn
+    /// without a surface, shaped, or left out of captures.
+    pub see_through: bool,
     /// WS_EX_TOOLWINDOW without WS_EX_APPWINDOW (tooltips, floating palettes
     /// still count: they are the app's pixels; only invisible ones are dropped).
     pub tool: bool,
@@ -124,6 +127,29 @@ pub fn owner(w: &RawWindow) -> (u32, isize) {
         return (*pid, *hwnd);
     }
     (w.pid, w.hwnd)
+}
+
+/// The windows on screen as hiding sees them, topmost first. An app is its
+/// executable's name (a Store app's, not the frame host's). A window that may
+/// be see-through covers nothing under it.
+pub fn stacked(raws: &[RawWindow], hide: &[String], image: &dyn Fn(u32) -> Option<String>) -> Vec<Stacked> {
+    raws.iter()
+        .filter(|w| w.on_screen())
+        .map(|w| {
+            let path = image(owner(w).0).unwrap_or_default();
+            let file = path.rsplit(['\\', '/']).next().unwrap_or(&path);
+            let hidden = is_hidden_app(&[file], hide);
+            Stacked {
+                rect: w.rect(),
+                hidden,
+                covers: if hidden || w.see_through {
+                    Vec::new()
+                } else {
+                    vec![w.rect()]
+                },
+            }
+        })
+        .collect()
 }
 
 impl RawWindow {
@@ -384,6 +410,27 @@ mod tests {
             bounds,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn hidden_apps_are_found_by_executable_and_only_solid_windows_cover_them() {
+        let mut overlay = raw(1, 10, [0, 0, 900, 900]);
+        overlay.see_through = true;
+        let editor = raw(2, 11, [300, 0, 900, 900]);
+        let secret = raw(3, 12, [100, 100, 500, 400]);
+        let mut minimized = raw(4, 12, [0, 0, 50, 50]);
+        minimized.iconic = true;
+        let image = |pid| match pid {
+            12 => Some(r"C:\Apps\KeePassXC.exe".to_string()),
+            _ => Some(r"C:\Apps\other.exe".to_string()),
+        };
+        let list = stacked(&[overlay, editor, secret, minimized], &["keepassxc".into()], &image);
+        assert_eq!(list.len(), 3, "minimized is not on screen: {list:?}");
+        assert!(list[0].covers.is_empty() && !list[0].hidden);
+        assert_eq!(list[1].covers, vec![[300.0, 0.0, 600.0, 900.0]]);
+        assert!(list[2].hidden);
+        let parts = fallingfast_client_core::privacy::hidden_parts(&list);
+        assert_eq!(parts, vec![[100.0, 100.0, 232.0, 300.0]]);
     }
 
     #[test]

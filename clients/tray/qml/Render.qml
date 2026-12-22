@@ -293,6 +293,8 @@ Window {
                 offline_check: true,
                 daily_cap_usd: 2,
                 start_at_login: false,
+                hidden_apps: "1Password, Bitwarden, KeePassXC",
+                hidden_apps_note: "This does not work on this desktop: these apps can show in pictures. Use Private to be sure.",
                 drive_consent: true,
                 drive_platform: true,
                 banner: "Add your OpenRouter key in Settings to start Falling Fast.",

@@ -7,7 +7,7 @@ use std::sync::mpsc::channel;
 use std::thread;
 
 use fallingfast_client_core::backend::{Accessibility, Capture, Input};
-use fallingfast_client_core::privacy::{ProcessProbe, TargetBinding};
+use fallingfast_client_core::privacy::{HideList, Hiding, ProcessProbe, TargetBinding};
 use fallingfast_windows::hotkey::HotkeyEvent;
 use fallingfast_windows::win::{apps, glass, hotkey, tray};
 
@@ -86,6 +86,13 @@ pub fn accessibility(target: Option<TargetBinding>, background: bool) -> Result<
 
 pub fn process_probe() -> Box<dyn ProcessProbe> {
     tray::process_probe()
+}
+
+/// Nothing to set up: the capture paints them black itself.
+pub fn hide_apps(_list: &HideList) {}
+
+pub fn hiding() -> Hiding {
+    Hiding::Painted
 }
 
 /// Background's window messages and patterns always; SendInput for Drive

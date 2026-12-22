@@ -37,6 +37,7 @@ pub mod display;
 pub mod input;
 pub mod installed;
 pub mod keysyms;
+pub mod kwin_hide;
 pub mod monitor;
 pub mod pixels;
 pub mod portal;
@@ -255,9 +256,10 @@ fn build(mode: Mode, private: Option<&str>, keep: Option<portal::Ask>) -> Result
 #[cfg(target_os = "linux")]
 pub mod tray {
     use fallingfast_client_core::backend::{Accessibility, Capture, Input};
-    use fallingfast_client_core::privacy::{ProcessProbe, TargetBinding};
+    use fallingfast_client_core::privacy::{HideList, Hiding, ProcessProbe, TargetBinding};
 
     use crate::display::{self, DisplayServer};
+    use crate::kwin_hide;
     use crate::portal::Ask;
     use crate::proc::ProcProbe;
     use crate::target::{self, Candidate};
@@ -340,6 +342,27 @@ pub mod tray {
         Box::new(ProcProbe)
     }
 
+    /// Keep the apps of `list` out of full-screen pictures for as long as
+    /// this process runs. X11 needs nothing here (its capture paints them
+    /// black); on Wayland KWin is asked to leave their windows out.
+    pub fn hide_apps(list: &HideList) {
+        if display_server() == DisplayServer::Wayland {
+            kwin_hide::start(list.clone());
+        }
+    }
+
+    /// Whether the hidden apps really stay out of the pictures on this
+    /// desktop, now. Asks nothing of the desktop.
+    pub fn hiding() -> Hiding {
+        match display_server() {
+            DisplayServer::X11 => Hiding::Painted,
+            DisplayServer::Wayland if kwin_hide::running().is_some_and(kwin_hide::KwinHide::works) => {
+                Hiding::ByCompositor
+            }
+            _ => Hiding::No,
+        }
+    }
+
     /// Apps the user can pick as the target: processes with a window (X11)
     /// and applications on the accessibility bus, merged by instance.
     pub fn apps() -> Result<Vec<Candidate>, String> {
@@ -359,7 +382,7 @@ pub mod tray {
 mod linux {
     use super::*;
     use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
-    use fallingfast_client_core::privacy::{AxNode, ProcessProbe};
+    use fallingfast_client_core::privacy::{AxNode, DEFAULT_HIDDEN_APPS, HideList, ProcessProbe, app_list};
     use fallingfast_client_core::protocol::AxElement;
 
     use crate::display::{self, DisplayServer};
@@ -455,6 +478,9 @@ mod linux {
                 Ok((real, None))
             }
             DisplayServer::Wayland => {
+                // The command line has no setting: the default list, as the
+                // runner hides it on X11.
+                crate::kwin_hide::start(HideList::new(app_list(DEFAULT_HIDDEN_APPS)));
                 let target = match (private, atspi.as_mut()) {
                     (Some(name), Some(a)) => Some(target::resolve_waiting(name, REGISTER_WAIT, REGISTER_POLL, || {
                         atspi_candidates(a, &probe)

@@ -13,9 +13,12 @@ use std::time::{Duration, Instant};
 
 use fallingfast_client_core::backend::{Capture, Frame};
 use fallingfast_client_core::plan::Held;
-use fallingfast_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::privacy::{
+    CapturePlan, HideFilter, ProcessProbe, Stacked, TargetBinding, WindowInfo, is_hidden_app,
+};
 use fallingfast_client_core::protocol::DisplayInfo;
 use x11rb::connection::{Connection, RequestConnection};
+use x11rb::errors::ReplyError;
 use x11rb::protocol::Event;
 use x11rb::protocol::composite::{self, ConnectionExt as _};
 use x11rb::protocol::damage::{self, ConnectionExt as _};
@@ -24,7 +27,7 @@ use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     self, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, ImageFormat,
-    ImageOrder, MapState, Window,
+    ImageOrder, MapState, Window, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::{DefaultStream, RustConnection};
@@ -42,6 +45,16 @@ fn e<E: std::fmt::Display>(err: E) -> String {
     format!("x11: {err}")
 }
 
+/// A reply about a window that may have closed meanwhile: an error the server
+/// gives for it is "gone"; a broken connection stays an error.
+fn unless_gone<T>(reply: Result<T, ReplyError>) -> Result<Option<T>, String> {
+    match reply {
+        Ok(v) => Ok(Some(v)),
+        Err(ReplyError::X11Error(_)) => Ok(None),
+        Err(err) => Err(e(err)),
+    }
+}
+
 struct Atoms {
     client_list_stacking: u32,
     client_list: u32,
@@ -51,6 +64,10 @@ struct Atoms {
     active_window: u32,
     wm_protocols: u32,
     wm_ping: u32,
+    current_desktop: u32,
+    wm_desktop: u32,
+    opacity: u32,
+    opaque_region: u32,
 }
 
 /// An X server that is not the user's: its display number and the secret
@@ -99,6 +116,10 @@ impl X11 {
             active_window: atom(b"_NET_ACTIVE_WINDOW")?,
             wm_protocols: atom(b"WM_PROTOCOLS")?,
             wm_ping: atom(b"_NET_WM_PING")?,
+            current_desktop: atom(b"_NET_CURRENT_DESKTOP")?,
+            wm_desktop: atom(b"_NET_WM_DESKTOP")?,
+            opacity: atom(b"_NET_WM_WINDOW_OPACITY")?,
+            opaque_region: atom(b"_NET_WM_OPAQUE_REGION")?,
         };
         Ok(X11 {
             conn,
@@ -203,6 +224,108 @@ impl X11 {
             .filter_map(|id| self.describe(id))
             .filter(|w| w.pid.is_some())
             .collect()
+    }
+
+    /// Every window on the screen as hiding sees it, topmost first, from the
+    /// server's own stacking order. Any failure to read it is an error.
+    pub fn stacked(&self, hide: &[String]) -> Result<Vec<Stacked>, String> {
+        let tree = self.conn.query_tree(self.root).map_err(e)?.reply().map_err(e)?;
+        let desktop = self
+            .prop32(self.root, self.atoms.current_desktop, AtomEnum::CARDINAL, 1)
+            .first()
+            .copied();
+        let mut out = Vec::new();
+        for top in tree.children.into_iter().rev() {
+            if let Some(window) = self.top_window(top, hide, desktop)? {
+                out.push(window);
+            }
+        }
+        Ok(out)
+    }
+
+    /// One child of the root: None when nothing of it shows.
+    fn top_window(&self, top: Window, hide: &[String], desktop: Option<u32>) -> Result<Option<Stacked>, String> {
+        let Some(attrs) = unless_gone(self.conn.get_window_attributes(top).map_err(e)?.reply())? else {
+            return Ok(None);
+        };
+        if attrs.map_state != MapState::VIEWABLE || attrs.class == WindowClass::INPUT_ONLY {
+            return Ok(None);
+        }
+        let Some(geo) = unless_gone(self.conn.get_geometry(top).map_err(e)?.reply())? else {
+            return Ok(None);
+        };
+        // The window and what a window manager or toolkit put inside it: the
+        // names of all of them, and the first that says whose it is.
+        let mut names = Vec::new();
+        let mut client: Option<Window> = None;
+        let mut queue = vec![(top, 0)];
+        let mut next = 0;
+        while let Some(&(w, depth)) = queue.get(next) {
+            next += 1;
+            let pid = self
+                .prop32(w, self.atoms.wm_pid, AtomEnum::CARDINAL, 1)
+                .first()
+                .copied();
+            let classes = self.classes(w);
+            if client.is_none() && (pid.is_some() || !classes.is_empty()) {
+                client = Some(w);
+            }
+            if let Some(pid) = pid {
+                names.extend(crate::proc::names(pid));
+            }
+            names.extend(classes);
+            if depth < 3
+                && queue.len() < 64
+                && let Some(tree) = unless_gone(self.conn.query_tree(w).map_err(e)?.reply())?
+            {
+                queue.extend(tree.children.into_iter().map(|c| (c, depth + 1)));
+            }
+        }
+        let first = |w: Window, atom: u32, kind: AtomEnum| self.prop32(w, atom, kind, 1).first().copied();
+        if let Some(c) = client
+            && self
+                .prop32(c, self.atoms.wm_state, AtomEnum::ATOM, 64)
+                .contains(&self.atoms.wm_state_hidden)
+        {
+            return Ok(None); // minimized, kept mapped for its preview
+        }
+        let border = 2.0 * geo.border_width as f64;
+        let rect = [
+            geo.x as f64,
+            geo.y as f64,
+            geo.width as f64 + border,
+            geo.height as f64 + border,
+        ];
+        if is_hidden_app(&names, hide) {
+            return Ok(Some(Stacked {
+                rect,
+                hidden: true,
+                covers: Vec::new(),
+            }));
+        }
+        let mut covers = Vec::new();
+        if let Some(c) = client
+            && first(c, self.atoms.wm_desktop, AtomEnum::CARDINAL)
+                .is_none_or(|d| d == u32::MAX || desktop.is_none_or(|now| d == now))
+            && let Some(inner) = unless_gone(self.conn.get_geometry(c).map_err(e)?.reply())?
+            && let Some(at) = unless_gone(self.conn.translate_coordinates(c, self.root, 0, 0).map_err(e)?.reply())?
+        {
+            let area = [
+                at.dst_x as f64,
+                at.dst_y as f64,
+                inner.width as f64,
+                inner.height as f64,
+            ];
+            let opacity = first(c, self.atoms.opacity, AtomEnum::CARDINAL)
+                .or_else(|| first(top, self.atoms.opacity, AtomEnum::CARDINAL));
+            let opaque = self.prop32(c, self.atoms.opaque_region, AtomEnum::CARDINAL, 1024);
+            covers = windows::covers(area, inner.depth, opacity, &opaque, attrs.override_redirect);
+        }
+        Ok(Some(Stacked {
+            rect,
+            hidden: false,
+            covers,
+        }))
     }
 
     /// Monitors from RandR, primary first; the whole screen without RandR.
@@ -394,6 +517,8 @@ pub struct X11Capture {
     /// Which redirected frames hold only their app's own pixels.
     paint: RefCell<PaintTracker>,
     private_ok: bool,
+    /// Where the apps to hide were.
+    hider: HideFilter,
 }
 
 impl X11Capture {
@@ -422,6 +547,7 @@ impl X11Capture {
             owed: Cell::new(None),
             paint: RefCell::new(PaintTracker::default()),
             private_ok,
+            hider: HideFilter::default(),
         })
     }
 
@@ -648,7 +774,14 @@ impl X11Capture {
     pub fn grab_canvas(&mut self, display: u32, plan: &CapturePlan) -> Result<(Canvas, Option<TargetBinding>), String> {
         let bounds = self.display_bounds(display).ok_or("unknown display")?;
         match (plan.keep.is_some(), self.target) {
-            (false, _) => Ok((self.full(plan)?, None)),
+            (false, _) => {
+                let mut hider = std::mem::take(&mut self.hider);
+                let grabbed = hider.grab(&plan.hide, || self.x.stacked(&plan.hide), || self.full(plan));
+                self.hider = hider;
+                let (mut canvas, hidden) = grabbed?;
+                canvas.blacken(&hidden, plan.region);
+                Ok((canvas, None))
+            }
             // Private mode: built only from the target's windows. Any failure
             // means no frame, never a fallback to the full screen.
             (true, Some(t)) => Ok((self.private(t, plan, bounds)?, Some(t))),

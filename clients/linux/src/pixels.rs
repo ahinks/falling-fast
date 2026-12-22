@@ -132,6 +132,23 @@ impl Canvas {
         n * (y2 - y1) as usize
     }
 
+    /// Paint global `rects` black on a canvas showing `region`, edges rounded
+    /// outward.
+    pub fn blacken(&mut self, rects: &[[f64; 4]], region: [f64; 4]) {
+        let (w, h) = (self.width as f64, self.height as f64);
+        let (sx, sy) = (w / region[2], h / region[3]);
+        for r in rects {
+            let x1 = ((r[0] - region[0]) * sx).floor().clamp(0.0, w) as usize;
+            let x2 = ((r[0] + r[2] - region[0]) * sx).ceil().clamp(0.0, w) as usize;
+            let y1 = ((r[1] - region[1]) * sy).floor().clamp(0.0, h) as usize;
+            let y2 = ((r[1] + r[3] - region[1]) * sy).ceil().clamp(0.0, h) as usize;
+            for y in y1..y2 {
+                let row = y * self.width as usize;
+                self.rgb[(row + x1) * 3..(row + x2.max(x1)) * 3].fill(0);
+            }
+        }
+    }
+
     /// Box-average down by an integer factor so the width is at most `max_w`.
     pub fn fit_width(self, max_w: u32) -> Canvas {
         if self.width <= max_w || max_w == 0 {
@@ -293,6 +310,21 @@ mod tests {
         assert_eq!(lit, vec![5, 6, 9, 10]);
         assert_eq!(c.paste(&white, 3, 3, 10, 10, [0, 0, 4, 4]), 0, "outside the canvas");
         assert_eq!(c.paste(&white[..5], 3, 3, 0, 0, [0, 0, 4, 4]), 0, "short source");
+    }
+
+    #[test]
+    fn blackens_global_rects_and_clips_them_to_the_canvas() {
+        let mut c = Canvas::black(4, 4);
+        c.rgb.fill(255);
+        // The canvas shows [100, 100, 4, 4]; fractions round outward.
+        c.blacken(
+            &[[101.5, 101.5, 1.0, 1.0], [103.0, 90.0, 50.0, 11.0]],
+            [100.0, 100.0, 4.0, 4.0],
+        );
+        let dark: Vec<usize> = (0..16).filter(|i| c.rgb[i * 3] == 0).collect();
+        assert_eq!(dark, vec![3, 5, 6, 9, 10]);
+        c.blacken(&[[0.0, 0.0, 10.0, 10.0]], [100.0, 100.0, 4.0, 4.0]);
+        assert_eq!(c.rgb.iter().filter(|b| **b == 0).count(), 15, "outside: nothing");
     }
 
     #[test]

@@ -746,6 +746,29 @@ Item {
             }
 
             Text {
+                Layout.fillWidth: true
+                text: "Never show these apps to the model"
+                color: settings.theme.text
+                font.pixelSize: 14
+                wrapMode: Text.WordWrap
+            }
+
+            GlassField {
+                objectName: "hiddenApps"
+                Layout.fillWidth: true
+                theme: settings.theme
+                accessibleName: "Never show these apps to the model, names with commas"
+                placeholder: "None"
+                value: settings.view.hidden_apps || ""
+                onCommitted: text => settings.changed("hidden_apps", text)
+            }
+
+            Note {
+                objectName: "hiddenAppsNote"
+                text: settings.view.hidden_apps_note || ""
+            }
+
+            Text {
                 objectName: "driveState"
                 Layout.fillWidth: true
                 text: settings.view.drive_consent ? "Drive is allowed. It moves your pointer and types for you." : "Drive is off until you allow it from the popover."

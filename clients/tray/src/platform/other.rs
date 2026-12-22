@@ -1,7 +1,7 @@
 //! Other systems build (for `cargo check`) but have no desktop backends.
 
 use fallingfast_client_core::backend::{Accessibility, Capture, Input};
-use fallingfast_client_core::privacy::{ProcessProbe, TargetBinding};
+use fallingfast_client_core::privacy::{HideList, Hiding, ProcessProbe, TargetBinding};
 
 use super::{App, OnKey};
 use crate::desktop::qobject;
@@ -38,6 +38,12 @@ pub fn accessibility(_target: Option<TargetBinding>, _background: bool) -> Resul
 
 pub fn process_probe() -> Box<dyn ProcessProbe> {
     Box::new(fallingfast_client_core::fakes::FakeProbe::default())
+}
+
+pub fn hide_apps(_list: &HideList) {}
+
+pub fn hiding() -> Hiding {
+    Hiding::No
 }
 
 pub fn input() -> Box<dyn Input + Send> {

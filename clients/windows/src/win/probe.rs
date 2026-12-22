@@ -4,11 +4,12 @@
 
 use std::ffi::c_void;
 
-use fallingfast_client_core::privacy::{ProcessProbe, WindowInfo};
+use fallingfast_client_core::privacy::{ProcessProbe, Stacked, WindowInfo};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, FILETIME, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::GetWindowRgnBox;
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, OpenInputDesktop,
 };
@@ -17,8 +18,9 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowDisplayAffinity, GetWindowLongPtrW,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_LAYERED,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -198,9 +200,37 @@ fn raw_window(h: HWND) -> RawWindow {
             cloaked,
             iconic: IsIconic(h).as_bool(),
             tool: ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0,
+            see_through: see_through(h, ex),
             bounds: [r.left, r.top, r.right, r.bottom],
         }
     }
+}
+
+/// The window may let what is under it show (see [`RawWindow::see_through`]).
+fn see_through(h: HWND, ex: u32) -> bool {
+    let styles = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOREDIRECTIONBITMAP.0;
+    if ex & styles != 0 {
+        return true;
+    }
+    let (mut affinity, mut shape) = (0u32, RECT::default());
+    // SAFETY: valid out pointers; a stale handle fails harmlessly (a window
+    // without a region answers 0, the error value).
+    unsafe {
+        let excluded = GetWindowDisplayAffinity(h, &mut affinity).is_ok() && affinity != 0;
+        excluded || GetWindowRgnBox(h, &mut shape).0 != 0
+    }
+}
+
+/// The screen's windows for hiding apps, topmost first. There is always a
+/// shell window, so an empty list is a failure to read it.
+pub fn stacked(hide: &[String]) -> Result<Vec<Stacked>, String> {
+    let raws = raw_windows();
+    if raws.is_empty() {
+        return Err("EnumWindows listed no window".into());
+    }
+    let seen = std::cell::RefCell::new(std::collections::HashMap::new());
+    let image = |pid| seen.borrow_mut().entry(pid).or_insert_with(|| image_path(pid)).clone();
+    Ok(winlist::stacked(&raws, hide, &image))
 }
 
 /// Visible top-level windows with their app instance, topmost first.

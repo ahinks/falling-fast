@@ -16,7 +16,7 @@ use crate::lines::{self, Ink, Line};
 use crate::media::{self, MediaKind};
 use crate::owner;
 use crate::plan::{self, Mapping};
-use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
+use crate::privacy::{self, CaptureScope, FrameGuard, HideList, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::transport::{Incoming, Transport};
@@ -51,6 +51,8 @@ pub struct ClientConfig {
     /// it: a pointer, a keyboard, `open`, and the elements of whatever app
     /// is in front there.
     pub own_desktop: bool,
+    /// Apps a full-screen picture never shows ([`CapturePlan::hide`]).
+    pub hide: HideList,
 }
 
 impl ClientConfig {
@@ -67,6 +69,7 @@ impl ClientConfig {
             learned: false,
             schedule: false,
             own_desktop: false,
+            hide: HideList::default(),
         }
     }
 }
@@ -481,13 +484,17 @@ impl<T: Transport> Client<T> {
         let display = self.cfg.scope.display();
         let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
         let windows = self.b.capture.windows();
-        let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
+        let mut plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
             Ok(p) => p,
             Err(why) => {
                 self.log.push(format!("no frame: {why:?}"));
                 return Ok(false);
             }
         };
+        // Not the user's screen: nothing of theirs can be on a desktop of its own.
+        if plan.keep.is_none() && !self.own_desktop() {
+            plan.hide = self.cfg.hide.get();
+        }
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
         let captured = self.now();
