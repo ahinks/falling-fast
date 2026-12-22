@@ -124,6 +124,9 @@ button, two buttons with one name, a dialog in the way, a slow page.
 - Keys (Return, Tab, Escape, arrows, page keys) are kept only right after a press, focus
   or typing step, or after another key. Scrolls are stored as screenfuls of the page.
 - A control with a same-named twin out of view is not repeatable.
+- A checkbox, or a button that opens or stays pressed, is pressed again only from the
+  state it was in. If the box is already ticked, the model takes over. Where an app does
+  not report the state (desktop apps today), recording stops before a checkbox.
 - Recording stops at the first step without a named control of its own. The model does
   the rest. At least 2 steps are needed to offer that.
 - The card wording is close to the proposal but not the same. The browser says

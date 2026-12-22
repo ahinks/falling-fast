@@ -42,7 +42,22 @@ mkdirSync(join(home, ".config/chromium"), { recursive: true });
 execFileSync(python, ["-m", "fallingfast", "browser", "install"], { env });
 cpSync(join(home, ".config/chromium/NativeMessagingHosts"), join(profile, "NativeMessagingHosts"), { recursive: true });
 writeFileSync(scriptFile, 'done "nothing"\n');
-const brain = spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", "fake:test", "--decider", "local", "--runs-dir", runs], { env, stdio: ["ignore", "ignore", "pipe"] });
+// BENCH=file.json: a stand-in model behind a real endpoint. It replies from the script after
+// BENCH_MS (the measured median to a first token, BENCHMARKS.md) and counts what the brain sent.
+const calls = [], replies = [];
+if (process.env.BENCH) {
+  const model = createServer((q, r) => {
+    let body = "";
+    q.on("data", (d) => (body += d)).on("end", () => {
+      const parts = JSON.parse(body).messages.flatMap((m) => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content));
+      calls.push({ chars: parts.reduce((n, p) => n + (p.text?.length || 0), 0), pictures: parts.filter((p) => p.type !== "text").length });
+      setTimeout(() => { r.setHeader("content-type", "text/event-stream"); r.end(`data: ${JSON.stringify({ choices: [{ delta: { content: replies.shift() ?? 'done "nothing left to say"' } }] })}\n\ndata: [DONE]\n\n`); }, Number(process.env.BENCH_MS || 1200));
+    });
+  }).listen(0, "127.0.0.1");
+  await new Promise((r) => model.once("listening", r));
+  env.FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL = `http://127.0.0.1:${model.address().port}/v1`;
+}
+const brain = spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", process.env.BENCH ? "openai-compatible:stand-in" : "fake:test", "--decider", "local", "--runs-dir", runs], { env, stdio: ["ignore", "ignore", "pipe"] });
 let brainLog = "";
 brain.stderr.on("data", (d) => (brainLog += d));
 
@@ -60,7 +75,7 @@ await you.bringToFront();
 
 const until = async (what, f, ms = 15000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 40))) { const v = await f(); if (v) return v; }
-  throw new Error(`timed out: ${what}\nlog: ${JSON.stringify(await said())}\nbrain: ${brainLog.slice(-1500)}`);
+  throw new Error(`timed out: ${what}\nlog: ${JSON.stringify((await said()).slice(-14))}\nbrain: ${brainLog.slice(-1500)}`);
 };
 const said = () => panel.evaluate(() => [...document.querySelectorAll("#log p")].map((p) => `${p.className}: ${p.textContent}`));
 const page = (name) => until(`a tab on ${name}`, () => ctx.pages().find((p) => p.url().startsWith(at(name))));
@@ -68,6 +83,7 @@ const frontTab = () => worker.evaluate(async () => (await chrome.tabs.query({ ac
 const logged = () => (existsSync(runs) ? readdirSync(runs) : []).flatMap((f) => readFileSync(join(runs, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
 async function start(turns, text = "do it") {
   writeFileSync(scriptFile, turns.join("\n---\n") + "\n");
+  replies.splice(0, Infinity, ...turns);
   await until("ready", () => panel.evaluate(() => document.querySelector("#go").textContent === "Start" && !document.querySelector("#go").disabled));
   await panel.evaluate((t) => { document.querySelector("#text").value = t; document.querySelector("#composer").requestSubmit(); }, text);
   await until("started", () => panel.evaluate(() => document.querySelector("#go").textContent === "Stop"));
@@ -251,6 +267,62 @@ if (process.env.PICTURE) {
   await sheet.setViewportSize({ width: 1260, height: 950 });
   await sheet.setContent(`<body style="margin:0;padding:24px 28px;font:600 14px system-ui;color:#4a4c5a;background:linear-gradient(140deg,#e7dcff,#dfe6fb)"><div style="display:flex;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px #3b1c7a40"><div><div style="background:#fff;padding:10px 16px;height:18px">Your tab</div><img src="${left}" width=820 height=860 style="display:block"></div><div style="border-left:1px solid #ddd"><div style="background:#fff;padding:10px 16px;height:18px">Side panel</div><img src="${right}" width=380 height=860 style="display:block"></div></div></body>`);
   await sheet.screenshot({ path: process.env.PICTURE });
+  await ctx.close();
+  brain.kill();
+  rmSync(home, { recursive: true, force: true });
+  process.exit(0);
+}
+
+// BENCH: each request once with the model, then repeated with the same words, with other words, and
+// on a page that changed. "right" is what the page shows at the end, not what the brain says.
+if (process.env.BENCH) {
+  const pad = `<p>${"Plenty of ordinary words here. ".repeat(12)}</p>`;
+  Object.assign(PAGES, {
+    shop: `<form action=/found><label>Search the shop <input name=q></label><button>Search</button></form>${pad}`,
+    found: `<h2 id=h></h2><button onclick="out.textContent='Basket: '+q">Add to basket</button><p id=out></p>${pad}<script>const q=new URLSearchParams(location.search).get("q");h.textContent="Results for "+q</script>`,
+    account: `<button onclick="box.hidden=false">Notifications</button><div id=box hidden><label><input type=checkbox id=c> Weekly summary</label><button onclick="out.textContent='Saved '+c.checked">Apply</button></div><p id=out></p>${pad}`,
+    rates: `<form onsubmit="event.preventDefault();out.textContent='Rate for '+t.value+': '+t.value.length*7+' euros'"><label>Town <input id=t></label><button>Look up</button></form><p id=out></p>${pad}`,
+  });
+  const out = (name) => async () => (await page(name)).textContent("#out");
+  const cases = [
+    { name: "Fill in a form", say: (w) => `show the greeting for ${w} of Paris please`, words: ["Ada", "Grace"], page: "form", read: out("form"), want: (w) => `Hello ${w} of Paris, Small`, turns: (w) => [`open "${at("form")}"`, `type #1 "${w}"\ntype #2 "Paris"\npress #4`, 'done "Shown"'], old: "Show greeting" },
+    { name: "Search and add to the basket", say: (w) => `put the ${w} in the shop basket`, words: ["lamp", "chair"], page: "found", read: out("found"), want: (w) => `Basket: ${w}`, turns: (w) => [`open "${at("shop")}"`, `type #1 "${w}"\npress #2`, "press #1", 'done "Added"'], old: "Add to basket" },
+    { name: "Change a setting", say: () => "turn on the weekly summary for me", words: ["", ""], page: "account", read: out("account"), want: () => "Saved true", turns: () => [`open "${at("account")}"`, "press #1", "press #2\npress #3", 'done "Saved"'], old: "Apply" },
+    { name: "Look something up (ends in an answer)", say: (w) => `what is the rate for a room in ${w}?`, words: ["Porto", "Lisbon"], page: "rates", read: out("rates"), want: (w) => `Rate for ${w}: ${w.length * 7} euros`, turns: (w) => [`open "${at("rates")}"`, `type #1 "${w}"\npress #2`, `done "${w} costs ${w.length * 7} euros"`], old: "Look up" },
+  ];
+  const rows = [];
+  const run = async (c, kind, w, turns) => {
+    const n = calls.length, t0 = Date.now();
+    await start(turns, c.say(w));
+    await finished();
+    const ms = Date.now() - t0, used = calls.slice(n), shown = await c.read().catch(() => null);
+    rows.push({ task: c.name, kind, ms, calls: used.length, chars: used.reduce((a, b) => a + b.chars, 0), pictures: used.reduce((a, b) => a + b.pictures, 0), right: shown === c.want(w), said: (await said()).at(-1) });
+  };
+  for (let i = 0; i < Number(process.env.BENCH_RUNS || 3); i++) for (const c of cases) {
+    const [one, two] = c.words;
+    const last = (w) => c.turns(w).slice(-1);
+    await run(c, "model", one, c.turns(one));
+    await until("the offer", () => panel.evaluate(() => !document.querySelector("#keep").hidden));
+    await panel.evaluate(() => document.querySelector("#keepYes").click());
+    await clear();
+    await run(c, "same words", one, last(one));
+    await clear();
+    if (two) { await run(c, "other words", two, last(two)); await clear(); }
+    const was = PAGES[c.page];
+    PAGES[c.page] = was.replace(c.old, "Go ahead");
+    const button = { form: 4, found: 1, account: 3, rates: 2 }[c.page];
+    await run(c, "changed page", one, [`press #${button}`, ...last(one)]);
+    PAGES[c.page] = was;
+    await clear();
+    await panel.evaluate(() => [...document.querySelectorAll("#learned li.one button")].at(-1).click());
+    await until("forgotten", () => panel.evaluate(() => !document.querySelector("#learned li.one")));
+  }
+  writeFileSync(process.env.BENCH, JSON.stringify(rows, null, 1));
+  const mid = (xs) => xs.sort((a, b) => a - b)[xs.length >> 1];
+  for (const c of cases) for (const kind of ["model", "same words", "other words", "changed page"]) {
+    const r = rows.filter((x) => x.task === c.name && x.kind === kind);
+    if (r.length) console.log(`| ${c.name} | ${kind} | ${mid(r.map((x) => x.calls))} | ${mid(r.map((x) => x.chars))} | ${(mid(r.map((x) => x.ms)) / 1000).toFixed(1)} s | ${r.filter((x) => x.right).length}/${r.length} |`);
+  }
   await ctx.close();
   brain.kill();
   rmSync(home, { recursive: true, force: true });

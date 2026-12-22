@@ -45,6 +45,9 @@ SLOW_S = 3.0  # how long a control may take to show up
 FIXED_WORDS = 3  # other words may only take the place of typed ones when this many stay the same
 KEYS = {"return", "escape", "tab", "shift+tab", "up", "down", "pageup", "pagedown"}
 FIELDS = {"AXTextField", "AXSearchField", "AXTextArea", "AXComboBox", "AXPopUpButton"}
+# What a press switches over. Repeating it helps only from the same state: a
+# second press on a ticked box would clear it.
+STATES = {"checked", "not checked", "pressed", "not pressed", "open", "closed"}
 _WORD = re.compile(r"\S+")
 _EDGE = " \t\"'“”‘’.,;:!?()[]"
 # A second request in the same breath: "chairs and put two in the basket".
@@ -93,7 +96,8 @@ class Step:
     label: str = ""
     # type: which words of the request to type, as (first, how many).
     words: tuple[int, int] | None = None
-    # open: the address without what follows a "?"; key: the key; scroll: "dx dy" in screenfuls.
+    # open: the address without what follows a "?"; key: the key; scroll: "dx dy" in screenfuls;
+    # press: the state (STATES) the control was in before, when it has one.
     text: str = ""
     # open: what followed the "?", each value being words of the request.
     query: tuple[tuple[str, int, int], ...] = ()
@@ -120,6 +124,7 @@ class Step:
         ok = all(type(i) is type(c) is int and 0 <= i and 1 <= c and i + c <= n for i, c in spans)
         if step.action in ("press", "focus", "type"):
             ok = ok and step.role in ACTIONABLE and plain(step.label, 200) and (step.action == "type") == bool(words)
+            ok = ok and (step.text in STATES if step.text or step.role == "AXCheckBox" else True)
         elif step.action == "open":
             ok = ok and address(step.text) is not None
         elif step.action == "key":
@@ -228,6 +233,8 @@ class Bound:
                 return None
             n, el = hit
             if el.get("enabled") is False or element_dialog(el) or (self.action == "type" and private(el)):
+                return None
+            if self.step.text and el.get("value") != self.step.text:
                 return None
             line = f"{self.action} #{n}" + (f" {quote(self.text)}" if self.action == "type" else "")
         cmd = parse_line(line, width=w, height=h, elements=table)
@@ -456,7 +463,11 @@ class Recorder:
         if element_dialog(el) or not plain(label, 200) or only(table, el["role"], label) is None:
             return None
         if action != "type":
-            return Step(action, el["role"], label)
+            state = el.get("value") if action == "press" else ""
+            state = state if state in STATES else ""
+            if el["role"] == "AXCheckBox" and not state:
+                return None  # on or off cannot be told here, so the model has to look each time
+            return Step(action, el["role"], label, text=state)
         # Only the user's own words, by their place in the request. Never a copy of what was typed.
         words = span_of(self.request, cmd.args["text"])
         return Step("type", el["role"], label, words) if words and not private(el) else None

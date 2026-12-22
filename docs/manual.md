@@ -70,6 +70,7 @@ Limits:
 - A request that ends in an answer still uses one model call at the end, to read the screen.
 - Failed or stopped tasks are never kept. Nothing typed into a password, card or code field is kept.
 - A control with a same-named twin out of view cannot be repeated.
+- A checkbox is pressed again only when it is in the same state as last time. If not, the model looks. In desktop apps the model always does that step, because they do not tell us the state yet.
 - Recording stops at the first step with no named control. The model does the rest, and at least 2 steps are needed for that.
 
 ## Use it from other agents (MCP)

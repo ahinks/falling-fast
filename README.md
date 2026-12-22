@@ -175,6 +175,17 @@ What keeps it low:
 | A request it learned | "find the invoices from April" | 0, or 1 to read out an answer | As above, for each step | 1 if spoken |
 | Everything else | "find the invoice" | 1 or more | Up to 1 for each click, press or typed line | 1 if spoken |
 
+**What repeating a learned request saves**, measured in the browser with a stand-in model that takes 1.2 s per reply (22 December 2026):
+
+| Request | Planning calls | Text sent to the model | Time |
+|---|---|---|---|
+| Fill in a form | 3, then **0** | 10,869 characters, then **0** | 5.2 s, then **0.9 s** |
+| Search, then add to the basket | 4, then **0** | 15,247 characters, then **0** | 5.7 s, then **1.0 s** |
+| Change a setting | 4, then **0** | 15,360 characters, then **0** | 5.8 s, then **1.0 s** |
+| Look something up and answer | 3, then **1** | 11,335 characters, then **4,127** | 4.4 s, then **2.0 s** |
+
+All 45 runs ended right, also with other words and when a button was renamed. When the page changed it was 0.7 to 2.5 s slower than starting fresh. [Method and raw numbers](BENCHMARKS.md#requests-it-learned-with-the-model-then-repeated)
+
 **Real token and dollar savings: not measured yet.** That needs a run with real, paid models. The benchmark for it is ready (`bench.py --real`), and its results will go here, for voice and for text.
 
 **Speed and weight**, measured on a 4 core cloud machine with no graphics card, with stand-in models (21 December 2026):

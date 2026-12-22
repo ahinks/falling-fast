@@ -108,8 +108,9 @@
     if (role === "AXTab") return el.getAttribute("aria-selected") === "true" ? "selected" : "";
     if (["AXTextField", "AXSearchField", "AXComboBox", "AXTextArea", "AXSlider"].includes(role))
       return clean(el.isContentEditable ? el.innerText : el.value, 120);
-    const open = el.getAttribute("aria-expanded");
-    return open === "true" ? "open" : open === "false" ? "closed" : "";
+    const open = el.getAttribute("aria-expanded"), down = el.getAttribute("aria-pressed");
+    if (open === "true" || open === "false") return open === "true" ? "open" : "closed";
+    return down === "true" ? "pressed" : down === "false" ? "not pressed" : "";
   }
 
   const parentOf = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host || null;

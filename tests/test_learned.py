@@ -13,7 +13,7 @@ from fallingfast.commands import parse_line
 from fallingfast.config import Config
 from fallingfast.elements import parse_table
 from fallingfast.providers.fake import FakeProvider
-from fallingfast.server.session import HEADER, Session
+from fallingfast.server.session import HEADER, Session, voice_usage
 from fallingfast.tasks.learned import MAX_FAILS, UNUSED_S, Learned, LearnedError, Recorder, Step, Store, address
 from test_protocol_spec import client_says, errors, jpeg
 
@@ -112,6 +112,21 @@ def test_only_a_control_with_a_name_of_its_own_is_kept(controls, more):
     page = screen(controls, seq=2, **more)
     kept = record("open it all", (screen([]), f'open "{SHOP}/"', f'open "{SHOP}/a"'), (page, "press #2"))
     assert [s.action for s in kept.steps] == ["open", "open"] and kept.ends == "rest"
+
+
+def test_a_box_is_pressed_again_only_from_the_state_it_was_in():
+    def page(value):
+        return screen([FIND, el(3, "AXCheckBox", "Weekly summary", value=value)], seq=2)
+
+    kept = record("turn on the weekly summary", (page("not checked"), "press #2", "press #3"))
+    step = kept.fit("turn on the weekly summary")[1]
+    assert kept.ends == "" and Learned.read(kept.payload()) == kept
+    assert step.resolve(page("not checked")).verb == "el_press"
+    assert step.resolve(page("checked")) is None  # already on: the model looks instead of turning it off
+    # On or off not reported: the steps end before it.
+    assert record("turn on the weekly summary", (page(""), "press #2", "press #2", "press #3")).ends == "rest"
+    with pytest.raises(ValueError):
+        Learned.read({**kept.payload(), "steps": [dict(action="press", role="AXCheckBox", label="Weekly summary")]})
 
 
 def test_a_key_counts_only_right_after_acting_on_a_control():
@@ -316,9 +331,9 @@ class Shop:
             result = dict(cmd_id=c["cmd_id"], ok=True, at=0.5)
             await client_says(self.session, "computer.command.results", self.sent, results=[result])
 
-    async def ask(self, text):
+    async def ask(self, text, **spoken):
         self.lines.clear()
-        await client_says(self.session, "input.text.append", self.sent, text=text)
+        await client_says(self.session, "input.text.append", self.sent, text=text, **spoken)
         await asyncio.wait_for(self.session.job, timeout=20)
         return [e["data"] for e in self.events if e["type"] == "task.updated"][-1]
 
@@ -379,6 +394,20 @@ def test_offer_keep_replay_with_no_model_call(tmp_path, monkeypatch):
             fresh(shop)
         assert shop.lines[1] == 'type #1 "chairs"' and shop.basket == 3
         assert (await shop.learned())["learned"][0]["uses"] == 2
+
+    in_shop(tmp_path, monkeypatch, play, TURNS)
+
+
+def test_a_spoken_request_repeats_too_and_counts_only_its_speech(tmp_path, monkeypatch):
+    async def play(shop, planner):
+        await teach(shop)
+        calls = len(planner.calls)
+        shop.session.transcripts["t1"] = heard = voice_usage()
+        heard.record("stt", audio_s=1.5)
+        done = await shop.ask("Put chairs in the basket.", transcript_id="t1", modality="voice")
+        assert done["learned"]["state"] == "replayed" and len(planner.calls) == calls
+        assert done["usage"]["modality"] == "voice" and done["usage"]["model_calls"] == 1
+        assert list(done["usage"]["by_kind"]) == ["stt"]
 
     in_shop(tmp_path, monkeypatch, play, TURNS)
 
