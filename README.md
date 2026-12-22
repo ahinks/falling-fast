@@ -80,6 +80,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 - **Change your mind while it works.** Say "actually, the blue one" or "use Firefox instead". It reads that before its next step and drops what it had planned. In the browser panel, type it and press **Add**.
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model. "Open" takes any app in your menu, by its name.
 - **Saved workflows.** Save steps you repeat and run them by name, again without the main model.
+- **"Undo that".** Right after a task, it unticks a box it ticked, or takes out text it typed into an empty field, without a planning call, and reads the field to check. In the tray this needs **Private**. It cannot take back a send, a delete, a payment or a button press, and it says so. [What it covers](docs/manual.md#undo-that)
 
 **Does it again without the model**
 - **It can keep what worked.** After a task goes well, the card shows the steps and asks. Press **Keep**, and next time the same request repeats them with no planning call, so it is faster and uses fewer tokens.
@@ -320,7 +321,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
 - [ ] Start by voice without a key (wake word), off by default
 - [ ] Hide chosen apps and secrets from every screenshot
-- [ ] Undo the last request where the app allows it
+- [x] Undo the last request where the app allows it (so far only a ticked box and text typed into an empty field, in one app or page)
 
 ## Credits
 
