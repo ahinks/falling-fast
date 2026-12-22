@@ -391,6 +391,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - **[Freefall](https://github.com/walidboulanouar/freefall)** by walidboulanouar and contributors (MIT). The brain, the safety gate and the Windows and Linux base come from there. Falling Fast is a separate fork, not an official release of it.
 - **[Airglide](https://github.com/castor639/airglide)** (MIT). The rules for running several assistants and parts of the drop's motion are ported from it. [Notice](clients/tray/THIRD_PARTY_NOTICES.md).
 - **[Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B)** by Steelman Labs (Apache 2.0). Optional, downloaded only when you ask.
+- **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** by k2-fsa (Apache-2.0). The engine and model for the optional wake phrase, downloaded only when you ask.
 - **[Paraglide](https://github.com/priyanshusaini105/paraglide)** showed that repeating what worked before is worth it. Our version is written from scratch.
 - **OpenDive, OpenSky** and the other projects above, for ideas and for publishing how they measure.
 - **[openSkydive](https://github.com/ThinkFlowLab/openSkydive), [Kelpie](https://github.com/HenriGrimm/Kelpie), [Hush](https://github.com/OgnjenAdzic28/hush)** and other projects from a wider search in December 2026, for ideas such as changing course while a task runs and a separate desktop for the assistant. [Magic Cursor](https://github.com/its-jani/magic-cursor) for asking about a box you drag. No code of theirs is in here.

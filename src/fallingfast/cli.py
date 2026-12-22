@@ -1622,6 +1622,15 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"],
     )
     speech.set_defaults(func=cmd_speech_model)
+    wake = sub.add_parser("wake", help='listen on stdin for "hey falling fast", on this computer')
+    action = wake.add_mutually_exclusive_group()
+    for name, help_text in (
+        ("install", "download and check the wake phrase model"),
+        ("check", "say whether it is installed (exit code 0 if so)"),
+        ("remove", "delete the model"),
+    ):
+        action.add_argument(f"--{name}", dest="action", action="store_const", const=name, help=help_text)
+    wake.set_defaults(func=cmd_wake)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
@@ -1973,6 +1982,69 @@ def cmd_speech_model(args):
             raise local_speech.LocalSpeechError(local_speech.NO_RUNTIME)
         local_speech.install(args.model, progress)
     except local_speech.LocalSpeechError as exc:
+        print(f"error {exc}", flush=True)
+        return 1
+    print("ready", flush=True)
+    return 0
+
+
+def cmd_wake(args):
+    """The wake phrase (audio/wake.py). Listening writes `ready` and `wake`
+    lines to stdout and a problem as one sentence on stderr. --install writes
+    the lines speech-model install does; --check writes `ready`, `missing`,
+    `needs-runtime` or `unavailable` and exits 0 only for `ready`."""
+    import signal
+    import threading
+
+    from .audio import wake
+
+    if args.action == "check":
+        state = "ready"
+        if not wake.python_supported():
+            state = "unavailable"
+        elif not wake.runtime_available():
+            state = "needs-runtime"
+        elif not wake.installed():
+            state = "missing"
+        print(state, flush=True)
+        return 0 if state == "ready" else 1
+    if args.action == "remove":
+        try:
+            wake.remove()
+        except wake.WakeError as exc:
+            print(f"error {exc}", flush=True)
+            return 1
+        print("missing", flush=True)
+        return 0
+    if args.action is None:
+        try:
+            wake.run()
+        except wake.WakeError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        except BrokenPipeError:  # the reader went away: as good as end of input
+            return 0
+        except KeyboardInterrupt:
+            return 130
+        return 0
+    # Cancel in the tray is a SIGTERM: exit through the cleanup.
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    shown = -1
+
+    def progress(p):
+        nonlocal shown
+        if int(p * 100) > shown:
+            shown = int(p * 100)
+            print(f"progress {p:.2f}", flush=True)
+
+    try:
+        if not wake.python_supported():
+            raise wake.WakeError(wake.UNSUPPORTED)
+        if not wake.runtime_available():
+            raise wake.WakeError(wake.NO_RUNTIME)
+        wake.install(progress)
+    except wake.WakeError as exc:
         print(f"error {exc}", flush=True)
         return 1
     print("ready", flush=True)
