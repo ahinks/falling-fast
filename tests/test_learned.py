@@ -14,7 +14,17 @@ from fallingfast.config import Config
 from fallingfast.elements import parse_table
 from fallingfast.providers.fake import FakeProvider
 from fallingfast.server.session import HEADER, Session, voice_usage
-from fallingfast.tasks.learned import MAX_FAILS, UNUSED_S, Learned, LearnedError, Recorder, Step, Store, address
+from fallingfast.tasks.learned import (
+    MAX_FAILS,
+    OWN_DESKTOP,
+    UNUSED_S,
+    Learned,
+    LearnedError,
+    Recorder,
+    Step,
+    Store,
+    address,
+)
 from test_protocol_spec import client_says, errors, jpeg
 
 SHOP = "https://shop.example"
@@ -142,6 +152,8 @@ def test_a_key_counts_only_right_after_acting_on_a_control():
     "request_,summary,ends",
     [
         ("export the report", "Exported the report", ""),
+        ("make a list for the shop", "Made it", ""),
+        ("list the lamps", "ok", "answer"),
         ("what does the lamp cost", "It costs a lot", "answer"),
         ("open the shop and tell me the cheapest lamp", "ok", "answer"),
         ("open the basket", "The basket holds 3 lamps", "answer"),
@@ -396,6 +408,72 @@ def test_offer_keep_replay_with_no_model_call(tmp_path, monkeypatch):
         assert (await shop.learned())["learned"][0]["uses"] == 2
 
     in_shop(tmp_path, monkeypatch, play, TURNS)
+
+
+class Desk(Shop):
+    """A desktop of the assistant's own: nothing is open on it until it opens something."""
+
+    app = ""
+
+    async def open(self):
+        self.session.browser, self.session.owner = False, True
+        await self.session.create(
+            dict(mode="background", modes=["background"], capabilities=["ax.elements", "own_desktop", "learned"])
+        )
+        self.look()
+
+    def look(self):
+        seq = self.session.ring.seq + 1
+        self.session.clock.t0_mono -= 0.05
+        self.session.media(HEADER.pack(1, 0.1, seq) + jpeg())
+        if self.app:  # an empty desktop has no list of controls
+            box = el(1, "AXTextField", "List name", value=self.query)
+            table = screen([box, el(2, "AXButton", "Create")], "", f"Lists: {self.basket}", seq)
+            self.session.elements.put(replace(table, width=128, height=96))
+
+    async def send(self, message):
+        event = json.loads(message)
+        for c in event["data"].get("cmds", []) if event["type"] == "computer.commands" else []:
+            if c["line"].startswith("open "):
+                self.app = c["line"][6:-1]
+            elif c["line"].startswith("type"):
+                self.query = c["line"].split('"')[1]
+            elif c["line"] == "press #2":
+                self.basket += 1
+        await super().send(message)
+
+
+def test_on_its_own_desktop_it_opens_the_app_again_and_repeats_the_rest(tmp_path, monkeypatch):
+    monkeypatch.setattr(f"{__name__}.Shop", Desk)
+    task = "make a list called milk in the notes app"
+
+    async def play(desk, planner):
+        assert desk.session.own_desktop and not desk.session.private_capture
+        done = await desk.ask(task)
+        assert done["learned"]["plan"] == ["Open Notes", 'Type "milk" into "List name"', 'Press "Create"'], done
+        kept = await desk.learned(task_id=done["task_id"], keep=True)
+        assert kept["learned"][0]["where"] == OWN_DESKTOP
+        calls, desk.app, desk.query = len(planner.calls), "", ""
+        desk.session.elements.latest = None
+        desk.look()
+        again = await desk.ask("make a list called bread in the notes app")
+        assert again["learned"]["state"] == "replayed" and len(planner.calls) == calls, again
+        assert desk.lines == ['open "Notes"', 'type #1 "bread"', "press #2"] and desk.basket == 2
+        # Kept for this desktop only, and nothing the browser learned runs here.
+        store = desk.session.learned
+        assert store.find(task, "shop.example") is None and store.find(task, "Notes") is None
+        store.keep(shop())
+        assert store.find("search the shop for lamps", OWN_DESKTOP) is None
+
+    in_shop(tmp_path, monkeypatch, play, ['open "Notes"', 'type #1 "milk"\npress #2', 'done "Made it"'])
+
+
+@pytest.mark.parametrize("name", ["/usr/bin/kate", "~/notes", "C:\\x.exe", "file:x", "a\nb", "x" * 81])
+def test_only_a_name_is_kept_of_an_app(name):
+    d = dict(action="open", role="app", text=name)
+    with pytest.raises(ValueError):
+        Step.read(d, TASK)
+    assert Step.read({**d, "text": "Kate"}, TASK).say(TASK) == "Open Kate"
 
 
 def test_a_spoken_request_repeats_too_and_counts_only_its_speech(tmp_path, monkeypatch):

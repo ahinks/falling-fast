@@ -43,7 +43,7 @@ from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
-from ..tasks.learned import LearnedError, Recorder, Replay, Store, site
+from ..tasks.learned import OWN_DESKTOP, LearnedError, Recorder, Replay, Store, site
 from ..tasks.routines import Recording
 from ..usage import TaskRun, UsageSink
 from ..elements import ElementStore
@@ -525,7 +525,10 @@ class Session:
     def own_desktop(self):
         """The client's screen is a desktop of the assistant's own: its
         pictures, elements and input are of that one, never of the user's."""
-        return "own_desktop" in self.capabilities and self.mode == "background" and not self.local
+        return self.own_desktop_in(self.mode)
+
+    def own_desktop_in(self, mode):
+        return "own_desktop" in self.capabilities and mode == "background" and not self.local
 
     @property
     def reads_elements(self):
@@ -1435,7 +1438,7 @@ class Session:
         ):
             b.recording = Recording(t.title, self.target_app)
         elif user and region is None and retry is None and self.can_learn(self.mode):
-            b.recording = Recorder(t.title, self.target_app, self.browser)
+            b.recording = Recorder(t.title, self.learned_place(), self.browser)
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
 
@@ -1684,7 +1687,9 @@ class Session:
         return "learned" in self.capabilities and (self.owner or self.browser) and not self.local
 
     def can_learn(self, mode):
-        return self.learns and self.private_capture and mode in ("background", "drive")
+        if not self.learns or mode not in ("background", "drive"):
+            return False
+        return self.private_capture or self.own_desktop_in(mode)
 
     def recall(self, text, mode):
         """The kept request `text` repeats, ready to replay, or None."""
@@ -1692,13 +1697,15 @@ class Session:
             return None
         try:
             on, _ = self.learned.load()
-            found = self.learned.find(text, self.learned_place()) if on else None
+            found = self.learned.find(text, self.learned_place(mode)) if on else None
         except LearnedError as exc:
             log(str(exc))
             return None
         return Replay(found[0], text, found[1]) if found and found[0].on else None
 
-    def learned_place(self):
+    def learned_place(self, mode=None):
+        if self.own_desktop_in(mode or self.mode):
+            return OWN_DESKTOP
         return site(self.elements.latest) if self.browser else self.target_app
 
     def learn(self, t, b, result, replay, clean):

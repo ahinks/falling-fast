@@ -48,13 +48,16 @@ FIELDS = {"AXTextField", "AXSearchField", "AXTextArea", "AXComboBox", "AXPopUpBu
 # What a press switches over. Repeating it helps only from the same state: a
 # second press on a ticked box would clear it.
 STATES = {"checked", "not checked", "pressed", "not pressed", "open", "closed"}
+# `where` for what was learned on a desktop of the assistant's own.
+OWN_DESKTOP = "Own desktop"
+APP = "app"  # an `open` step's role when its text is an app or folder, not an address
 _WORD = re.compile(r"\S+")
 _EDGE = " \t\"'“”‘’.,;:!?()[]"
 # A second request in the same breath: "chairs and put two in the basket".
 _JOIN = re.compile(r"[,;:!?]|\.\s|\b(and|then|but|or|und|dann|oder|et|puis|ou|y|luego|e|poi)\b", re.I)
 _QUESTION = re.compile(
     r"\?|\b(what|which|who|whose|when|where|why|how|tell me|let me know|check|find out|look up|read|compare|"
-    r"summari[sz]e|list|cheapest|latest|count)\b",
+    r"summari[sz]e|(?<!\ba )(?<!\bthe )(?<!\bmy )list|cheapest|latest|count)\b",
     re.I,
 )
 _TOKEN = re.compile(r"(?=\S*\d)(?=\S*[A-Za-z])[\w~.-]{20,}")  # an id or key in an address
@@ -126,7 +129,7 @@ class Step:
             ok = ok and step.role in ACTIONABLE and plain(step.label, 200) and (step.action == "type") == bool(words)
             ok = ok and (step.text in STATES if step.text or step.role == "AXCheckBox" else True)
         elif step.action == "open":
-            ok = ok and address(step.text) is not None
+            ok = ok and (app_name(step.text) if step.role == APP else address(step.text) is not None)
         elif step.action == "key":
             ok = ok and step.text in KEYS
         else:
@@ -145,6 +148,8 @@ class Step:
                 return f"Click into {name}"
             case "type":
                 return f"Type {quote(said(request, self.words))} into {name}"
+            case "open" if self.role == APP:
+                return f"Open {self.text}"
             case "open":
                 where = urlsplit(self.text)
                 asks = " ".join(quote(said(request, (i, c))) for _, i, c in self.query)
@@ -186,6 +191,11 @@ def address(url: str) -> tuple[str, str] | None:
     return urlunsplit((u.scheme, u.netloc, u.path, "", "")), u.query
 
 
+def app_name(text: str) -> bool:
+    """A name to open by, never a path or an address."""
+    return plain(text, 80) and not re.search(r"[/\\:~]", text)
+
+
 def site(table: ElementTable | None) -> str:
     try:
         return urlsplit(table.page.url).netloc.lower() if table and table.page else ""
@@ -218,11 +228,16 @@ class Bound:
     def on_table(self) -> bool:
         return self.action in ("press", "focus", "type")
 
+    def opens(self, width: int, height: int) -> Command | None:
+        """An `open`, which needs nothing on screen: an empty desktop has no controls."""
+        cmd = parse_line(f"open {quote(self.text)}", width=width, height=height) if self.action == "open" else None
+        return cmd if isinstance(cmd, Command) else None
+
     def resolve(self, table: ElementTable, request: str = "") -> Command | None:
         w, h = table.width, table.height
         if self.action == "open":
-            line = f"open {quote(self.text)}"
-        elif self.action == "key":
+            return self.opens(w, h)
+        if self.action == "key":
             line = f"press {self.step.text}"
         elif self.action == "scroll":
             dx, dy = map(float, self.step.text.split())
@@ -413,7 +428,7 @@ class Recorder:
     called for each line that ran). Notes stop at the first line that has no
     named control behind it: from there on the model does the rest."""
 
-    def __init__(self, request: str, where: str, browser: bool):
+    def __init__(self, request: str, where: str, browser: bool = False):
         self.request, self.where, self.browser = request, where, browser
         self.steps: list[Step] = []
         self.cut = False
@@ -446,7 +461,10 @@ class Recorder:
         if "dictation_id" in cmd.args:
             return None
         if cmd.verb == "open":
-            return self._address(cmd.args["text"])
+            what = cmd.args["text"]
+            if self.where == OWN_DESKTOP and app_name(what):
+                return Step("open", APP, text=what)
+            return self._address(what)
         if cmd.verb == "press":
             keys = "+".join(cmd.args["keys"])
             # Keys go to what has the focus: known only right after acting on a control.
@@ -561,7 +579,9 @@ class Store:
     def find(self, request: str, where: str) -> tuple[Learned, tuple[Bound, ...]] | None:
         """The kept request this one repeats, here. The same words win over other words in their places."""
         _, rows = self.load()
-        fits = [(r, b) for r in rows if r.where in ("", where) and (b := r.fit(request)) is not None]
+        # What starts by opening a web address was learned in the browser, where its controls are.
+        here = (where,) if where == OWN_DESKTOP else ("", where)
+        fits = [(r, b) for r in rows if r.where in here and (b := r.fit(request)) is not None]
         fits.sort(key=lambda x: _same(x[0].request) != _same(request))
         return fits[0] if fits else None
 

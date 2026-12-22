@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..brain.loop import RunResult
 from ..clock import ActionTiming
-from ..tasks.learned import SLOW_S, Bound, Replay, signature
+from ..tasks.learned import APP, SLOW_S, Bound, Replay, signature
 from ..tasks.routines import Routine, RoutineError
 from .dispatch import recoverable
 
@@ -118,9 +118,14 @@ async def _replay(brain, routine: Routine | Replay) -> RunResult | None:
         if step.action == "plan" or brain.added.new:  # a model, not a replay, follows new words
             return None
         learned = isinstance(step, Bound)
-        cmd, frame, table = await _later(
-            brain, SLOW_S if learned else 0, lambda _, t, step=step: step.resolve(t, routine.request)
-        )
+        if learned and step.role == APP:  # nothing has to be on screen yet
+            frame, table = await _screen(brain)
+            frame = frame or brain.ring.newest()
+            cmd = step.opens(frame.width, frame.height)
+        else:
+            cmd, frame, table = await _later(
+                brain, SLOW_S if learned else 0, lambda _, t, step=step: step.resolve(t, routine.request)
+            )
         if _stopped(session, brain):
             return RunResult("stopped")
         if cmd is None:

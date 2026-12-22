@@ -395,7 +395,8 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Browser extension: store packages
 - [ ] Measure how often a local model needs the stronger one, on real tasks
 - [ ] Run a public set of tasks with real models and publish how many succeed
-- [ ] Own desktop: try everyday apps on a real computer, then learned requests there and a Windows version
+- [ ] Own desktop: try everyday apps on a real computer, then a Windows version
+- [x] Own desktop: requests it learned open the app again and repeat the rest without a model
 - [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
 - [x] Start by voice without a key ("hey falling fast"), off by default. Still to be tried with real voices in real rooms
 - [ ] Hide chosen apps from screenshots: written for Windows, X11 and KDE Plasma 6.6+, still to be seen working on a real Windows and Plasma desktop

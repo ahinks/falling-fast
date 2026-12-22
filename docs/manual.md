@@ -104,6 +104,7 @@ When you ask for the same thing again, it repeats the steps without a model call
 If the page or app changed, the model takes over from that step. The steps that then work replace the old ones. After two misses in a row, the entry is dropped.
 
 - **Keep what works without asking** keeps them by itself. It is off until you turn it on. An entry kept this way shows "Learned" with a **Forget it** button.
+- **On its own desktop it learns too.** The first step then opens the app by its name. What was learned there is only used there.
 - **What it learned** is in the tray's Settings and in the browser panel. You can rename an entry, turn it off, or press **Forget**. One switch turns all of it off.
 
 It is stored in `~/.fallingfast/learned.json`, readable only by you. It keeps at most 200 entries, and drops one that has not been used for 90 days.
