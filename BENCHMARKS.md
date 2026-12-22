@@ -1,6 +1,6 @@
 # Benchmarks
 
-Except for the first three sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+Except for the first four sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
 
 ## App turns without the screenshot
 
@@ -20,6 +20,30 @@ Falling Fast's own numbers. When an app names its controls well, a turn sends th
 - **Cost only.** No model was asked, so this does not say how well one does without the picture.
 
 Rerun: `python scripts/bench_text_first.py TOKENIZER.json --out benchmarks/pointer/text-first.json`. Raw: [`pointer/text-first.json`](benchmarks/pointer/text-first.json).
+
+## Pointing with Dexter-1, without a graphics card
+
+Falling Fast's own numbers, on an Intel(R) Xeon(R) Processor @ 2.30GHz, 4 threads. 29 instructions such as "click the language menu" on six everyday screens. **As in the app** means its own list of controls answers first, a step has a time limit, and an everyday load runs beside it. **By itself** means Dexter alone on a quiet computer, with no limit.
+
+| | As in the app, busy computer | By itself, quiet computer |
+|---|---:|---:|
+| **Right** | **28 of 29** | 24 of 29 |
+| Answered without Dexter | 13 | 0 |
+| Median time, all | **6.5 s** | 22.4 s |
+| Median time, when Dexter was asked | 13.7 s | 22.4 s |
+| One look by Dexter | 7.1 s | 10.8 s |
+| Right on the settings screen | 5 of 5 | 3 of 5 |
+| Right on the mail screen | 5 of 5 | 4 of 5 |
+| Right on the toolbar screen | 5 of 5 | 4 of 5 |
+| Right on the table screen | 5 of 5 | 5 of 5 |
+| Right on the calendar screen | 4 of 5 | 4 of 5 |
+| Right on the dialog screen | 4 of 4 | 4 of 4 |
+
+- **No tokens.** Pointing this way costs none at any provider.
+- **The screens are ours**, and the app's rules were worked out with them, so expect less on apps nobody tried.
+- **A processor alone is slow for this.** The two runs are from different versions, so compare the times with care. A graphics card or a newer computer is not measured yet.
+
+Rerun: `uv run --no-project scripts/dexter_here.py`. Raw: [`pointer/dexter-cpu-busy.json`](benchmarks/pointer/dexter-cpu-busy.json), [`pointer/dexter-cpu-alone.json`](benchmarks/pointer/dexter-cpu-alone.json).
 
 ## Handing a browser task over
 

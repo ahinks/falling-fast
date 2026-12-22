@@ -287,6 +287,8 @@ All 45 runs ended right, also with other words and when a button was renamed. Wh
 
 **An app does not need a screenshot every turn.** When a local pointer is set up, an app whose list of buttons and fields says enough goes to the model as text. It still gets the picture when it asks, when something it did changed nothing, and in apps without a good list. On six test screens that is **56% to 89% fewer tokens** in what changes each turn (35% to 45% when the fixed instructions count too), with the picture counted by Anthropic's and OpenAI's published rules. Whether answers stay as good is not measured with a real model yet, so without a local pointer it stays off. [Method and numbers](BENCHMARKS.md#app-turns-without-the-screenshot)
 
+**Pointing on your own computer works without a graphics card, but not fast.** Dexter-1 found **28 of 29** things on six test screens, on a 4 core processor with an everyday load beside it. 13 of them took no pointer model at all, because the app's own list named the button. When Dexter had to look, it took about 14 seconds. It costs no tokens. [Every number](BENCHMARKS.md#pointing-with-dexter-1-without-a-graphics-card)
+
 **How quick its hands are.** Seven small games in the style of Human Benchmark, on our own offline pages in a real browser. A script played the model, so this is Falling Fast's own share of each turn, and a real model's thinking comes on top (22 December 2026, 4 core cloud machine):
 
 | Game | Time per turn, PC quiet | Time per turn, PC busy |

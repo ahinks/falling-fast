@@ -460,6 +460,45 @@ def text_first_table(runs_dir: Path) -> list[str]:
     ]
 
 
+def dexter_table(runs_dir: Path) -> list[str]:
+    """How well Dexter-1 points on a processor, by itself and the way the app uses it."""
+    app, alone = (json.loads((runs_dir / f"pointer/dexter-cpu-{n}.json").read_text("utf-8")) for n in ("busy", "alone"))
+    asked = [r["seconds"] for r in app["rows"] if r["status"] != "listed"]
+
+    def pages(run: dict) -> dict[str, list[bool]]:
+        out: dict[str, list[bool]] = {}
+        for r in run["rows"]:
+            out.setdefault(r["page"], []).append(r["hit"])
+        return out
+
+    a, b = pages(app), pages(alone)
+    return [
+        "## Pointing with Dexter-1, without a graphics card",
+        "",
+        f'Falling Fast\'s own numbers, on an {app["cpu"]}. {app["of"]} instructions such as "click the language menu" on '
+        "six everyday screens. **As in the app** means its own list of controls answers first, a step has a time "
+        "limit, and an everyday load runs beside it. **By itself** means Dexter alone on a quiet computer, with no limit.",
+        "",
+        "| | As in the app, busy computer | By itself, quiet computer |",
+        "|---|---:|---:|",
+        f"| **Right** | **{app['hits']} of {app['of']}** | {alone['hits']} of {alone['of']} |",
+        f"| Answered without Dexter | {app['listed']} | 0 |",
+        f"| Median time, all | **{app['median_seconds']:.1f} s** | {alone['median_seconds']:.1f} s |",
+        f"| Median time, when Dexter was asked | {statistics.median(asked):.1f} s | {alone['median_seconds']:.1f} s |",
+        f"| One look by Dexter | {app['median_step_ms'] / 1000:.1f} s | {alone['median_step_ms'] / 1000:.1f} s |",
+        *(f"| Right on the {p} screen | {sum(a[p])} of {len(a[p])} | {sum(b[p])} of {len(b[p])} |" for p in a),
+        "",
+        "- **No tokens.** Pointing this way costs none at any provider.",
+        "- **The screens are ours**, and the app's rules were worked out with them, so expect less on apps nobody tried.",
+        "- **A processor alone is slow for this.** The two runs are from different versions, so compare the times with "
+        "care. A graphics card or a newer computer is not measured yet.",
+        "",
+        "Rerun: `uv run --no-project scripts/dexter_here.py`. Raw: "
+        "[`pointer/dexter-cpu-busy.json`](benchmarks/pointer/dexter-cpu-busy.json), "
+        "[`pointer/dexter-cpu-alone.json`](benchmarks/pointer/dexter-cpu-alone.json).",
+    ]
+
+
 def handover_table(runs_dir: Path) -> list[str]:
     """What a big model reads when it hands a browser task over, and when it does not."""
     data = json.loads((runs_dir / "handover/browser-tasks.json").read_text(encoding="utf-8"))
@@ -544,10 +583,12 @@ def render(runs_dir: Path = RUNS) -> str:
     lines = [
         "# Benchmarks",
         "",
-        f"Except for the first {'four' if scores else 'three'} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
+        f"Except for the first {'five' if scores else 'four'} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
         "",
         *text_first_table(runs_dir),
+        "",
+        *dexter_table(runs_dir),
         "",
         *handover_table(runs_dir),
         "",

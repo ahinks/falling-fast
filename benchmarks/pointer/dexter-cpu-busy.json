@@ -1,0 +1,579 @@
+{
+ "pointer": "dexter",
+ "no_hurry": false,
+ "app": true,
+ "listed": 13,
+ "note": "cpu",
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz, 4 threads",
+ "hits": 28,
+ "of": 29,
+ "median_seconds": 6.55,
+ "median_step_ms": 7109,
+ "rows": [
+  {
+   "page": "settings",
+   "instruction": "Click the \"Apply\" button",
+   "box": [
+    1136,
+    613,
+    70,
+    34
+   ],
+   "hit": true,
+   "press": "click 1171 630",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "settings",
+   "instruction": "Click the \"Cancel\" button",
+   "box": [
+    1054,
+    613,
+    77,
+    34
+   ],
+   "hit": true,
+   "press": "click 1092 630",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "settings",
+   "instruction": "Click the checkbox for \"Play sounds\"",
+   "box": [
+    1228,
+    158,
+    13,
+    13
+   ],
+   "hit": true,
+   "press": "click 1234 164",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "settings",
+   "instruction": "Click \"Privacy\" in the list on the left",
+   "box": [
+    0,
+    165,
+    219,
+    39
+   ],
+   "hit": true,
+   "press": "click 109 184",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "settings",
+   "instruction": "Click the language menu",
+   "box": [
+    1155,
+    271,
+    89,
+    32
+   ],
+   "hit": true,
+   "press": "click 1203 294",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 23.4,
+   "step_ms": [
+    7109,
+    6766
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "mail",
+   "instruction": "Click the \"Compose\" button",
+   "box": [
+    16,
+    10,
+    95,
+    34
+   ],
+   "hit": true,
+   "press": "click 63 27",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "mail",
+   "instruction": "Click the search box",
+   "box": [
+    119,
+    10,
+    420,
+    34
+   ],
+   "hit": true,
+   "press": "click 335 31",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 15.75,
+   "step_ms": [
+    7443,
+    8220
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "mail",
+   "instruction": "Click the checkbox next to the mail from Deniz Kaya",
+   "box": [
+    20,
+    183,
+    13,
+    13
+   ],
+   "hit": true,
+   "press": "click 34 204",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 14.35,
+   "step_ms": [
+    6831,
+    7459
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "mail",
+   "instruction": "Click the mail from Grace Lin",
+   "box": [
+    0,
+    286,
+    1280,
+    39
+   ],
+   "hit": true,
+   "press": "click 41 298",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 14.45,
+   "step_ms": [
+    6871,
+    7478
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "mail",
+   "instruction": "Click the \"Refresh\" button",
+   "box": [
+    1181,
+    10,
+    83,
+    34
+   ],
+   "hit": true,
+   "press": "click 1222 27",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "toolbar",
+   "instruction": "Click the save icon",
+   "box": [
+    100,
+    10,
+    34,
+    36
+   ],
+   "hit": true,
+   "press": "click 117 28",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "toolbar",
+   "instruction": "Click the undo icon",
+   "box": [
+    142,
+    10,
+    34,
+    36
+   ],
+   "hit": true,
+   "press": "click 159 28",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "toolbar",
+   "instruction": "Click the trash can icon",
+   "box": [
+    226,
+    10,
+    34,
+    36
+   ],
+   "hit": true,
+   "press": "click 250 29",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 13.62,
+   "step_ms": [
+    6742,
+    6786
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "toolbar",
+   "instruction": "Click the magnifying glass icon",
+   "box": [
+    268,
+    10,
+    34,
+    36
+   ],
+   "hit": true,
+   "press": "click 287 30",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 13.32,
+   "step_ms": [
+    6857,
+    6391
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "toolbar",
+   "instruction": "Click the \"Share\" button",
+   "box": [
+    1194,
+    11,
+    70,
+    34
+   ],
+   "hit": true,
+   "press": "click 1229 28",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "table",
+   "instruction": "Click the \"Edit\" button in the row of Elif Aydin",
+   "box": [
+    1132,
+    313,
+    57,
+    34
+   ],
+   "hit": true,
+   "press": "click 1159 331",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 15.25,
+   "step_ms": [
+    7525,
+    7648
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "table",
+   "instruction": "Click the \"View\" button in the row of Jonas Weber",
+   "box": [
+    1201,
+    576,
+    63,
+    34
+   ],
+   "hit": true,
+   "press": "click 1232 590",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 15.51,
+   "step_ms": [
+    8247,
+    7183
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "table",
+   "instruction": "Click the \"Next\" button",
+   "box": [
+    681,
+    734,
+    63,
+    34
+   ],
+   "hit": true,
+   "press": "click 712 751",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "table",
+   "instruction": "Click the \"Export\" button",
+   "box": [
+    1188,
+    10,
+    76,
+    34
+   ],
+   "hit": true,
+   "press": "click 1226 27",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "table",
+   "instruction": "Click page 3",
+   "box": [
+    634,
+    734,
+    39,
+    34
+   ],
+   "hit": true,
+   "press": "click 652 750",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 13.65,
+   "step_ms": [
+    7140,
+    6418
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "calendar",
+   "instruction": "Click March 12",
+   "box": [
+    731,
+    185,
+    175,
+    110
+   ],
+   "hit": true,
+   "press": "click 769 213",
+   "status": "pressed",
+   "detail": "",
+   "steps": 1,
+   "seconds": 6.18,
+   "step_ms": [
+    6161
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "calendar",
+   "instruction": "Click day 24",
+   "box": [
+    374,
+    413,
+    175,
+    110
+   ],
+   "hit": true,
+   "press": "click 406 435",
+   "status": "pressed",
+   "detail": "",
+   "steps": 1,
+   "seconds": 7.28,
+   "step_ms": [
+    7250
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "calendar",
+   "instruction": "Click the arrow to the next month",
+   "box": [
+    206,
+    10,
+    42,
+    34
+   ],
+   "hit": true,
+   "press": "click 224 28",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 13.79,
+   "step_ms": [
+    7017,
+    6682
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "calendar",
+   "instruction": "Click day 31",
+   "box": [
+    374,
+    527,
+    175,
+    110
+   ],
+   "hit": true,
+   "press": "click 430 557",
+   "status": "pressed",
+   "detail": "",
+   "steps": 1,
+   "seconds": 7.18,
+   "step_ms": [
+    7145
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "calendar",
+   "instruction": "Click the arrow to the month before",
+   "box": [
+    16,
+    10,
+    42,
+    34
+   ],
+   "hit": false,
+   "press": "click 103 32",
+   "status": "pressed",
+   "detail": "",
+   "steps": 2,
+   "seconds": 14.62,
+   "step_ms": [
+    7307,
+    7216
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "dialog",
+   "instruction": "Click the \"Rename\" button",
+   "box": [
+    769,
+    417,
+    87,
+    34
+   ],
+   "hit": true,
+   "press": "click 812 434",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "dialog",
+   "instruction": "Click the \"Keep old name\" button",
+   "box": [
+    630,
+    417,
+    135,
+    34
+   ],
+   "hit": true,
+   "press": "click 697 434",
+   "status": "listed",
+   "detail": "",
+   "steps": 0,
+   "seconds": 0.0,
+   "step_ms": [],
+   "input_tokens": null
+  },
+  {
+   "page": "dialog",
+   "instruction": "Click the name field",
+   "box": [
+    424,
+    360,
+    432,
+    34
+   ],
+   "hit": true,
+   "press": "click 635 376",
+   "status": "pressed",
+   "detail": "",
+   "steps": 1,
+   "seconds": 6.55,
+   "step_ms": [
+    6532
+   ],
+   "input_tokens": null
+  },
+  {
+   "page": "dialog",
+   "instruction": "Close the dialog with the x in its corner",
+   "box": [
+    838,
+    272,
+    30,
+    26
+   ],
+   "hit": true,
+   "press": "click 848 281",
+   "status": "pressed",
+   "detail": "",
+   "steps": 1,
+   "seconds": 6.75,
+   "step_ms": [
+    6706
+   ],
+   "input_tokens": null
+  }
+ ]
+}
