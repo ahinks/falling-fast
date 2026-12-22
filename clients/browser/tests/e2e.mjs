@@ -26,6 +26,7 @@ const PAGES = {
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
   long: `<p>${"Top words. ".repeat(20)}</p><div style="height:3000px"></div><button onclick="document.title='found'">At the end</button>`,
+  handbook: `<p>Contents: opening hours</p>${`<p>${"Ordinary words. ".repeat(40)}</p>`.repeat(30)}<h2>Opening <b>hours</b></h2><p>Monday to Friday, nine to five.</p><button onclick="document.title='booked'">Book a visit</button>${`<p>${"More words. ".repeat(40)}</p>`.repeat(30)}<p hidden>opening hours, hidden</p>`,
 };
 
 const home = mkdtempSync(join(tmpdir(), "ff-ext-"));
@@ -133,6 +134,19 @@ const tests = {
     await finished();
     await page("map");
     await until("yours in front again", async () => (await frontTab()) === at("yours"), 3000);
+  },
+  async "finds words on a long page, place by place"() {
+    const before = logged().length;
+    await start([`open "${at("handbook")}"`, 'find "opening hours"', 'find "opening hours"', "press #1", 'find "closing time"', 'done "Monday to Friday, nine to five"']);
+    await finished();
+    assert.equal(await (await page("handbook")).title(), "booked"); // the control beside the second place
+    const seen = logged().slice(before).filter((e) => "context" in e).map((e) => e.context);
+    assert.match(seen[2], /place 1 of 2; the same line again goes to the next/);
+    assert.doesNotMatch(seen[2], /nine to five/);
+    assert.match(seen[3], /place 2 of 2/);
+    assert.match(seen[3], /nine to five/);
+    assert.match(seen[5], /those words are not on this page/);
+    assert.match((await said()).at(-1), /^done: /);
   },
   async "goes between its tabs"() {
     await start([`open "${at("prices")}"`, `open "${at("form")}"`, "focus #5", 'done "back"']);

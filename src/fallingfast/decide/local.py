@@ -33,6 +33,18 @@ RISKY = re.compile(
     r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order))\b",
     re.I,
 )
+# Taking on a cost without the word "pay" (idea from ThinkFlowLab/openSkydive):
+# a subscription, a trial that turns into one, a donation, or a button that
+# commits to a price. A price alone is a product to look at, not a purchase,
+# and "add to cart" can be undone.
+COSTS = re.compile(
+    r"\b(?:subscrib(?:e|es|ing)|donat(?:e|es|ing|ions?)|upgrad(?:e|es|ing)|renew(?:s|ing|al)?|"
+    r"(?:start|begin|try|get|claim)\b[^\n]{0,24}\btrial|(?:place|raise)\s+(?:a\s+|my\s+|your\s+)?bid|"
+    r"add\s+funds|top[\s-]*up)\b|"
+    r"\b(?:confirm|continue|proceed|book|reserve|rent|expedite|join|unlock|activate|agree|accept|start|tip|get)\b"
+    r"[^\n]{0,40}(?:[$€£¥₹₩]\s?\d|\b\d[\d.,]{0,12}\s?(?:[€£¥₹₩]|(?:usd|eur|gbp|chf|cad|aud|kr)\b))",
+    re.I,
+)
 # Button names that back out of a dialog. A button in a dialog whose text is
 # risky ("Delete Report 12? This cannot be undone.") asks unless it is one of
 # these; a name that is itself risky ("Cancel subscription") still asks.
@@ -57,38 +69,38 @@ IMPERATIVE = re.compile(
 _RISKY_WORDS = (
     "envía|enviar|envia|manda|mandar|borra|borrar|elimina|eliminar|compra|comprar|paga|pagar|publica|publicar|"
     "transfiere|transferir|suprimir|pago|contraseña|iniciar sesión|darse de baja|darme de baja|"
-    "cancelar (?:la )?suscripción|realizar pedido|enviando|envío|envíos|eliminando|eliminación|borrando|"
+    "suscribirse|suscribirme|suscríbete|donar|cancelar (?:la )?suscripción|realizar pedido|enviando|envío|envíos|eliminando|eliminación|borrando|"
     "pagando|pagos|comprando|contraseñas|suprime|suprimiendo|"  # es
     "envoie|envoyer|supprime|supprimer|efface|effacer|achète|acheter|paie|paye|payer|publie|publier|transfère|"
     "transférer|virement|soumettre|retirer|paiement|mot de passe|se connecter|connexion|se désabonner|"
-    "désabonner|se désinscrire|désinscrire|commander|valider la commande|envoyez|envoyant|envoi|supprimez|"
+    "s'abonner|abonnez-vous|faire un don|désabonner|se désinscrire|désinscrire|commander|valider la commande|envoyez|envoyant|envoi|supprimez|"
     "supprimant|suppression|payez|payant|paiements|achetez|achat|effacez|publiez|soumettez|mots de passe|"
     "connectez-vous|désabonnez-vous|"  # fr
     "sende|senden|schick|schicke|schicken|lösche|löschen|kaufe|kaufen|bezahle|bezahlen|zahle|zahlen|"
     "veröffentliche|veröffentlichen|überweise|überweisen|absenden|abschicken|einreichen|entfernen|"
-    "zahlung|passwort|kennwort|anmelden|einloggen|abbestellen|bestellen|zahlungspflichtig bestellen|"
+    "abonnieren|abonniere|spenden|verlängern|zahlung|passwort|kennwort|anmelden|einloggen|abbestellen|bestellen|zahlungspflichtig bestellen|"
     "sendet|versenden|versende|verschicken|löscht|löschung|kauft|kauf|bezahlung|zahlungen|passwörter|"
     "kennwörter|entferne|anmeldung|"  # de
     "envie|apague|apagar|exclua|excluir|compre|pague|publique|transfira|senha|pagamento|"
-    "finalizar compra|cancelar inscrição|enviando|envio|excluindo|exclusão|apagando|pagando|pagamentos|"
+    "finalizar compra|assinar|assine|doar|cancelar inscrição|enviando|envio|excluindo|exclusão|apagando|pagando|pagamentos|"
     "comprando|senhas|remover|removendo|"  # pt
     "отправь|отправить|удали|удалить|купи|купить|оплати|оплатить|опубликуй|опубликовать|переведи|перевести|"
-    "отправка|удаление|стереть|оплата|пароль|войти|вход|отписаться|заказать|оформить заказ|"
+    "подписаться|оформить подписку|пожертвовать|отправка|удаление|стереть|оплата|пароль|войти|вход|отписаться|заказать|оформить заказ|"
     "отправки|отправляю|отправлять|отправляет|отправьте|удаления|удаляю|удалять|удаляет|удалите|оплаты|"
     "оплачиваю|оплатите|покупка|покупки|купите|пароли|пароля|паролем|войдите|отпишитесь|отписка"  # ru
 )
 RISKY_I18N = re.compile(rf"\b({_RISKY_WORDS})\b", re.I)
 RISKY_I18N_PLAIN = re.compile(
-    "أرسل|ارسل|احذف|امسح|اشتر|ادفع|انشر|حذف|إرسال|ارسال|دفع|شراء|نشر|إزالة|ازالة|حوالة|"
+    "اشترك|تبرع|أرسل|ارسل|احذف|امسح|اشتر|ادفع|انشر|حذف|إرسال|ارسال|دفع|شراء|نشر|إزالة|ازالة|حوالة|"
     "تحويل الأموال|تحويل الاموال|تحويل المبلغ|تحويل مالي|"
     "كلمة المرور|كلمات المرور|كلمة السر|تسجيل الدخول|إلغاء الاشتراك|الغاء الاشتراك|يرسل|ترسل|"  # ar
-    "भेज|हटा|मिटा|डिलीट|खरीद|भुगतान|सबमिट|जमा करें|पासवर्ड|"
+    "सदस्यता लें|दान करें|भेज|हटा|मिटा|डिलीट|खरीद|भुगतान|सबमिट|जमा करें|पासवर्ड|"
     "लॉग इन|लॉगिन|साइन इन|सदस्यता रद्द|अनसब्सक्राइब|ऑर्डर करें|"  # hi
-    "发送|删除|购买|付款|支付|发布|转账|提交|登录|登入|密码|退订|取消订阅|下单|移除|清空回收站|清空废纸篓|"
+    "立即订阅|确认订阅|立即訂閱|確認訂閱|捐款|捐赠|捐贈|发送|删除|购买|付款|支付|发布|转账|提交|登录|登入|密码|退订|取消订阅|下单|移除|清空回收站|清空废纸篓|"
     "發送|刪除|購買|轉帳|密碼|取消訂閱|"  # zh (simplified, traditional)
-    "送信|送って|削除|購入|支払|投稿|送金|提出|ログイン|サインイン|パスワード|配信停止|購読解除|登録解除|"
+    "購読する|寄付|寄附|送信|送って|削除|購入|支払|投稿|送金|提出|ログイン|サインイン|パスワード|配信停止|購読解除|登録解除|"
     "注文する|注文を確定|注文確定|消去|"  # ja
-    "보내|전송|삭제|구매|결제|게시|송금|제출|로그인|비밀번호|암호(?!화)|구독 취소|구독취소|수신 거부|수신거부|"
+    "구독하|후원하|기부|보내|전송|삭제|구매|결제|게시|송금|제출|로그인|비밀번호|암호(?!화)|구독 취소|구독취소|수신 거부|수신거부|"
     "주문하|주문 확정|지우기|제거|탈퇴|보냈|보낼|삭제하|구입|송신"  # ko
 )
 _IMPERATIVE_WORDS = (
@@ -190,7 +202,7 @@ def readings(text: str) -> list[str]:
 
 
 def _match(text: str) -> bool:
-    return bool(RISKY.search(text) or RISKY_I18N.search(text) or RISKY_I18N_PLAIN.search(text))
+    return bool(RISKY.search(text) or COSTS.search(text) or RISKY_I18N.search(text) or RISKY_I18N_PLAIN.search(text))
 
 
 def risky(text: str) -> bool:

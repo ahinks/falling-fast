@@ -437,12 +437,14 @@ function helper(n) {
 
   // --------------------------------------------------------- running one line
   async function run({ cmd_id, line: raw, parsed, target, element }) {
-    let error = null, at = now();
+    let error = null, at = now(), observed = null;
     if (WORDS.has(parsed?.verb)) return send("computer.command.results", { results: [{ cmd_id, ok: true, at }] });
     const before = Date.now(), was = s.current;
     try {
       if (!parsed) throw new Error("bad_command: this brain is too old for the extension");
-      at = (await act(parsed.verb, parsed.args, target, element)) ?? now();
+      const did = await act(parsed.verb, parsed.args, target, element);
+      at = did?.at ?? did ?? now();
+      observed = did?.observed;
       ran = cmd_id;
       if (s.current != null && !["wait", "inspect", "hold"].includes(parsed.verb)) {
         if (parsed.verb !== "move") await settle(s.current, before, parsed.verb === "el_type" || parsed.verb === "type" ? 50 : 120);
@@ -454,7 +456,7 @@ function helper(n) {
       if (s.current != null && (error === "stale_target" || s.current !== was)) await look().catch(() => {});
     }
     if (!error) log("step", raw);
-    send("computer.command.results", { results: [{ cmd_id, ok: !error, at, ...(error ? { error } : {}) }] });
+    send("computer.command.results", { results: [{ cmd_id, ok: !error, at, ...(error ? { error } : {}), ...(observed ? { observed } : {}) }] });
   }
 
   async function act(verb, a, target, element) {
@@ -523,6 +525,10 @@ function helper(n) {
           for (let i = 1; i <= 12; i++) await input.move(tabId, x1 + ((x2 - x1) * i) / 12, y1 + ((y2 - y1) * i) / 12, "left");
           await input.button(tabId, false, "left");
         });
+      }
+      case "find": {
+        const { found, place } = good(await inPage(tabId, "seek", a.text));
+        return { at: now(), observed: { found, place } };
       }
       case "scroll": {
         const [x, y] = css(a.x, a.y);

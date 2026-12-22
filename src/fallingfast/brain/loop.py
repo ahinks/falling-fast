@@ -1555,6 +1555,10 @@ class Brain:
                 # model opened the app again and again ("switch to safari"
                 # repeated for 23 s, public benchmark).
                 self.feedback.append(BACKGROUND_OPENED.format(line=cmd.as_written))
+        if res.found is not None:
+            place, places = res.found
+            more = "; the same line again goes to the next" if place < places else ""
+            self.feedback.append(f"{cmd.as_written}: place {place} of {places}{more}")
         if res.error:
             timing.extra["error"] = res.error
             self._not_run(cmd)
@@ -1817,7 +1821,9 @@ class Brain:
             confirmed=self.confirmed,
             feedback=self.feedback,
             tasks_summary=self.tasks.summary(),
-            notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
+            notes=self.tasks.notes(a.id, limit=40)
+            if a and a.status != "done"
+            else [],  # notes(None) includes every task
             transcript=self.transcript,
             cursor_px=cursor_px,
             hints=self.hints,
@@ -1867,7 +1873,13 @@ class Brain:
             picture=picture,
         )
 
-        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
+        parser = LineParser(
+            width=frame.width,
+            height=frame.height,
+            space=self.space,
+            elements=table if table else None,
+            browser=self.cfg.browser,
+        )
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
         watchers: list[asyncio.Task] = []

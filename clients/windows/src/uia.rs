@@ -69,6 +69,9 @@ pub mod property {
     /// Windows 10 1809 and later; added to the cache request when the
     /// system knows it (an older one refuses the id).
     pub const IS_DIALOG: i32 = 30174;
+    /// TogglePattern.ToggleState and SelectionItemPattern.IsSelected.
+    pub const TOGGLE_STATE: i32 = 30086;
+    pub const IS_SELECTED: i32 = 30079;
 
     pub const CACHED: [i32; 8] = [
         BOUNDING_RECTANGLE,
@@ -84,6 +87,9 @@ pub mod property {
     /// Cached too, each only when the system accepts it: they tell a dialog
     /// (`uia::is_dialog`), and an unknown one reads as "not a dialog".
     pub const DIALOG: [i32; 3] = [CLASS_NAME, WINDOW_IS_MODAL, IS_DIALOG];
+
+    /// Cached too, when the system accepts them: whether a control is on.
+    pub const STATE: [i32; 2] = [TOGGLE_STATE, IS_SELECTED];
 }
 
 /// The window class of a classic Win32 dialog box (MessageBox, the common
@@ -110,6 +116,20 @@ pub fn reads_value(control_type: i32, is_password: bool, under_password: bool) -
 /// A field value as the table holds it: at most MAX_VALUE_CHARS characters.
 pub fn clip_value(v: &str) -> String {
     v.chars().take(MAX_VALUE_CHARS).collect()
+}
+
+/// What a control that can be on or off shows, in the words the browser
+/// extension uses too, so "turn it on" needs no look when it is on already.
+/// `toggle` is UIA's ToggleState (0 off, 1 on, 2 partly); None without one.
+pub fn shown_state(control_type: i32, toggle: Option<i32>, selected: Option<bool>) -> Option<&'static str> {
+    match (control_type, toggle, selected) {
+        (_, Some(0), _) => Some("not checked"),
+        (_, Some(1), _) => Some("checked"),
+        (_, Some(2), _) => Some("partly checked"),
+        (control::RADIO_BUTTON, _, Some(on)) => Some(if on { "checked" } else { "not checked" }),
+        (control::TAB_ITEM, _, Some(true)) => Some("selected"),
+        _ => None,
+    }
 }
 
 /// The control patterns an element supports, asked at act time.
@@ -360,6 +380,20 @@ mod tests {
         assert_eq!(names, vec![("field", "User".to_string()), ("button", "OK".to_string())]);
         assert_eq!(role(control::SPLIT_BUTTON), "button");
         assert_eq!(role(12345), "group");
+    }
+
+    #[test]
+    fn a_control_that_can_be_on_says_whether_it_is() {
+        use control::*;
+        assert_eq!(shown_state(CHECK_BOX, Some(0), None), Some("not checked"));
+        assert_eq!(shown_state(CHECK_BOX, Some(1), None), Some("checked"));
+        assert_eq!(shown_state(CHECK_BOX, Some(2), None), Some("partly checked"));
+        assert_eq!(shown_state(BUTTON, Some(1), None), Some("checked"), "a toggle button");
+        assert_eq!(shown_state(RADIO_BUTTON, None, Some(false)), Some("not checked"));
+        assert_eq!(shown_state(TAB_ITEM, None, Some(true)), Some("selected"));
+        assert_eq!(shown_state(TAB_ITEM, None, Some(false)), None);
+        assert_eq!(shown_state(LIST_ITEM, None, Some(true)), None, "rows stay short");
+        assert_eq!(shown_state(BUTTON, None, None), None);
     }
 
     #[test]

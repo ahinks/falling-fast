@@ -384,6 +384,60 @@
     return { wheel: !!el && ["canvas", "embed", "object"].includes(el.localName) };
   }
 
+  // Every place in the page with these words, in reading order: letters of any
+  // case, any run of spaces, words split over tags. Not in what only the user
+  // may fill, nor in what is hidden.
+  function places(words) {
+    const nodes = [];
+    let all = "";
+    const walk = (node) => {
+      if (node.nodeType === 3) {
+        if (node.data) nodes.push([all.length, node]), (all += node.data);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.localName;
+      if (SKIP.has(tag) || tag === "textarea" || tag === "select" || secret(node)) return;
+      if (getComputedStyle(node).display !== "contents" && !visible(node)) return;
+      const block = BLOCK.test(tag) || tag === "td" || tag === "th";
+      if (block) all += "\n";
+      if (tag === "slot") for (const c of node.assignedNodes({ flatten: true })) walk(c);
+      else if (tag === "iframe") {
+        let doc = null;
+        try { doc = node.contentDocument; } catch {}
+        if (doc?.body) walk(doc.body);
+      } else for (const c of node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes) walk(c);
+      if (block) all += "\n";
+    };
+    walk(document.body || document.documentElement);
+    const quotes = (w) => w.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&").replace(/['\u2018\u2019]/g, "['\u2018\u2019]").replace(/["\u201c\u201d]/g, '["\u201c\u201d]');
+    const out = [];
+    let i = 0;
+    for (const m of all.matchAll(new RegExp(words.trim().split(/\s+/).map(quotes).join("\\s+"), "gi"))) {
+      while (i + 1 < nodes.length && nodes[i + 1][0] <= m.index) i++;
+      if (nodes[i]) out.push([nodes[i][1], m.index - nodes[i][0]]);
+      if (out.length === 200) break;
+    }
+    return out;
+  }
+
+  let lastFind = null;
+  function seek(words) {
+    const all = places(words), key = `${location.href}\n${words}`;
+    if (!all.length) return { error: "words_not_found" };
+    const place = lastFind?.key === key ? lastFind.place % all.length : 0;
+    lastFind = { key, place: place + 1 };
+    const [node, offset] = all[place];
+    node.parentElement?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    // A long text is taller than the view: bring the line itself in.
+    const range = node.ownerDocument.createRange(), w = node.ownerDocument.defaultView;
+    range.setStart(node, offset);
+    range.setEnd(node, Math.min(node.length, offset + 1));
+    const r = range.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > w.innerHeight) w.scrollBy({ top: r.top - w.innerHeight / 3, behavior: "instant" });
+    return { found: all.length, place: place + 1 };
+  }
+
   // Counts what changes in the page. background.js does the waiting: browsers
   // slow down the timers of a tab nobody looks at.
   let changed = 0;
@@ -466,6 +520,6 @@
   const secretFocused = () => { const el = active(); return !!el && secret(el); };
   const secretAt = (x, y) => { const el = deepest(document, x, y); return !!el && secret(el); };
   const signature = () => `${location.href}|${document.body?.innerText.length}|${document.getElementsByTagName("*").length}|${scrollY}`;
-  globalThis.__fallingFast = { read, press, prepare, scroll, changes, pointer, insert, key, secretFocused, secretAt, signature,
+  globalThis.__fallingFast = { read, press, prepare, scroll, seek, changes, pointer, insert, key, secretFocused, secretAt, signature,
     anySecret: () => !!document.querySelector("input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code]") };
 })();

@@ -47,6 +47,7 @@ class EnergyVAD:
     noise_escape_ms: int = 750  # steady noise this long after speech closes too (0: off)
     noise_escape_db: float = 10.0  # at least this far below the loudest speech
     noise_steady_db: float = 6.0  # and within this range of levels the whole time
+    noise_only_ms: int = 3000  # sound that never rose or fell since it opened is the room, not speech (0: off)
     max_utterance_s: float = 20.0
     noise_db: float = -60.0
     _voiced_samples: int = 0
@@ -55,6 +56,7 @@ class EnergyVAD:
     _steady_lo: float = 0.0  # the range of levels in that run
     _steady_hi: float = 0.0
     _peak_db: float = -120.0  # loudest chunk of this utterance
+    _low_db: float = 0.0  # its quietest chunk since it opened
     _active: bool = False
     _buf: bytearray = field(default_factory=bytearray)
     _pre: list[bytes] = field(default_factory=list)
@@ -84,12 +86,14 @@ class EnergyVAD:
                 self._active = True
                 self._silent_samples = 0
                 self._steady_samples = 0
+                self._low_db = self._peak_db
                 self._buf = bytearray(b"".join(self._pre))
                 out.append(VADEvent("start", t=self._t))
             return out
         self._buf.extend(pcm)
         if voiced:
             self._peak_db = max(self._peak_db, db)
+        self._low_db = min(self._low_db, db)
         self._silent_samples = 0 if voiced else self._silent_samples + samples
         self._steady(db, voiced, samples)
         if emit_speech:
@@ -99,6 +103,15 @@ class EnergyVAD:
             # That steady sound is the room now: the next request has to rise
             # above it, and the noise alone opens nothing.
             self.noise_db = max(self.noise_db, self._steady_hi)
+        elif (
+            self.noise_only_ms > 0
+            and self._peak_db - self._low_db <= self.noise_steady_db
+            and len(self._buf) // 2 * 1000 >= self.noise_only_ms * self.rate
+        ):
+            # A vacuum cleaner that was on from the start: nothing in it was
+            # louder, so the check above has no speech to compare it with.
+            escaped = True
+            self.noise_db = max(self.noise_db, self._peak_db)
         if (
             self._silent_samples * 1000 >= self.hangover_ms * self.rate
             or escaped

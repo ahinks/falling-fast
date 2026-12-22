@@ -3,7 +3,8 @@
     python3 gtk_fixture.py STATUS_FILE [--name NAME] [--color HEX] [--at X Y]
 
 One window filled with one colour, holding a "Name" entry, a password entry
-prefilled with a secret, a "Press me" button and a counter label. Every
+prefilled with a secret, a "Press me" button, a
+ticked "Remember me" box and a counter label. Every
 change is written to STATUS_FILE as JSON, so the test can check what the
 client did without reading the screen. The password is never written out.
 """
@@ -59,6 +60,8 @@ def main():
     password.set_text(SECRET)
     password.get_accessible().set_name("Password")
     button = Gtk.Button(label="Press me")
+    remember = Gtk.CheckButton(label="Remember me")
+    remember.set_active(True)
     counter = Gtk.Label(label="Pressed 0")
 
     def pressed(_):
@@ -79,7 +82,7 @@ def main():
     name.connect("changed", changed)
     name.connect("focus-in-event", focused, "Name")
     button.connect("focus-in-event", focused, "Press me")
-    for w in (name, password, button, counter):
+    for w in (name, password, button, remember, counter):
         box.pack_start(w, False, False, 0)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()

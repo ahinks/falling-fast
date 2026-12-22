@@ -250,6 +250,12 @@ fn private_background_session_types_and_presses_through_ui_automation() {
         1,
         "the password field is never listed: {table:?}"
     );
+    let state = |title: &str| {
+        let e = table.iter().find(|e| e.title.as_deref() == Some(title));
+        e.unwrap_or_else(|| panic!("no {title} in {table:?}")).value.clone()
+    };
+    assert_eq!(state("Remember me").as_deref(), Some("checked"));
+    assert_eq!(state("Press me"), None, "a plain button has no state");
     std::fs::write(
         &script,
         format!(

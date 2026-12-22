@@ -378,6 +378,10 @@ class WireSink(Executor):
         observed = reply.get("observed")
         if cmd.verb == "open" and isinstance(observed, dict) and observed.get("open") in OPEN_KINDS:
             result.opened_kind = observed["open"]
+        if cmd.verb == "find" and isinstance(observed, dict):
+            n, at_n = observed.get("found"), observed.get("place")
+            if type(n) is int and type(at_n) is int and 0 < at_n <= n:
+                result.found = (at_n, n)
         if cmd.verb == "open" and s.mode == "drive" and isinstance(observed, dict):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
@@ -405,6 +409,7 @@ RECOVERY_HINTS = {
     "element_choice": 'that is a list of choices. Pick one with type #N "its name", exactly as the page lists it.',
     "not_a_field": "that control does not take text. Press it, or use another one from this turn's list.",
     "page_failed": "the page did not load. Check the address, or try another site.",
+    "words_not_found": "those words are not on this page. Try fewer or other words, or another page.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
@@ -691,6 +696,8 @@ class SessionBrain(Brain):
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
+        if any(c.verb == "find" for c in commands) and not self.cfg.browser:
+            raise ValueError("find works only on a web page, in the browser")
         self.task = "Direct commands"
         # Keys an earlier act holds down turn these lines into chords, as in a turn.
         self._planned_held = set(self.gate.held)

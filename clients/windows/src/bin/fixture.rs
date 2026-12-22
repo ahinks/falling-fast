@@ -1,6 +1,7 @@
 //! FixtureApp for Windows: the end-to-end test's target. A borderless window
 //! (no title bar, so its accessibility tree holds only these controls) with
-//! a Name field, a Password field holding a known secret, and a button.
+//! a Name field, a Password field holding a known secret, a button and a
+//! ticked checkbox.
 //! It prints `ready pid=N` once shown, `pressed name=TEXT` on every press of
 //! the button, and exits by itself after two minutes.
 
@@ -26,16 +27,18 @@ mod app {
     use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        BN_CLICKED, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD,
-        GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer, LoadCursorW, MSG, PostQuitMessage,
-        RegisterClassW, SW_SHOW, SetTimer, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
-        WM_DESTROY, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+        BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+        ES_AUTOHSCROLL, ES_PASSWORD, GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer, LoadCursorW,
+        MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetTimer, ShowWindow, TranslateMessage,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_POPUP,
+        WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::{PCWSTR, w};
 
     pub const NAME_ID: i32 = 1;
     pub const PASSWORD_ID: i32 = 2;
     pub const BUTTON_ID: i32 = 3;
+    pub const CHECK_ID: i32 = 4;
     /// The fixture's secret: the test checks it never leaves the client.
     pub const SECRET: &str = "fixture-secret-7f3a";
     const LIFETIME_MS: u32 = 120_000;
@@ -161,6 +164,15 @@ mod app {
                 BUTTON_ID,
                 [100, 110, 140, 34],
             )?;
+            let check = child(
+                hwnd,
+                w!("BUTTON"),
+                w!("Remember me"),
+                WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
+                CHECK_ID,
+                [260, 110, 140, 34],
+            )?;
+            SendMessageW(check, BM_SETCHECK, Some(WPARAM(1)), None);
             let _ = ShowWindow(hwnd, SW_SHOW);
             SetTimer(Some(hwnd), 1, LIFETIME_MS, None);
             println!("ready pid={}", std::process::id());

@@ -145,6 +145,12 @@ fn xvfb_end_to_end() {
         !titles.contains(&"Password".into()),
         "password field listed: {titles:?}"
     );
+    let state = |t: &str| {
+        let e = table.iter().find(|e| e.title.as_deref() == Some(t));
+        e.unwrap_or_else(|| panic!("no {t} in {titles:?}")).value.clone()
+    };
+    assert_eq!(state("Remember me").as_deref(), Some("checked"));
+    assert_eq!(state("Press me"), None, "a plain button has no state");
     let dump = serde_json::to_string(&table).unwrap();
     assert!(!dump.contains("hunter2"), "the password text leaked");
 

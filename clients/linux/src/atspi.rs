@@ -21,6 +21,7 @@ pub fn role(name: &str) -> (&'static str, bool) {
     match name {
         "password text" => ("field", true),
         "push button" | "toggle button" | "button" => ("button", false),
+        "switch" => ("checkbox", false),
         "text" | "entry" | "editbar" => ("field", false),
         "terminal" => ("terminal", false), // not a text field for the focus floor: Return runs a command
         "link" => ("link", false),
@@ -62,12 +63,39 @@ fn is_dialog_name(role_name: &str) -> bool {
 
 /// AtspiStateType bits used here.
 pub mod state {
+    pub const CHECKED: u32 = 4;
     pub const ENABLED: u32 = 8;
     pub const MULTI_LINE: u32 = 17;
     pub const SENSITIVE: u32 = 24;
+    pub const SELECTED: u32 = 23;
     pub const SHOWING: u32 = 25;
     pub const SINGLE_LINE: u32 = 26;
     pub const VISIBLE: u32 = 30;
+    pub const INDETERMINATE: u32 = 32;
+    pub const CHECKABLE: u32 = 41;
+}
+
+/// What a control that can be on or off shows, in the words the browser
+/// extension uses too, so "turn it on" needs no look when it is on already.
+/// None for everything else: a plain button says nothing.
+pub fn shown_state(role_name: &str, states: &[u32]) -> Option<&'static str> {
+    let has = |bit| has_state(states, bit);
+    match role_name {
+        "page tab" => has(state::SELECTED).then_some("selected"),
+        "check box" | "radio button" | "switch" | "toggle button" | "check menu item" | "radio menu item" => {
+            Some(on_or_off(has(state::CHECKED), has(state::INDETERMINATE)))
+        }
+        _ if has(state::CHECKABLE) => Some(on_or_off(has(state::CHECKED), has(state::INDETERMINATE))),
+        _ => None,
+    }
+}
+
+fn on_or_off(on: bool, partly: bool) -> &'static str {
+    match (partly, on) {
+        (true, _) => "partly checked",
+        (_, true) => "checked",
+        _ => "not checked",
+    }
 }
 
 /// Whether `bit` is set in an AT-SPI state set (`au`, 32 states per word).
@@ -82,7 +110,8 @@ pub struct Accessible {
     pub role_name: String,
     pub name: String,
     pub description: String,
-    /// Text interface contents; never read for protected text.
+    /// Text interface contents, or whether a control is on (`shown_state`);
+    /// never read for protected text.
     pub text: Option<String>,
     /// STATE_ENABLED / STATE_SENSITIVE.
     pub enabled: bool,
@@ -306,8 +335,10 @@ impl Walk<'_> {
         // Password text: no Text call, no children, never listed.
         let text = if !secure && matches!(norm, "field" | "terminal") && info.has("Text") {
             self.src.text(obj, MAX_TEXT)
-        } else {
+        } else if secure {
             None
+        } else {
+            shown_state(&info.role_name, &info.states).map(str::to_string)
         };
         let field = !secure && norm == "field";
         let placeholder = if field { self.src.placeholder(obj) } else { None };
@@ -830,6 +861,38 @@ pub mod tests {
         assert_eq!(marked(&[state::SINGLE_LINE]), ["Name"], "never a button or a password");
         assert!(marked(&[]).is_empty(), "unknown is not single line");
         assert!(marked(&[state::SINGLE_LINE, state::MULTI_LINE]).is_empty());
+    }
+
+    #[test]
+    fn a_control_that_can_be_on_says_whether_it_is() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let value = |role_name: &str, bits: &[u32]| {
+            let mut bus = FakeBus::fixture();
+            let info = &mut bus.nodes.get_mut(&obj(":1.5", "/go")).unwrap().0;
+            info.role_name = role_name.into();
+            for b in bits {
+                info.states[(b / 32) as usize] |= 1 << (b % 32);
+            }
+            let (roots, _) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [800, 600]).unwrap();
+            let (table, _) = element_table(&roots, target, [800, 600]);
+            let go = table.into_iter().find(|e| e.title.as_deref() == Some("Go")).unwrap();
+            (go.role, go.value)
+        };
+        let is = |v: &str| Some(v.to_string());
+        assert_eq!(value("check box", &[]), ("checkbox".into(), is("not checked")));
+        assert_eq!(value("check box", &[state::CHECKED]).1, is("checked"));
+        assert_eq!(value("check box", &[state::INDETERMINATE]).1, is("partly checked"));
+        assert_eq!(value("switch", &[state::CHECKED]), ("checkbox".into(), is("checked")));
+        assert_eq!(value("toggle button", &[]).1, is("not checked"));
+        assert_eq!(
+            value("push button", &[state::CHECKABLE]).1,
+            is("not checked"),
+            "Qt's checkable button"
+        );
+        assert_eq!(value("push button", &[]).1, None, "a plain button says nothing");
+        assert_eq!(value("page tab", &[state::SELECTED]).1, is("selected"));
+        assert_eq!(value("page tab", &[]).1, None);
     }
 
     #[test]

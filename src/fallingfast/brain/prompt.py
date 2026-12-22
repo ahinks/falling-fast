@@ -146,6 +146,8 @@ BACKGROUND_HINT = (
     "the front), and keys go to it all the same: never open it again to bring it forward."
 )
 
+MAX_NOTES_CHARS = 2000  # what a task noted for itself, sent every turn (about 500 tokens at most)
+
 GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"
 
 POINT_PROMPT = """
@@ -181,6 +183,7 @@ type #N "text"            (replace what field #N holds; on a list of choices, pi
 focus #N                  (on a browsertab: work in that tab)
 press KEY[+KEY]           (press return, press escape, press tab; press alt+left goes back a page, press f5 reloads)
 type "text"               (type where the focus is)
+find "words"              (jump to those words anywhere on the page, and again for the next place; quicker than scrolling)
 scroll X Y DX DY          (DY > 0 scrolls down by about DY pixels; X Y is a point in the page view)
 inspect X Y W H           (ask for the screenshot of that part, or of all of it, next turn)
 click X Y [left|right|middle] [xN]   double X Y   move X Y   drag X1 Y1 X2 Y2   (only for what has no #N; coordinates are pixels in the attached screenshot, origin top-left)
@@ -345,6 +348,18 @@ def system_prompt(
     return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
 
 
+def _latest(notes: list[str]) -> list[str]:
+    """The newest notes that fit. A comparison of many pages needs its first
+    finding as much as its last: earlier pages are not shown again."""
+    kept, room = [], MAX_NOTES_CHARS
+    for note in reversed(notes):
+        room -= len(note) + 3
+        if kept and room < 0:
+            break
+        kept.append(note)
+    return kept[::-1]
+
+
 def build_context(
     *,
     task: str,
@@ -377,7 +392,7 @@ def build_context(
     if tasks_summary and tasks_summary != "none":
         lines.append("Tasks:\n" + tasks_summary)
     if notes:
-        lines.append("Notes: " + " | ".join(notes[-5:]))
+        lines.append("Notes: " + " | ".join(_latest(notes)))
     if app_notes:
         app, app_lines = app_notes
         app_lines = [plain for plain in map(plain_note, app_lines) if plain]

@@ -114,3 +114,20 @@ def _db(pcm):
     from fallingfast.audio import rms_dbfs
 
     return rms_dbfs(pcm)
+
+
+def test_loud_steady_noise_from_the_start_is_learned_as_the_room():
+    vad = EnergyVAD(rate=RATE)
+    events = boundaries(fan(12.0, level=1200.0), vad)
+    assert [k for k, _ in events] == ["start", "end"], events
+    assert events[1][1] <= 3.2, events  # not the 20 s cap, and it does not open again
+
+    # Words over it still count, and end.
+    events = boundaries(tone(1.0, amp=20000.0) + fan(3.0, level=1200.0, seed=4), vad)
+    assert [k for k, _ in events] == ["start", "end"], events
+
+
+def test_long_speech_is_not_taken_for_noise():
+    events = boundaries(silence(0.3) + syllables(8.0) + silence(1.0))
+    assert [k for k, _ in events] == ["start", "end"]
+    assert events[1][1] > 8.3, events
