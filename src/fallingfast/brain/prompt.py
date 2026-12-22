@@ -40,7 +40,7 @@ _WINDOWS_SHORTCUTS = """- Press win to open Start, ctrl+l for the browser addres
 _LINUX_SHORTCUTS = """- Press win (the Super key) to open the app search, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
 - On this computer ctrl is the shortcut key. win (also called cmd) is the Super key: press it alone, never in a shortcut.
 - Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
-- Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
+- Use ctrl+c and ctrl+v for the clipboard; in a terminal they are ctrl+shift+c and ctrl+shift+v (ctrl+c stops the program). press del removes the next character, press backspace the previous one.
 - Shift+Delete deletes files permanently in file managers. Never use destructive shell commands."""
 
 _LINUX_SEARCH_LINE = _LINUX_SHORTCUTS.splitlines()[0]
