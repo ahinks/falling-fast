@@ -201,6 +201,7 @@ It is new and off until you turn it on. We tested it with a small test app, not 
 - **Cloud models.** OpenAI, Anthropic, Gemini, OpenRouter and DeepSeek, with your own key.
 - **Local models.** Ollama, LM Studio, vLLM or any OpenAI-compatible server.
 - **Local first, cloud only when stuck.** Let a free model on your own computer do the work, and choose a stronger one that takes over when it gets stuck or cannot answer. You pay for the stronger one only on those tasks. Off until you choose who takes over. [How it works](docs/manual.md#a-stronger-model-when-yours-gets-stuck)
+- **A faster lane for ChatGPT plans.** Codex's own Fast mode, 1.5 to 2 times the speed by its model list. Off by default, because it uses up your plan sooner. [How to turn it on](docs/manual.md#decision-and-speech-models)
 - **A small local pointer.** Dexter-1 or a small vision model can find the button to click on your own hardware. Settings downloads either one, says the size first, and Auto times what you have and picks. It is asked only when it has to be: a button the app lists by name is pressed straight from that list, with no model and no wait. If the pointer gets too slow because your computer is busy, the task goes on without it.
 - **Other AIs.** Claude Code, Codex, Gemini CLI, Hermes, LM Studio and any other app with MCP can use Falling Fast, behind the same safety checks. [How to set it up](#use-it-from-another-ai-mcp)
 
@@ -285,6 +286,20 @@ All 45 runs ended right, also with other words and when a button was renamed. Wh
 **Reading a web page costs less.** With no picture attached, buttons and links that have a name of their own go to the model without their screen position. On five public pages (Wikipedia, Hacker News, MDN, Arch Linux packages, Python docs) that is **10% to 22% fewer tokens** for the page in each turn, counted with one open tokenizer. Other models count a little differently, and whether it changes the answers is not measured with a real model yet.
 
 **An app does not need a screenshot every turn.** When a local pointer is set up, an app whose list of buttons and fields says enough goes to the model as text. It still gets the picture when it asks, when something it did changed nothing, and in apps without a good list. On six test screens that is **56% to 89% fewer tokens** in what changes each turn (35% to 45% when the fixed instructions count too), with the picture counted by Anthropic's and OpenAI's published rules. Whether answers stay as good is not measured with a real model yet, so without a local pointer it stays off. [Method and numbers](BENCHMARKS.md#app-turns-without-the-screenshot)
+
+**How quick its hands are.** Seven small games in the style of Human Benchmark, on our own offline pages in a real browser. A script played the model, so this is Falling Fast's own share of each turn, and a real model's thinking comes on top (22 December 2026, 4 core cloud machine):
+
+| Game | Time per turn, PC quiet | Time per turn, PC busy |
+|---|---:|---:|
+| Aim at a target | 227 ms | 294 ms |
+| Type a text | 208 ms | 228 ms |
+| Seen this word before? | 225 ms | 310 ms |
+| Remember the order of squares | 822 ms | 916 ms |
+| Press when it turns green | 865 ms | 897 ms |
+| Press numbers in order | 1,290 ms | 1,747 ms |
+| Remember a number | 1,403 ms | 1,502 ms |
+
+The busy column is the one to expect at home. The slower games include the time the page itself makes you wait. [How to run them](docs/manual.md#reflex-tests)
 
 **Real token and dollar savings: not measured yet.** That needs a run with real, paid models. The benchmark for it is ready (`bench.py --real`), and its results will go here, for voice and for text.
 
