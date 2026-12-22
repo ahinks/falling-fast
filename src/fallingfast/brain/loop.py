@@ -1689,15 +1689,15 @@ class Brain:
             t = self.tasks.add(cmd.args["text"])
             if self.note_task_id is not None and t.status == "active":
                 self.note_task_id = t.id
-            self.feedback.append(f"task #{t.id} added ({t.status})")
+            self.feedback.append(f"task {self.tasks.number(t.id)} added ({t.status})")
         elif op == "activate":
-            ok = self.tasks.activate(cmd.args["id"])
+            ok = self.tasks.activate(self.tasks.id_of(cmd.args["id"]))
             if self.note_task_id is not None and ok:
                 self.note_task_id = ok.id
-            self.feedback.append(f"task #{cmd.args['id']} {'activated' if ok else 'not found'}")
+            self.feedback.append(f"task {cmd.args['id']} {'activated' if ok else 'not found'}")
         elif op == "done":
-            ok = self.tasks.done(cmd.args["id"])
-            self.feedback.append(f"task #{cmd.args['id']} {'done' if ok else 'not found'}")
+            ok = self.tasks.done(self.tasks.id_of(cmd.args["id"]))
+            self.feedback.append(f"task {cmd.args['id']} {'done' if ok else 'not found'}")
 
     def _inspect(self, cmd: Command, frame: Frame) -> None:
         """Crop the region from the newest frame for the next turn, plus AX info."""

@@ -156,6 +156,22 @@ class TaskStore:
         )
         self.db.commit()
 
+    # The planner reads a task's place in this store, not its id: an id can be
+    # 16 digits, and "#12" is how it names an element. No task is ever removed,
+    # so a number stays with its task.
+    def number(self, task_id: int) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM tasks WHERE id<=?", (task_id,)).fetchone()[0]
+
+    def id_of(self, number: int) -> int:
+        """The id of the task with this number; anything else is taken as an id."""
+        if not 0 < number < 2**62:
+            return number
+        r = self.db.execute("SELECT id FROM tasks ORDER BY id LIMIT 1 OFFSET ?", (number - 1,)).fetchone()
+        return r[0] if r else number
+
     def summary(self) -> str:
-        rows = self.db.execute("SELECT id, title, status FROM tasks WHERE status!='done' ORDER BY id")
-        return "\n".join(f"#{task_id} [{status}] {title}" for task_id, title, status in rows) or "none"
+        rows = self.db.execute(
+            "SELECT (SELECT COUNT(*) FROM tasks b WHERE b.id<=a.id), title, status "
+            "FROM tasks a WHERE status!='done' ORDER BY id"
+        )
+        return "\n".join(f"task {number} [{status}] {title}" for number, title, status in rows) or "none"
