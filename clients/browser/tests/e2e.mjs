@@ -22,6 +22,7 @@ const PAGES = {
   prices: `<h2>Prices</h2><table><tr><th>Shop<th>Price<tr><td>North<td>12<tr><td>South<td>9</table><p>${"Plenty of ordinary words here. ".repeat(8)}</p>`,
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
   members: `<label>Email <input id=e type=email></label><label>Password <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p><div style="position:fixed;inset:auto 0 0 0;height:9px"></div>`,
+  late: `<button onclick="document.title='pressed'">Harmless</button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>out.textContent=confirm('Delete every report?')?'deleted':'kept',1500)</script>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -428,6 +429,13 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     assert.ok(!ctx.pages().some((p) => p.url().startsWith(at("form"))));
     await panel.evaluate(() => document.querySelector("#never ul button").click());
+  },
+  async "never answers a box it has not seen"() {
+    const before = logged().length;
+    await start([`open "${at("late")}"`, "wait 2500\npress #1", 'say "A box came up."']);
+    await finished();
+    assert.notEqual(await (await page("late")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
+    assert.match(JSON.stringify(logged().slice(before).filter((e) => e.context).at(-1)), /The page shows a box/);
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());

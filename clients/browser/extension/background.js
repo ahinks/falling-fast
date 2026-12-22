@@ -203,6 +203,7 @@ function helper(n) {
   let turn = 0; // goes up when a task ends: what it still had to do never runs
   let lastSeen = "", heldButton = null;
   const openTabs = new Map(); // table -> {n: tab id}
+  const halts = new Set(); // page calls to let go of when a box opens
   const busy = () => s.tasks.some((t) => t.running);
   const follows = () => settings.follow && chosen === me;
 
@@ -328,10 +329,21 @@ function helper(n) {
   }
 
   function pageEvent(tabId, method, p) {
-    if (method === "Page.javascriptDialogOpening") s.dialog = { tabId, type: p.type, text: p.message };
+    if (method === "Page.javascriptDialogOpening") {
+      s.dialog = { tabId, type: p.type, text: p.message };
+      for (const halt of halts) halt(tabId);
+    }
     else if (method === "Page.javascriptDialogClosed") s.dialog = null;
   }
   const dialog = () => (s.dialog?.tabId === s.current ? s.dialog : null);
+  // A page with a box open runs no script, and says nothing until it is
+  // answered: the call is let go of, so the line goes on. It answers {}.
+  function onPage(tabId, name, ...args) {
+    if (s.dialog?.tabId === tabId) return Promise.resolve({});
+    let halt;
+    const box = new Promise((done) => halts.add((halt = (id) => id === tabId && done({}))));
+    return Promise.race([inPage(tabId, name, ...args), box]).finally(() => halts.delete(halt));
+  }
 
   // Waits for the page to load (bounded) and to stop changing.
   async function settle(tabId, before, idle) {
@@ -344,13 +356,13 @@ function helper(n) {
     if (dialog() || !web((await chrome.tabs.get(tabId)).url)) return;
     let n = -1;
     for (const end = Date.now() + 1200; Date.now() < end && !dialog(); await sleep(idle)) {
-      const m = await Promise.race([inPage(tabId, "changes").catch(() => -2), sleep(1200)]);
+      const m = await Promise.race([onPage(tabId, "changes").catch(() => -2), sleep(1200)]);
       if (m === n) return;
       n = m;
     }
   }
   async function textReady(tabId) {
-    try { return await Promise.race([inPage(tabId, "changes").then(() => true), sleep(300).then(() => false)]); } catch { return false; }
+    try { return await Promise.race([onPage(tabId, "changes").then(() => true), sleep(300).then(() => false)]); } catch { return false; }
   }
   async function untilDialog() { for (let i = 0; i < 50 && !dialog(); i++) await sleep(50); }
 
@@ -366,12 +378,14 @@ function helper(n) {
     else {
       await input.attach(tabId);
       const id = `t${table + 1}`;
-      [page, image] = await Promise.all([inPage(tabId, "read", id), Promise.race([input.picture(tabId), sleep(4000).then(() => null)])]);
+      [page, image] = await Promise.all([onPage(tabId, "read", id), Promise.race([input.picture(tabId), sleep(4000).then(() => null)])]);
+      if (dialog()) [page, image] = [dialogPage(dialog(), tab), null]; // it opened while the page was read
       // A frame of another site may hold a password box this script cannot place: hide all of them.
-      if (page.frames.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
+      if (page.frames?.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
     }
     if (!page) throw new Error("the page could not be read");
     const id = `t${++table}`;
+    if (page.box !== undefined) dialog().shown ??= table; // from this table on it has been seen
     const [w, h] = page.view;
     scale = Math.min(1, VIEW / w);
     const size = [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
@@ -385,7 +399,7 @@ function helper(n) {
     });
     const [x, y] = input.mouse.get(tabId) || [0, 0];
     send("client.state", { held: heldButton ? [`mouse_${heldButton}`] : [], frontmost_app: TARGET, pointer: { x: x * scale, y: y * scale }, ...(page.focus ? { ax_focus: { ...page.focus, ...(ran ? { after_cmd: ran } : {}) } } : {}) });
-    lastSeen = web(tab.url) && !dialog() ? await inPage(tabId, "signature").catch(() => "") : "";
+    lastSeen = web(tab.url) && !dialog() ? await onPage(tabId, "signature").catch(() => "") : "";
   }
   const box = ([x, y, w, h], [W, H]) => {
     const l = Math.max(0, Math.floor(x * scale)), t = Math.max(0, Math.floor(y * scale));
@@ -486,6 +500,8 @@ function helper(n) {
     }
     const d = dialog();
     if (d) { // only its buttons, by number or with return and escape
+      // A line planned before the box was shown must not answer it.
+      if (!d.shown || (element && !(Number(element.table.slice(1)) >= d.shown))) throw new Error("stale_target");
       const keys = verb === "press" ? a.keys.join("+") : "";
       if (!element && !["return", "escape"].includes(keys)) throw new Error("stale_target");
       s.dialog = null;
@@ -499,21 +515,21 @@ function helper(n) {
     const good = (r) => { if (r?.error) throw new Error(r.error); return r; };
     switch (verb) {
       case "el_press": case "el_focus": {
-        const r = good(await inPage(tabId, "press", element.table, element.n));
+        const r = good(await onPage(tabId, "press", element.table, element.n));
         if (r.at && verb === "el_press") return posted(() => input.click(tabId, ...r.at, { behind: r.opens && !follows() }));
         return now();
       }
       case "el_type": {
-        const r = good(await inPage(tabId, "prepare", element.table, element.n, a.text));
+        const r = good(await onPage(tabId, "prepare", element.table, element.n, a.text));
         if (r.ready) return posted(() => input.type(tabId, a.text));
         return now();
       }
       case "type":
-        if (await inPage(tabId, "secretFocused")) throw new Error("secure_field");
+        if (await onPage(tabId, "secretFocused")) throw new Error("secure_field");
         return posted(() => input.type(tabId, a.text));
       case "click": case "double": {
         const [x, y] = css(target.x, target.y);
-        if (await inPage(tabId, "secretAt", x, y)) throw new Error("secure_field");
+        if (await onPage(tabId, "secretAt", x, y)) throw new Error("secure_field");
         return posted(() => input.click(tabId, x, y, { button: a.button, count: verb === "double" ? 2 : a.count }));
       }
       case "move": return posted(() => input.move(tabId, ...css(a.x, a.y), heldButton));
@@ -527,12 +543,12 @@ function helper(n) {
         });
       }
       case "find": {
-        const { found, place } = good(await inPage(tabId, "seek", a.text));
+        const { found, place } = good(await onPage(tabId, "seek", a.text));
         return { at: now(), observed: { found, place } };
       }
       case "scroll": {
         const [x, y] = css(a.x, a.y);
-        const r = await inPage(tabId, "scroll", x, y, a.dx / scale, a.dy / scale);
+        const r = await onPage(tabId, "scroll", x, y, a.dx / scale, a.dy / scale);
         if (r?.wheel) return posted(() => input.wheel(tabId, x, y, a.dx, a.dy));
         return now();
       }
@@ -552,7 +568,7 @@ function helper(n) {
         if (keys === "f5" || keys === "control+r" || keys === "cmd+r") { await chrome.tabs.reload(tabId); await sleep(80); return now(); }
         const k = chord(a.keys);
         if (!k) throw new Error("bad_command: that key does nothing in a page");
-        if (k.text && (await inPage(tabId, "secretFocused"))) throw new Error("secure_field");
+        if (k.text && (await onPage(tabId, "secretFocused"))) throw new Error("secure_field");
         return posted(() => input.key(tabId, k));
       }
     }
@@ -570,10 +586,11 @@ function helper(n) {
 
   // Between lines: pages go on loading, and the preview should show it.
   function peek() {
-    if (!busy() || s.ask || dialog()) return;
+    if (!busy() || s.ask || dialog()?.shown) return;
     line(async () => {
+      if (dialog()) return dialog().shown ? undefined : look();
       const tab = s.current != null && (await chrome.tabs.get(s.current).catch(() => null));
-      if (tab && web(tab.url) && (await inPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
+      if (tab && web(tab.url) && (await onPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
     });
   }
 
