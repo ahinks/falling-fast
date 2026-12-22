@@ -119,10 +119,13 @@
     return false;
   }
 
+  // The element's shadow root, a closed one too: a secret field may sit in it.
+  const shadowOf = (el) => el.shadowRoot || (el.namespaceURI === "http://www.w3.org/1999/xhtml" ? el.openOrClosedShadowRoot || globalThis.chrome?.dom?.openOrClosedShadowRoot(el) : null);
+
   function deepest(doc, x, y) {
     let el = doc.elementFromPoint(x, y);
-    while (el?.shadowRoot) {
-      const inner = el.shadowRoot.elementFromPoint(x, y);
+    while (el && shadowOf(el)) {
+      const inner = shadowOf(el).elementFromPoint(x, y);
       if (!inner || inner === el) break;
       el = inner;
     }
@@ -288,7 +291,7 @@
   function active() {
     let el = document.activeElement;
     for (;;) {
-      let next = el?.shadowRoot?.activeElement;
+      let next = el && shadowOf(el)?.activeElement;
       if (!next && el?.localName === "iframe") { try { next = el.contentDocument?.activeElement; } catch {} }
       if (!next) return el;
       el = next;
@@ -607,7 +610,7 @@
             else if (seen && r.width * r.height > 2500) frames.push(box);
           }
         }
-        const inner = el.shadowRoot;
+        const inner = shadowOf(el);
         if (inner) walk(inner, dx, dy);
       }
     };

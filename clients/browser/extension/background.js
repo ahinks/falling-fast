@@ -141,14 +141,15 @@ function replayed(l, u) {
 // may fill in a frame, or (`focused`) is one what keys would go into?
 async function secretFrames(tabId, focused = false) {
   const func = (focused) => {
+    const shadowOf = (el) => el.shadowRoot || (el.namespaceURI === "http://www.w3.org/1999/xhtml" ? el.openOrClosedShadowRoot || globalThis.chrome?.dom?.openOrClosedShadowRoot(el) : null);
     const secret = (el) => (el.localName === "input" || el.localName === "textarea") &&
       (el.type === "password" || /(^|\s)(cc-|one-time-code|current-password|new-password)/i.test(el.getAttribute("autocomplete") || ""));
     if (focused) {
       let el = document.activeElement;
-      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      while (el && shadowOf(el)?.activeElement) el = shadowOf(el).activeElement;
       return !!el && secret(el);
     }
-    const any = (root) => [...root.querySelectorAll("*")].some((el) => secret(el) || (!!el.shadowRoot && any(el.shadowRoot)));
+    const any = (root) => [...root.querySelectorAll("*")].some((el) => secret(el) || (!!shadowOf(el) && any(shadowOf(el))));
     return window !== top && any(document);
   };
   const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func, args: [focused] }).catch(() => [{ result: true }]);

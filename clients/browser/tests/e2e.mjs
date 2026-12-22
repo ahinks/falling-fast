@@ -56,6 +56,11 @@ const freePort = await new Promise((r) => { const t = createServer().listen(0, "
 const RED = `type=password value=hunter2 style="width:400px;height:60px;background:#f00;border:0"`;
 const away = (name) => at(name).replace("127.0.0.1", "localhost"); // the same server, as another site
 Object.assign(PAGES, {
+  shut: `<div id=h></div><script>h.attachShadow({mode:"closed"}).innerHTML='<div><input ${RED}></div>'</script><p>${"Words. ".repeat(20)}</p>`,
+  embedded: `<input ${RED}>`,
+  outer: `<iframe src="${away("embedded")}" style="width:450px;height:100px"></iframe><p>${"Words. ".repeat(20)}</p>`,
+  shutouter: `<iframe src="${away("shut")}" style="width:450px;height:300px"></iframe><p>${"Words. ".repeat(20)}</p>`,
+  shutframe: `<div id=h></div><script>h.attachShadow({mode:"closed"}).innerHTML='<iframe src="${away("embedded")}" style="width:450px;height:100px"></iframe>'</script><p>${"Words. ".repeat(20)}</p>`,
   moving: `<style>@keyframes m{to{transform:translateY(500px)}} input{animation:m .2s linear infinite alternate}</style><input ${RED}><p>${"Words. ".repeat(20)}</p>`,
   rolling: `<div style="height:600px"></div><input ${RED}><div style="height:900px"></div><p>${"Words. ".repeat(20)}</p><script>let y = 0; (function roll() { scrollTo(0, (y = (y + 37) % 600)); requestAnimationFrame(roll); })()</script>`,
 });
@@ -196,6 +201,15 @@ const tests = {
   },
   async "hides a secret field that moves while the picture is taken"() { await noRed("moving"); },
   async "hides a secret field on a page that scrolls while the picture is taken"() { await noRed("rolling"); },
+  async "hides a secret field in a closed shadow root"() { await noRed("shut", 1); },
+  async "hides a secret field in a frame of another site"() { await noRed("outer", 1); },
+  async "hides a secret field in a closed shadow root in a frame of another site"() { await noRed("shutouter", 1); },
+  async "hides a secret frame of another site inside a closed shadow root"() { await noRed("shutframe", 1); },
+  async "types nothing into a secret field in a closed shadow root"() {
+    await start([`open "${at("shut")}"`, 'press tab\ntype "oops"', 'done "tried"']);
+    await finished();
+    assert.match(JSON.stringify(logged().filter((e) => e.context).slice(-1)), /secure_field|only the user/);
+  },
   async "works in a tab behind yours while you type"() {
     await you.focus("#notes");
     await start([`open "${at("form")}"`, 'type #1 "Ada Lovelace"\ntype #2 "Paris"\ntype #3 "Large"\npress #4', 'done "greeted"']);
