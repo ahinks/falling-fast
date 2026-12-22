@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide", "browser"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "learned", "handover", "acting.shared", "own_desktop"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "learned", "handover", "acting.shared", "own_desktop", "schedule", "screen.look"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "open_not_found", "open_in_use", "open_no_window", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -73,10 +73,11 @@
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
-          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set", "learned.set", "handover.reply",
+          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set", "learned.set", "handover.reply", "schedule.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query", "learned.list", "handover.request", "confirm.closed"
+          "live.state", "live.transcript", "live.activity", "ax.query", "learned.list", "handover.request", "confirm.closed",
+          "schedule.list", "schedule.notice", "schedule.due", "screen.look"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -101,6 +102,7 @@
         {"if": {"properties": {"type": {"const": "routines.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/RoutinesSet"}}}},
         {"if": {"properties": {"type": {"const": "learned.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/LearnedSet"}}}},
         {"if": {"properties": {"type": {"const": "handover.reply"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/HandoverReply"}}}},
+        {"if": {"properties": {"type": {"const": "schedule.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ScheduleSet"}}}},
         {"if": {"properties": {"type": {"const": "answer.insert"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AnswerInsert"}}}},
         {"if": {"properties": {"type": {"const": "draw.event"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/DrawEvent"}}}},
         {"if": {"properties": {"type": {"const": "session.created"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SessionCreated"}}}},
@@ -110,6 +112,10 @@
         {"if": {"properties": {"type": {"const": "confirm.request"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmRequest"}}}},
         {"if": {"properties": {"type": {"const": "confirm.closed"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmClosed"}}}},
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
+        {"if": {"properties": {"type": {"const": "schedule.list"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ScheduleList"}}}},
+        {"if": {"properties": {"type": {"const": "schedule.notice"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ScheduleNotice"}}}},
+        {"if": {"properties": {"type": {"const": "schedule.due"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ScheduleDue"}}}},
+        {"if": {"properties": {"type": {"const": "screen.look"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ScreenLook"}}}},
         {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
         {"if": {"properties": {"type": {"const": "clock.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ClockReport"}}}},
@@ -560,6 +566,40 @@
         "ttl_ms": {"type": "integer", "minimum": 0}
       },
       "examples": [{"shape": "rect", "params": {"x": 10, "y": 10, "w": 40, "h": 20}, "color": "#4285ff", "ttl_ms": 1200}]
+    },
+    "ScheduleSet": {
+      "x-events": ["schedule.set"], "x-direction": "client-to-brain",
+      "description": "Only from the app that proved the owner token; refused from any other session. No field: send the list. cancel: the id of one row, or \"all\". run: the id of a schedule.due this session got; the brain then starts the request it kept, as a typed one. At most one field.",
+      "type": "object", "additionalProperties": false,
+      "properties": {"cancel": {"type": ["integer", "string"]}, "run": {"type": "integer", "minimum": 1}},
+      "examples": [{}, {"cancel": 2}, {"cancel": "all"}, {"run": 3}]
+    },
+    "ScheduleList": {
+      "x-events": ["schedule.list"], "x-direction": "brain-to-client",
+      "description": "Everything kept, next first. Sent to every session of the app with the capability schedule: on connect when there is something, after every change, and in answer to schedule.set without run.",
+      "type": "object", "required": ["items"], "additionalProperties": false,
+      "properties": {"items": {"type": "array", "maxItems": 20, "items": {"type": "object", "required": ["id", "kind", "text", "when", "due", "repeat"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "kind": {"enum": ["remind", "run", "watch"]}, "text": {"type": "string", "maxLength": 2000, "description": "The message, the request, or the watched words (empty for a change)."}, "what": {"enum": ["appear", "gone", "change"], "description": "Watches only."}, "when": {"type": "string", "description": "For the row, in the brain's local time."}, "due": {"type": "number", "description": "Unix seconds of the next run; for a watch, when it gives up."}, "repeat": {"enum": ["", "hour", "day", "weekdays", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}}}}},
+      "examples": [{"items": []}, {"items": [{"id": 1, "kind": "remind", "text": "call Ana", "when": "today at 17:00", "due": 1797958800.0, "repeat": ""}, {"id": 2, "kind": "watch", "text": "Build passed", "what": "appear", "when": "until 19:12", "due": 1797966720.0, "repeat": ""}]}]
+    },
+    "ScheduleNotice": {
+      "x-events": ["schedule.notice"], "x-direction": "brain-to-client",
+      "description": "Show text to the person, as a notification. Sent to one session with the capability schedule (other clients get a say with the same text). due, late: a reminder. missed: a request that was not run. failed: it could not start. seen: what was watched for happened. ended: a watch gave up.",
+      "type": "object", "required": ["id", "entry", "state", "text"], "additionalProperties": false,
+      "properties": {"id": {"type": "integer", "minimum": 1}, "entry": {"enum": ["remind", "run", "watch"]}, "state": {"enum": ["due", "late", "missed", "failed", "seen", "ended"]}, "text": {"type": "string"}},
+      "examples": [{"id": 1, "entry": "remind", "state": "due", "text": "Reminder: call Ana"}]
+    },
+    "ScheduleDue": {
+      "x-events": ["schedule.due"], "x-direction": "brain-to-client",
+      "description": "A scheduled request is due. The client treats it as the person's request typed now: it waits its turn, takes what it takes before a typed request (input for the mode, a frame), and answers schedule.set {run: id}. text is for display; the brain runs the copy it kept. Without an answer within ten minutes of the due time it is reported as missed.",
+      "type": "object", "required": ["id", "text"], "additionalProperties": false,
+      "properties": {"id": {"type": "integer", "minimum": 1}, "text": {"type": "string", "maxLength": 2000}},
+      "examples": [{"id": 3, "text": "run workflow report"}]
+    },
+    "ScreenLook": {
+      "x-events": ["screen.look"], "x-direction": "brain-to-client",
+      "description": "Only to a client with the capability screen.look, while a watch is on: capture once now and send it as for a task (the frame, media.frame.meta, and ax.elements when the client sends them). No task starts and nothing is answered otherwise. About every 15 s.",
+      "type": "object", "additionalProperties": false, "properties": {},
+      "examples": [{}]
     },
     "Say": {
       "x-events": ["say"], "x-direction": "brain-to-client", "x-swift": "SayEvent",

@@ -88,6 +88,32 @@ Limits:
 - A checkbox is pressed again only when it is in the same state as last time. If not, the model looks. In desktop apps the model always does that step, because they do not tell us the state yet.
 - Recording stops at the first step with no named control. The model does the rest, and at least 2 steps are needed for that.
 
+## Later, or when something happens
+
+You can ask for something at a time, or ask to be told about something on screen. No model is called while it waits, and Falling Fast has to be running.
+
+| Say or type | What happens |
+|---|---|
+| remind me in 20 minutes to call Ana | a message at that time, nothing else |
+| tomorrow at 8 remind me to water the plants | the same |
+| in 5 minutes open Files | the request is submitted then |
+| at 17:30 run workflow report | the same |
+| every weekday at 9 run workflow report | the same, each time. Also every hour, every day, every monday |
+| tell me when "Build passed" appears | a message when those words are on screen. Also "is gone" |
+| tell me when this changes | a message when the screen changes noticeably |
+| what is scheduled | the list, each with a number |
+| cancel reminder 2, cancel all reminders, stop watching | removes them |
+
+- **The time comes first, or the request starts with "remind me".** "book a table at 17:30" only mentions a time, so it is done now like any request.
+- **Times.** "17:30", "17 30", "5 pm", "half past 9", "noon". "at 9" with no "am" or "pm" means whichever 9 comes next. With "tomorrow" or "every", it means the morning.
+- **Nothing is approved ahead.** A request due later goes the way a typed one does, with the mode and the safety questions of that moment. If nobody answers a question, it is a No.
+- **Late.** A reminder whose time passed while Falling Fast was off, or the computer slept, is shown late and says so. A request more than 10 minutes late is not run. It is reported as missed.
+- **Watching looks at the screen.** About every 15 seconds Falling Fast takes one picture, under the same capture choice as the session, and reads it on this computer. No picture goes to a model. It ends when it sees what you asked for, after 2 hours, when you say "stop watching", on Stop, or when the session ends. Except when you cancel it yourself, it says that it ended.
+- **Words need readable text**: Private capture of one app, or a desktop of its own. Anywhere else "tell me when X appears" is an ordinary request, whose task can wait with `until`. So is anything that needs judgment, such as "tell me when the download is done".
+- **A change is any noticeable change**, including a window you open yourself. A change the assistant made itself is left out.
+- **Watching needs an app that can send a picture on request** (`screen.look` in the protocol). With another app, "tell me when" is an ordinary request.
+- At most 20 at a time. They are kept in `~/.fallingfast/schedule.json`, readable only by you. Only your own app can add, list or cancel them: not another AI over MCP, the browser panel or a page.
+
 ## Use it from other agents (MCP)
 
 `fallingfast mcp` serves MCP over stdio. For HTTP, set `FALLINGFAST_MCP_TOKEN` to a random secret generated with `openssl rand -hex 32`, start `fallingfast mcp --http 127.0.0.1:8766`, and send `Authorization: Bearer <token>` on every request to `http://127.0.0.1:8766/mcp`. Put your provider keys in the environment the server starts in. If a client cannot find `fallingfast`, use the full path from `command -v fallingfast`.

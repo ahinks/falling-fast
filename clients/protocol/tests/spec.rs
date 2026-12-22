@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use fallingfast_protocol::brain::*;
-use fallingfast_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, HandoverReply, LearnedList, LearnedSet};
+use fallingfast_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, HandoverReply, LearnedList, LearnedSet, ScheduleSet};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -183,6 +183,7 @@ fn client_payloads_round_trip_with_every_field() {
     check::<RoutineStep>(&s, "RoutineStep");
     check::<LearnedSet>(&s, "LearnedSet");
     check::<HandoverReply>(&s, "HandoverReply");
+    check::<ScheduleSet>(&s, "ScheduleSet");
     check::<AnswerInsert>(&s, "AnswerInsert");
     check::<DrawEvent>(&s, "DrawEvent");
 }

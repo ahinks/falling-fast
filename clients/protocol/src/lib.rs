@@ -38,6 +38,8 @@ pub mod ev {
     pub const LEARNED_SET: &str = "learned.set";
     /// The browser extension's answer to `handover.request`; no other client sends it.
     pub const HANDOVER_REPLY: &str = "handover.reply";
+    /// Scheduled requests: the list, a cancel, or "start the one that is due".
+    pub const SCHEDULE_SET: &str = "schedule.set";
     pub const ANSWER_INSERT: &str = "answer.insert";
     /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with
     /// the `draw` capability, which this client does not have yet.
@@ -61,9 +63,13 @@ pub mod ev {
     pub const LEARNED_LIST: &str = "learned.list";
     pub const HANDOVER_REQUEST: &str = "handover.request";
     pub const CONFIRM_CLOSED: &str = "confirm.closed";
+    pub const SCHEDULE_LIST: &str = "schedule.list";
+    pub const SCHEDULE_NOTICE: &str = "schedule.notice";
+    pub const SCHEDULE_DUE: &str = "schedule.due";
+    pub const SCREEN_LOOK: &str = "screen.look";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 21] = [
+pub const CLIENT_TO_BRAIN: [&str; 22] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -83,10 +89,11 @@ pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::ROUTINES_SET,
     ev::LEARNED_SET,
     ev::HANDOVER_REPLY,
+    ev::SCHEDULE_SET,
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 18] = [
+pub const BRAIN_TO_CLIENT: [&str; 22] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -105,6 +112,10 @@ pub const BRAIN_TO_CLIENT: [&str; 18] = [
     ev::LEARNED_LIST,
     ev::HANDOVER_REQUEST,
     ev::CONFIRM_CLOSED,
+    ev::SCHEDULE_LIST,
+    ev::SCHEDULE_NOTICE,
+    ev::SCHEDULE_DUE,
+    ev::SCREEN_LOOK,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
@@ -543,6 +554,17 @@ pub struct HandoverReply {
     pub request_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// `schedule.set`: at most one field; none asks for the list.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleSet {
+    /// The id of one row, or "all".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
