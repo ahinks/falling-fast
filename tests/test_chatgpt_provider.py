@@ -160,6 +160,11 @@ def test_relative_empty_and_current_folder_path_entries_never_run(tmp_path, monk
     assert planted.exists()
 
 
+def test_fast_mode_is_asked_for_only_when_it_is_on():
+    assert "serviceTier" not in chatgpt.ChatGPTProvider("gpt-6-sol")._thread_params("x")
+    assert chatgpt.ChatGPTProvider("gpt-6-sol", fast=True)._thread_params("x")["serviceTier"] == "priority"
+
+
 def test_a_cloned_repo_config_cannot_choose_the_codex_binary(tmp_path, monkeypatch, capsys):
     import fallingfast.config as config
 
@@ -173,6 +178,10 @@ def test_a_cloned_repo_config_cannot_choose_the_codex_binary(tmp_path, monkeypat
     assert cfg.codex_bin == "" and cfg.codex_effort == "medium"  # harmless settings still apply
     assert "codex_bin" in capsys.readouterr().err
     assert config.load_config(tmp_path / "repo/fallingfast.toml").codex_bin == str(planted)  # explicit --config
+    (tmp_path / "repo/fallingfast.toml").write_text("codex_fast = true\n", encoding="utf-8")
+    assert not config.load_config().codex_fast  # it uses up the plan: the user's choice
+    monkeypatch.setenv("FALLINGFAST_CODEX_FAST", "1")
+    assert chatgpt.create("", config.load_config()).fast
 
 
 @posix_only

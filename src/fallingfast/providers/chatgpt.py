@@ -51,6 +51,7 @@ from ..usage import cached_tokens
 from .base import Delta, Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 TOOL_NAME = "fallingfast_commands"
+FAST_TIER = "priority"  # the id Codex's model list gives its Fast mode (checked 2026-12-22)
 MAX_LINES_PER_CALL = 24
 MAX_LINE_CHARS = 2000
 
@@ -753,6 +754,7 @@ class ChatGPTProvider:
         codex_bin: str | None = None,
         workdir: str | None = None,
         effort: str = "low",
+        fast: bool = False,
         argv: list[str] | None = None,
         transport_factory: Callable[[list[str], str | None], Transport] | None = None,
         turn_timeout_s: float = 90.0,
@@ -762,6 +764,7 @@ class ChatGPTProvider:
         self.codex_bin = codex_bin
         self.workdir = workdir
         self.effort = effort
+        self.fast = fast
         self._argv = argv
         self._factory = transport_factory
         self.turn_timeout_s = turn_timeout_s
@@ -803,6 +806,8 @@ class ChatGPTProvider:
             p["cwd"] = self.workdir
         if self.model:
             p["model"] = self.model
+        if self.fast:
+            p["serviceTier"] = FAST_TIER
         return p
 
     async def stream(
@@ -961,4 +966,5 @@ def create(model: str, config: Any) -> ChatGPTProvider:
         codex_bin=find_codex(config),
         workdir=str(data_dir / "chatgpt-workdir"),
         effort=getattr(config, "codex_effort", "low"),
+        fast=bool(getattr(config, "codex_fast", False)),
     )
