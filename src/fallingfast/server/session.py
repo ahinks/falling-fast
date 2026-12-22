@@ -174,6 +174,17 @@ def _point(value):
     return {"x": float(x), "y": float(y)}
 
 
+def _part(value):
+    """The part of the screen a client sent, {x, y, w, h} in global points."""
+    part = _point(value)
+    if part is None:
+        raise ValueError("invalid region")
+    size = _point({"x": value.get("w"), "y": value.get("h")})
+    if size is None or size["x"] <= 0 or size["y"] <= 0:
+        raise ValueError("invalid region")
+    return {**part, "w": size["x"], "h": size["y"]}
+
+
 def log(line: str) -> None:
     """One line on stderr: the app keeps the brain's stderr as brain.log."""
     print(line, file=sys.stderr, flush=True)
@@ -906,6 +917,9 @@ class Session:
                 tid = d.get("transcript_id")
                 if tid is not None and not isinstance(tid, str):
                     raise ValueError("invalid transcript_id")
+                region = _part(d["region"]) if d.get("region") is not None else None
+                if region is not None and (replay or spoken or add or required or self.browser):
+                    raise ValueError("invalid region")
                 said = d.get("modality")
                 if said not in (None, "voice"):
                     raise ValueError("invalid modality")
@@ -927,7 +941,7 @@ class Session:
                     self.request_pointer = _point(d.get("pointer"))
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
-                    await self.start(d["text"], user=not replay, spoken=absorbed)
+                    await self.start(d["text"], user=not replay, spoken=absorbed, region=region)
                 if known is not None and not spoken:
                     self.transcripts.pop(tid, None)
             case "client.state":
@@ -1302,26 +1316,37 @@ class Session:
             raise MissingKey(vendor, envs[0], self.platform)
 
     async def start(
-        self, text, mode=None, provider=None, decider=None, key=None, user=False, spoken=None, scheduled=False
+        self,
+        text,
+        mode=None,
+        provider=None,
+        decider=None,
+        key=None,
+        user=False,
+        spoken=None,
+        scheduled=False,
+        region=None,
     ):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not.
-        scheduled=True: its time has come, so words about a time are not read again."""
+        scheduled=True: its time has come, so words about a time are not read again.
+        region: the part of the screen the user marked; the words are about it, so
+        they always go to the model (no schedule, shortcut or learned request)."""
         self.idle()
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
         # Only the person's own words in the app that started the brain make,
         # list or cancel anything scheduled.
-        if user and self.scheduler is not None and provider is None:
+        if user and self.scheduler is not None and provider is None and region is None:
             phrase = schedule.parse(text, self.scheduler.clock.wall())
             if phrase is not None and not (scheduled and phrase.kind != "watch") and self.scheduler.takes(self, phrase):
                 return self.start_schedule(text, phrase, key, spoken)
         if (mode or self.mode) == "browser":
             return self.start_in_browser(text, key, user, spoken)
         routine = None
-        if user and key is None and provider is None:
+        if user and key is None and provider is None and region is None:
             routine = routines.match(self.routines, text)
             if routine and (
                 not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
@@ -1330,7 +1355,7 @@ class Session:
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
-        if routine is None and key is None and provider is None:
+        if routine is None and key is None and provider is None and region is None:
             # Browser shortcuts and Calculator need the app input goes to: the
             # target, else the app the client reports in front.
             intent = instant.match(
@@ -1369,15 +1394,24 @@ class Session:
             self.user_tasks.add(t.id)
         b.usage = self.begin_run(t, instant=False, spoken=spoken)
         b.before_turn = self.over_budget
+        if region is not None:
+            b.marked = lambda frame: instant.part_in_frame(region, frame, self.displays)
         self.added = getattr(b, "added", None)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
         if user:
             self.drop_offer()  # not answered: the next request takes its place
-        if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
+        if (
+            not routine
+            and user
+            and region is None
+            and self.private_capture
+            and "routines" in self.capabilities
+            and not b.cfg.guide
+        ):
             b.recording = Recording(t.title, self.target_app)
-        elif user and self.can_learn(self.mode):
+        elif user and region is None and self.can_learn(self.mode):
             b.recording = Recorder(t.title, self.target_app, self.browser)
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)

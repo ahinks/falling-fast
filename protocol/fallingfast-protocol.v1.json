@@ -199,10 +199,12 @@
         "modality": {"enum": ["voice"], "description": "The client says these words were spoken, when another session transcribed them (so no transcript_id here can name them). The task is marked voice and absorbs no speech usage: that stays with the transcript. Absent: typed, unless transcript_id names a known transcript."},
         "routine_only": {"type": "boolean", "description": "Explicit Run button. Reject if the named routine is absent. Never treat the name as a new planner prompt."},
         "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."},
+        "region": {"type": "object", "required": ["x", "y", "w", "h"], "additionalProperties": false, "description": "The part of the screen the user marked for this request, in global points. The first turn shows the model that part alone. Never with replay, routine_only, add or spoken, nor in Browser mode.",
+                   "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number", "exclusiveMinimum": 0}, "h": {"type": "number", "exclusiveMinimum": 0}}},
         "add": {"type": "boolean", "description": "true: words for the task that is running. It reads them before its next step, and its lines that had not run are dropped. An open question about a step closes (confirm.closed) without a Yes. Answered with error cannot_add when no task is running or it can take no more. Never with replay, routine_only or spoken."},
         "spoken": {"type": "boolean", "description": "true: the app transcribed a push to talk on device after the brain answered error speech_fallback. Handled like the brain's own transcript: noise tags dropped, a stop word stops, the pointer from input.audio.end is kept. Never with replay or routine_only."}
       },
-      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true}, {"text": "use the blue one instead", "add": true}]
+      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true}, {"text": "use the blue one instead", "add": true}, {"text": "what does this error mean", "region": {"x": 40, "y": 300, "w": 420, "h": 90}}]
     },
     "RoutineStep": {
       "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, never an arbitrary command or a field value. A plan step hands off to the normal planner.",

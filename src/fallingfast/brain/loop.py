@@ -176,6 +176,21 @@ def sends_keys(cmd: Command) -> bool:
     return cmd.verb == "hold" and cmd.args.get("key") != "mouse"
 
 
+def _crop(frame: Frame, box: tuple[int, int, int, int]) -> Frame:
+    """A part of a frame, small ones enlarged so that their text can be read."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    crop = Image.open(BytesIO(frame.jpeg)).crop(box)
+    scale = min(4.0, 640 / max(crop.width, crop.height, 1))
+    if scale > 1:
+        crop = crop.resize((int(crop.width * scale), int(crop.height * scale)))
+    buf = BytesIO()
+    crop.convert("RGB").save(buf, "JPEG", quality=80)
+    return Frame(jpeg=buf.getvalue(), width=crop.width, height=crop.height, t=frame.t, label=f"inspect {box}")
+
+
 @dataclass
 class BrainConfig:
     max_turns: int = 6
@@ -493,6 +508,10 @@ class Brain:
         self.private_hints: list[str] = []
         self.timings: list[ActionTiming] = []
         self.extra_images: list[Frame] = []
+        # The part of the screen the user marked for this request: its pixel
+        # bounds in a frame. The first turn shows that part and nothing else.
+        self._part_only = False  # this turn is that one
+        self.marked: Callable[[Frame], tuple[int, int, int, int] | None] | None = None
         self.interrupted = asyncio.Event()
         # A terminal confirmation is open, and when the last one opened and
         # closed (time.monotonic): see ANSWER_KEY and _answers_prompt.
@@ -1388,6 +1407,18 @@ class Brain:
             return
         if "stroke_checked" not in timing.extra and self.skips_past_stroke_limit(cmd, timing, assessment):
             return
+        if self._part_only and cmd.verb in MUTATING and ("x" in cmd.args or "x1" in cmd.args):
+            self._not_run(cmd)
+            if assessment is not None:
+                assessment.cancel()
+            await self.gate.finalize(cmd, Verdict("deny", "planned without seeing the screen"))  # as for a repeat
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "deny"
+            self.feedback.append(f"{cmd.as_written} did not run: you saw only the marked part. This is the screen.")
+            self.confirmed.append(f"{cmd.as_written} (skipped: planned from the marked part)")
+            self._log("part_skipped", line=cmd.raw)
+            self._finish_timing(timing)
+            return
         if cmd.verb in MUTATING and self._repeats(cmd):
             self._not_run(cmd)
             if assessment is not None:
@@ -1706,10 +1737,6 @@ class Brain:
 
     def _inspect(self, cmd: Command, frame: Frame) -> None:
         """Crop the region from the newest frame for the next turn, plus AX info."""
-        from io import BytesIO
-
-        from PIL import Image
-
         a = cmd.args
         left, top = max(0, a["x"]), max(0, a["y"])
         right, bottom = min(frame.width, a["x"] + a["w"]), min(frame.height, a["y"] + a["h"])
@@ -1717,21 +1744,12 @@ class Brain:
             self.feedback.append("inspect failed: region outside the screenshot")
             return
         box = (left, top, right, bottom)
-        if self.cfg.browser or self.cfg.text_first:
+        if self.cfg.browser or self.cfg.text_first or self._part_only:
             self._look = True  # the whole view goes along next turn
             if (right - left) * (bottom - top) >= 0.5 * frame.width * frame.height:
                 return  # and shows this part well enough
         try:
-            img = Image.open(BytesIO(frame.jpeg))
-            crop = img.crop(box)
-            scale = min(4.0, 640 / max(crop.width, crop.height, 1))
-            if scale > 1:
-                crop = crop.resize((int(crop.width * scale), int(crop.height * scale)))
-            buf = BytesIO()
-            crop.convert("RGB").save(buf, "JPEG", quality=80)
-            self.extra_images.append(
-                Frame(jpeg=buf.getvalue(), width=crop.width, height=crop.height, t=frame.t, label=f"inspect {box}")
-            )
+            self.extra_images.append(_crop(frame, box))
         except Exception as exc:
             self.feedback.append(f"inspect failed: {exc}")
             return
@@ -1829,7 +1847,12 @@ class Brain:
         else:
             picture = wanted or not (self.cfg.text_first and table is not None and table.says_enough())
         self._look = False
-        if self.extra_images:
+        marked = self._marked_part(frame)
+        self._part_only = marked is not None
+        if marked is not None:
+            picture = False
+            self.extra_images = [marked]
+        elif self.extra_images:
             # The number of full screenshots is only known on this turn.
             zooms = ". ".join(
                 f"Image {i} shows {crop.label}" for i, crop in enumerate(self.extra_images, len(frames) + 1)
@@ -1857,7 +1880,7 @@ class Brain:
             hints=self.hints,
             dry_run=self.cfg.dry_run,
             space=self.space,
-            elements=table.lines(self.space, picture=picture) if table else None,
+            elements=table.lines(self.space, picture=picture) if table and marked is None else None,
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
@@ -2305,6 +2328,23 @@ class Brain:
             self._last_mutating_cmd = None
         self._look = self._look or no_change  # browser: see why nothing happened
         return no_change
+
+    def _marked_part(self, frame: Frame) -> Frame | None:
+        """The first turn of a request about a marked part: that part's picture."""
+        marked, self.marked = self.marked, None
+        if marked is None:
+            return None
+        box = marked(frame)
+        if box is None:
+            self.feedback.append("The part of the screen the user marked is not in this screenshot. Tell them.")
+            return None
+        crop = _crop(frame, box)
+        self.feedback.append(
+            f"The user marked the part of the screen in the image for this request (pixel bounds {box}). "
+            "If that answers it, answer. Write no coordinates from this image: to act on the screen, "
+            "or to see the rest, inspect the whole view first."
+        )
+        return crop
 
     def _look_after(self, feedback: list[str]) -> bool:
         """In an app, words alone did not work out: show the screen too."""

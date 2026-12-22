@@ -531,6 +531,30 @@ def pointer_in_frame(gx: float, gy: float, frame, displays: dict) -> tuple[int, 
     """
     if not (isinstance(gx, (int, float)) and isinstance(gy, (int, float)) and math.isfinite(gx) and math.isfinite(gy)):
         return None
+    if (area := frame_area(frame, displays)) is None:
+        return None
+    ox, oy, w_pt, h_pt = area
+    lx, ly = gx - ox, gy - oy
+    if not (0 <= lx < w_pt and 0 <= ly < h_pt):
+        return None
+    return int(lx * frame.width / w_pt), int(ly * frame.height / h_pt)
+
+
+def part_in_frame(part: dict, frame, displays: dict) -> tuple[int, int, int, int] | None:
+    """A global {x, y, w, h} -> pixel bounds (left, top, right, bottom) of
+    `frame`, cut at its edges. None when less than 4 pixels of it are there."""
+    if (area := frame_area(frame, displays)) is None:
+        return None
+    ox, oy, w_pt, h_pt = area
+    sx, sy = frame.width / w_pt, frame.height / h_pt
+    left, top = max(0, int((part["x"] - ox) * sx)), max(0, int((part["y"] - oy) * sy))
+    right = min(frame.width, math.ceil((part["x"] + part["w"] - ox) * sx))
+    bottom = min(frame.height, math.ceil((part["y"] + part["h"] - oy) * sy))
+    return (left, top, right, bottom) if right - left >= 4 and bottom - top >= 4 else None
+
+
+def frame_area(frame, displays: dict) -> tuple[float, float, float, float] | None:
+    """What `frame` shows, in global points: x, y, width, height."""
     region = frame.meta.get("region")
     if isinstance(region, list) and len(region) == 4 and all(isinstance(v, (int, float)) for v in region):
         ox, oy, w_pt, h_pt = region
@@ -545,10 +569,7 @@ def pointer_in_frame(gx: float, gy: float, frame, displays: dict) -> tuple[int, 
             return None
     if not (w_pt > 0 and h_pt > 0):
         return None
-    lx, ly = gx - ox, gy - oy
-    if not (0 <= lx < w_pt and 0 <= ly < h_pt):
-        return None
-    return int(lx * frame.width / w_pt), int(ly * frame.height / h_pt)
+    return ox, oy, w_pt, h_pt
 
 
 # ------------------------------------------------------------- app gating
