@@ -18,6 +18,7 @@ from pathlib import Path
 from PIL import Image
 
 from .. import draw, instant, spend, verdict, workflows
+from ..open_links import is_web_address
 from ..workflows import Workflows
 from ..app_notes import AppNotes
 from ..audio import local_speech
@@ -1288,6 +1289,8 @@ class Session:
             )
             if intent is not None and intent.gate and not await self.gate_open(intent):
                 intent = None  # tab/zoom keys are not standard in this app: the model looks at the screen
+            if self.browser and intent is not None and intent.kind == "open" and not is_web_address(intent.text):
+                intent = None  # "open Gmail": there are no apps in a browser, the model knows the address
             self.idle()  # gate_open waited for the app: another request may have started meanwhile
             if intent is not None and intent.kind == "workflow" and not self.workflow_exists(intent.text):
                 intent = None  # not one of the user's workflows: "run the CI workflow and email me" is a task

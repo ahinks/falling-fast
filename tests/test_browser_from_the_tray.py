@@ -168,6 +168,32 @@ def test_a_question_shows_in_both_places_and_the_first_answer_counts(tmp_path, m
     asyncio.run(go())
 
 
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("open the form", None),
+        ("Open Gmail", None),
+        ("open mailto:sam@example.com", None),
+        ("open example.com", 'open "https://example.com"'),
+    ],
+)
+def test_only_an_address_opens_without_the_model(tmp_path, monkeypatch, text, line):
+    # On the desktop "open X" starts an app; a browser has none to start.
+    async def go():
+        async with open_hub(tmp_path, monkeypatch, 'done "the model did it"') as (hub, app, browser):
+            async with browser() as tabs:
+                await ask(app, text)
+                if line:
+                    assert (await tabs.until("computer.commands"))["cmds"][0]["line"] == line
+                else:
+                    over = await app.ended()
+                    assert (over["state"], over["notes"][-1]) == ("done", "the model did it"), over
+                    ran = [c["line"] for b in tabs.all("computer.commands") for c in b["cmds"]]
+                    assert ran == ['done "the model did it"']
+
+    asyncio.run(go())
+
+
 def test_stop_in_either_place_and_a_closed_browser_end_it(tmp_path, monkeypatch):
     async def go():
         async with open_hub(tmp_path, monkeypatch, "press shift+delete") as (hub, app, browser):

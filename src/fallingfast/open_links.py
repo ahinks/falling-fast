@@ -34,6 +34,10 @@ def instant_link(name: str) -> str | None:
     return None
 
 
+def is_web_address(name: str) -> bool:
+    return name.lower().startswith(("https://", "http://"))
+
+
 def link_error(name: str) -> str | None:
     """Plain app and folder names are resolved by the client as before."""
     name = name.strip()
