@@ -36,9 +36,9 @@ use crate::settings::{self, Settings};
 use crate::tied::spawn_tied_to_parent;
 
 pub const DEXTER_REPO: &str = "https://github.com/Steelman-Labs/dexter";
-pub const DEXTER_COMMIT: &str = "d0599e341ebfc1e4327d3c1020105bc5c9c7f20e";
+pub const DEXTER_COMMIT: &str = "12c36012eb2ea81563d4bdb9543193995ed29bfb";
 pub const WEIGHTS_REPO: &str = "SteelmanLabs/Dexter-1-0.8B";
-pub const WEIGHTS_REVISION: &str = "145b45ae6225c1623f0da38c93705b7cb0a6a4c6";
+pub const WEIGHTS_REVISION: &str = "af3ca1d275c6dbde87c8848fa14e76214d22e91e";
 /// dexter-server's own pins for its Windows CUDA build; the same versions
 /// from the index that fits the hardware elsewhere.
 const TORCH: &str = "torch==2.10.0";
@@ -103,8 +103,8 @@ pub fn weights() -> Vec<Pinned> {
         ),
         Pinned::new(
             "model_settings.json",
-            308,
-            "a8abcd35b70e40b2e25e99161fe21b9371439e6bf3884f3da1583630d0384d09",
+            309,
+            "146b585d31163b9bcbf77fc222749784cab5456b2e82eda86dbd9467027a5f3c",
         ),
         Pinned::new(
             "pretrained_model/config.json",
@@ -317,30 +317,22 @@ impl Layout {
         self.bin("python")
     }
 
-    pub fn server(&self) -> PathBuf {
-        self.bin("dexter-server")
-    }
-
     /// `HF_HOME` for the download and the server.
     pub fn hf_home(&self) -> PathBuf {
         self.root.join("hf")
     }
 
+    fn hub(&self) -> PathBuf {
+        self.hf_home().join("hub")
+    }
+
     fn repo_cache(&self) -> PathBuf {
-        self.hf_home()
-            .join("hub")
-            .join(format!("models--{}", WEIGHTS_REPO.replace('/', "--")))
+        self.hub().join(format!("models--{}", WEIGHTS_REPO.replace('/', "--")))
     }
 
     /// Where the pinned files land.
     pub fn weights_dir(&self) -> PathBuf {
         self.repo_cache().join("snapshots").join(WEIGHTS_REVISION)
-    }
-
-    /// The server asks the Hub for the repository's main branch; offline,
-    /// that is this file, which names the pinned revision.
-    fn refs_main(&self) -> PathBuf {
-        self.repo_cache().join("refs").join("main")
     }
 
     fn marker(&self) -> PathBuf {
@@ -398,7 +390,7 @@ impl Plan {
             os(FETCH_WEIGHTS),
             os(WEIGHTS_REPO),
             os(WEIGHTS_REVISION),
-            layout.hf_home().join("hub").into(),
+            layout.hub().into(),
         ];
         fetch.extend(weights.iter().map(|w| os(&w.path)));
         let steps = vec![
@@ -462,6 +454,9 @@ impl Plan {
     }
 }
 
+/// Starts the server with the pinned weights, and quicker on a processor.
+const SERVE: &str = include_str!("dexter_serve.py");
+
 /// The weights at the pinned revision, with huggingface_hub from the new
 /// environment (it handles the Hub's redirects and certificates).
 const FETCH_WEIGHTS: &str = "import sys\n\
@@ -505,7 +500,7 @@ pub const WIPING: &str = "An unfinished install is being removed. Try again in a
 fn run_plan(plan: &Plan, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result<Installed, String> {
     let layout = &plan.layout;
     // A half install from before (the app quit mid-way) starts again.
-    if layout.root.exists() && !layout.marker().exists() {
+    if layout.root.exists() && installed(layout).is_none() {
         remove_dir(&layout.root);
     }
     std::fs::create_dir_all(&layout.root).map_err(|e| format!("Could not make {}: {e}", layout.root.display()))?;
@@ -522,11 +517,6 @@ fn run_plan(plan: &Plan, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result
         }
         verify(&layout.weights_dir().join(&file.path), file, cancel)?;
     }
-    let refs = layout.refs_main();
-    if let Some(dir) = refs.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&refs, WEIGHTS_REVISION).map_err(|e| e.to_string())?;
     let installed = Installed {
         commit: DEXTER_COMMIT.into(),
         revision: WEIGHTS_REVISION.into(),
@@ -641,7 +631,9 @@ fn write_marker(layout: &Layout, installed: &Installed) -> Result<(), String> {
 /// The install in `layout`, if one finished.
 pub fn installed(layout: &Layout) -> Option<Installed> {
     let text = std::fs::read_to_string(layout.marker()).ok()?;
-    serde_json::from_str(&text).ok()
+    let done: Installed = serde_json::from_str(&text).ok()?;
+    // One from an app with other pins is installed again.
+    (done.commit == DEXTER_COMMIT && done.revision == WEIGHTS_REVISION).then_some(done)
 }
 
 /// Records one step's time on this PC.
@@ -747,18 +739,17 @@ impl Dexter {
                 (PathBuf::from(program), args.to_vec())
             }
             None => (
-                self.layout.server(),
-                [
-                    "serve",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    &port,
-                    "--device",
-                    installed.torch.device(),
-                ]
-                .map(OsString::from)
-                .to_vec(),
+                self.layout.python(),
+                vec![
+                    "-I".into(),
+                    "-c".into(),
+                    SERVE.into(),
+                    WEIGHTS_REPO.into(),
+                    WEIGHTS_REVISION.into(),
+                    self.layout.hub().into(),
+                    port.into(),
+                    installed.torch.device().into(),
+                ],
             ),
         };
         let log = std::fs::File::create(self.layout.log()).map_err(|e| e.to_string())?;
@@ -1474,9 +1465,15 @@ mod tests {
         assert_eq!(done.revision, WEIGHTS_REVISION);
         assert_eq!(done.commit, DEXTER_COMMIT);
         let layout = Layout::new(root.clone());
-        assert_eq!(installed(&layout), Some(done));
-        // The server finds the pinned revision offline.
-        assert_eq!(std::fs::read_to_string(layout.refs_main()).unwrap(), WEIGHTS_REVISION);
+        assert_eq!(installed(&layout), Some(done.clone()));
+        // One that other pins made is not this one.
+        let older = Installed {
+            commit: "0".repeat(40),
+            ..done.clone()
+        };
+        write_marker(&layout, &older).unwrap();
+        assert_eq!(installed(&layout), None);
+        write_marker(&layout, &done).unwrap();
         assert!(seen.lock().unwrap().iter().any(|s| s == "Checking the model"));
         record_step_ms(&layout, 9800.0).unwrap();
         assert_eq!(installed(&layout).unwrap().step_ms, Some(9800.0));

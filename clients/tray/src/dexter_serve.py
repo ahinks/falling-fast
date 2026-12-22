@@ -1,0 +1,35 @@
+"""Starts dexter-server on this computer.
+
+    python -I dexter_serve.py MODEL_REPO REVISION CACHE_DIR PORT DEVICE
+
+The app (engines.rs) and scripts/dexter_here.py both start it with this. The
+server is made for graphics cards and uses one thread; on a processor it gets
+one for each core here, which halves the time of a step.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+# Idle threads sleep. Spinning ones make a busy computer 30 times slower.
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+
+
+def main() -> None:
+    repo, revision, cache, port, device = sys.argv[1:]
+    import dexter_server.server as server
+    import torch
+    from huggingface_hub import snapshot_download
+
+    if device == "cpu":
+        threads, set_threads = torch.get_num_threads(), torch.set_num_threads
+        torch.set_num_threads = lambda _one: set_threads(threads)
+    # The server asks for the newest model; it gets the one that was checked.
+    model = Path(snapshot_download(repo_id=repo, revision=revision, cache_dir=cache, local_files_only=True))
+    server.download_model_dir = lambda: model
+    options = ["--host", "127.0.0.1", "--port", port, "--device", device, "--keep-running"]
+    server.main(["serve", *options], prog_name="dexter-server")
+
+
+if __name__ == "__main__":
+    main()
