@@ -89,3 +89,19 @@ def test_observe_after_act_shows_what_came_of_it():
             assert "controls" in (await c.call_tool("fallingfast_observe", {"picture": False})).content[0].text
 
     asyncio.run(run())
+
+
+def test_a_number_that_moved_to_a_control_with_the_same_name_is_refused():
+    first = SEND | {"n": 1, "title": "Delete", "y": 10}
+    second = SEND | {"n": 2, "title": "Delete", "y": 50}
+
+    async def run():
+        async with client() as (ws, s), Client(build(s)) as c:
+            await controls(ws, s, first, second)
+            await c.call_tool("fallingfast_observe", {"picture": False})
+            # The first row went away: #1 is now the Delete of the second.
+            await controls(ws, s, second | {"n": 1}, second | {"n": 2, "y": 90}, table="t2")
+            result = await c.call_tool("fallingfast_act", {"lines": ["press #1"]})
+            assert result.is_error and "fallingfast_observe again" in result.content[0].text
+
+    asyncio.run(run())
