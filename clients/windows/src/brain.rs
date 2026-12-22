@@ -270,6 +270,12 @@ mod tests {
         TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
     }
 
+    /// An address nothing listens on: port 1, which no other test can take
+    /// (a port from `free_addr` can be taken by one running beside this).
+    fn silent_addr() -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], 1))
+    }
+
     #[test]
     fn the_bundled_python_is_one_folder_above_bin() {
         let root = std::env::temp_dir().join(format!("fallingfast-brain-layout-{}", std::process::id()));
@@ -347,7 +353,7 @@ mod tests {
 
     #[test]
     fn a_missing_brain_program_says_so() {
-        let err = StartedBrain::start(Command::new("fallingfast-no-such-python"), free_addr(), START_WAIT)
+        let err = StartedBrain::start(Command::new("fallingfast-no-such-python"), silent_addr(), START_WAIT)
             .err()
             .unwrap();
         assert!(
@@ -367,7 +373,7 @@ mod tests {
     #[test]
     fn a_brain_that_exits_at_once_reports_its_own_output() {
         let cmd = sh("echo 'brain python: test'; echo 'ModuleNotFoundError: No module named fallingfast' >&2; exit 3");
-        let addr = free_addr();
+        let addr = silent_addr();
         let err = StartedBrain::start(cmd, addr, START_WAIT).err().unwrap();
         assert!(
             err.starts_with(&format!("the brain exited (exit code 3) before it listened on {addr}.")),
@@ -384,7 +390,7 @@ mod tests {
     #[test]
     fn a_silent_brain_that_never_listens_is_stopped() {
         let start = Instant::now();
-        let err = StartedBrain::start(sh("exec sleep 30"), free_addr(), Duration::from_millis(500))
+        let err = StartedBrain::start(sh("exec sleep 30"), silent_addr(), Duration::from_millis(500))
             .err()
             .unwrap();
         assert!(err.contains("did not listen"), "{err}");
