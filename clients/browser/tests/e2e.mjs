@@ -371,6 +371,24 @@ const tests = {
     await panel.evaluate(() => document.querySelector("#auto").click());
     await until("off", () => panel.evaluate(() => !document.querySelector("#auto").checked));
   },
+  async "stays connected when an answer is longer than a browser takes in one message"() {
+    // Past 1 MB from the bridge the browser closes it: here a long list of learned requests.
+    const file = join(home, ".fallingfast/learned.json"), was = existsSync(file) ? readFileSync(file) : null;
+    const request = "word ".repeat(100).trim(), step = { action: "type", role: "AXTextField", label: "Name", words: [0, 100] };
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify({ version: 1, on: true, learned: Array.from({ length: 200 }, (_, i) => ({ id: `big${i}`, request, where: "here", steps: Array(20).fill(step), kept: Date.now() / 1000 })) }));
+    try {
+      await panel.evaluate(() => document.querySelector("#auto").click()); // asks for the list
+      await until("the long list", () => panel.evaluate(() => document.querySelectorAll("#learned li.one").length === 200), 8000);
+      assert.equal(await panel.evaluate(() => document.querySelector("#status").textContent), "Ready");
+    } finally {
+      if (was) writeFileSync(file, was);
+      else rmSync(file);
+      await panel.evaluate(() => document.querySelector("#learning").click());
+      await panel.evaluate(() => document.querySelector("#learning").click());
+      await until("the short list again", () => panel.evaluate(() => document.querySelectorAll("#learned li.one").length < 200));
+    }
+  },
   async "does two tasks at once, each in its own tabs"() {
     PAGES.wipe = `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;
     const pick = (i) => panel.evaluate((i) => document.querySelectorAll("#helpers .pick")[i].click(), i);

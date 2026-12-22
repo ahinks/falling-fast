@@ -240,6 +240,7 @@ function helper(n) {
     if (port) return;
     s.link = "connecting";
     const p = (port = chrome.runtime.connectNative(HOST));
+    let parts = ""; // a message too long for one comes in pieces
     p.onMessage.addListener((m) => {
       if (m.state === "ready") {
         seq = 0;
@@ -249,7 +250,8 @@ function helper(n) {
           capabilities: ["ax.elements", "learned", "handover"], displays: [{ id: 1, width_pt: VIEW, height_pt: 800, scale: 1, origin: [0, 0] }],
         });
       } else if (m.state === "offline") s.link = "offline";
-      else if (typeof m.t === "string") heard(JSON.parse(m.t));
+      else if (typeof m.part === "string") return void (parts += m.part);
+      else if (typeof m.t === "string") { const text = parts + m.t; parts = ""; heard(JSON.parse(text)); }
       show();
     });
     p.onDisconnect.addListener(() => {

@@ -3,7 +3,8 @@
 Chrome, Edge and Firefox talk to it over stdin and stdout (native messaging:
 4 bytes of length in the machine's byte order, then JSON). It holds no keys
 and decides nothing: `{"t": text}` and `{"b": base64}` from the extension go
-to the brain as text and binary frames, and the other way round. When no brain
+to the brain as text and binary frames, and the other way round. A text too
+long for one message to the browser goes as {"part": ...} pieces first. When no brain
 runs it tells the extension `{"state": "offline"}` and waits for one, which costs
 less than starting this program again and again. It ends when either side does. Only the extension ids in install.EXTENSIONS are let in: the browser
 checks that too, this is the second lock.
@@ -26,6 +27,9 @@ from .channel import BROWSER_OP, MAX_FRAME, pack, read
 from .install import EXTENSIONS
 
 LENGTH = struct.Struct("@I")
+# A browser takes at most 1 MB from a bridge in one message, and drops it past that.
+TO_BROWSER = 1_000_000
+PIECE = 160_000  # characters: six bytes each at worst, so one piece always fits
 LOOK_S = 1.0  # between two looks for a brain that is not running
 MAX_MESSAGE = MAX_FRAME * 4 // 3 + 1024  # one binary frame as base64
 
@@ -53,6 +57,12 @@ def read_message(stream) -> dict | None:
 
 def write_message(stream, msg: dict) -> None:
     body = json.dumps(msg).encode()
+    if len(body) > TO_BROWSER and "t" in msg:  # in pieces: {"part"}..., then the last as {"t"}
+        text = msg["t"]
+        last = (len(text) - 1) // PIECE * PIECE
+        for i in range(0, last, PIECE):
+            write_message(stream, {"part": text[i : i + PIECE]})
+        return write_message(stream, {"t": text[last:]})
     stream.write(LENGTH.pack(len(body)) + body)
     stream.flush()
 
