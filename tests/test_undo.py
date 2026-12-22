@@ -195,3 +195,34 @@ def test_a_password_field_is_never_remembered(tmp_path, monkeypatch):
         assert "hunter2" not in repr(vars(client.session.last_undo))
 
     session(tmp_path, monkeypatch, test)
+
+
+@pytest.mark.parametrize("by", ["mcp", "live", "insert"])
+def test_an_action_from_elsewhere_drops_the_record(tmp_path, monkeypatch, by):
+    async def test(client):
+        await filled(client, monkeypatch)
+        s = client.session
+        assert s.last_undo is not None
+        s.target_app = "FixtureApp"
+        if by == "mcp":
+            await s.call("act", lines=["press f5"])
+        elif by == "live":
+            await s.live_act(["press f5"])
+        else:
+            await client.receive("answer.insert", text="a long answer " * 100)
+            await asyncio.wait_for(s.job, 4)
+        assert client.lines and s.last_undo is None
+
+    session(tmp_path, monkeypatch, test)
+
+
+def test_text_too_long_to_read_back_is_named_and_left_alone(tmp_path, monkeypatch):
+    async def test(client):
+        long = "word " * 200
+        client.approve = True
+        shown = dict(NAME, value=long)
+        await filled(client, monkeypatch, f'type #1 "{long}"\ndone "typed"\n', (shown, BOX, SEND))
+        done = await run(client, "undo that")
+        assert client.lines == [] and done["state"] == "stopped" and "could not undo the text in" in said(client)
+
+    session(tmp_path, monkeypatch, test)

@@ -630,3 +630,86 @@ def test_the_file_is_listed_and_a_damaged_one_is_not_overwritten(tmp_path):
             later.scheduler.store.load()
 
     run(test)
+
+
+@pytest.mark.parametrize(
+    "text, due",
+    [
+        ("remind me at midnight tonight to sleep", at(2026, 12, 23, 0)),
+        ("tonight at 12 remind me to sleep", at(2026, 12, 23, 0)),
+        ("remind me at 12 at night to sleep", at(2026, 12, 23, 0)),
+        ("remind me at 1 tonight to sleep", at(2026, 12, 23, 1)),
+        ("at 2 at night remind me", at(2026, 12, 23, 2)),
+    ],
+)
+def test_the_small_hours_of_the_night_are_the_coming_night(text, due):
+    p = parse(text, at(*NOON))
+    assert (p.kind, p.due) == ("remind", due)
+
+
+def test_after_midnight_tonight_is_still_this_night():
+    assert parse("tonight at 2 remind me", at(2026, 12, 23, 0, 30)).due == at(2026, 12, 23, 2)
+
+
+def test_a_frames_windows_that_arrive_late_are_not_a_change(tmp_path):
+    async def test():
+        me = await Person(tmp_path, "schedule", "screen.look").open()
+
+        def meta():
+            me.s.ring.newest().meta.update(windows=[[0, 0, 128, 96]], meta_received=True)
+            me.s.ring.notify()
+
+        meta()
+        await me.say("tell me when this changes")
+        for n in range(2):  # the baseline, then the same picture again
+            me.clock.sleep(LOOK_S)
+            await me.scheduler.tick()
+            async with asyncio.timeout(5):
+                while len(me.sent("screen.look")) == n:
+                    await asyncio.sleep(0.01)
+            me.frame()
+            asyncio.get_running_loop().call_later(0.05, meta)  # the client sends it after the picture
+            await asyncio.wait_for(me.scheduler.looks[me.s], 5)
+            await asyncio.sleep(0.1)
+        assert me.scheduler.entries and not me.sent("schedule.notice")
+
+    run(test)
+
+
+def test_a_due_request_goes_to_a_free_client_not_a_busy_one(tmp_path):
+    async def test():
+        first = await Person(tmp_path, "schedule").open()
+        second = Person(tmp_path, "schedule", clock=first.clock, scheduler=first.scheduler)
+        await first.scheduler.attach(second.s)
+        await first.say("in 1 minute open Files")
+        first.clock.sleep(60)
+        first.s.job = asyncio.create_task(asyncio.sleep(60))  # the older one is busy
+        await first.scheduler.tick()
+        assert second.sent("schedule.due") == [{"id": 1, "text": "open Files"}] and not first.sent("schedule.due")
+        first.s.job.cancel()
+
+    run(test)
+
+
+def test_submitting_an_offer_that_cannot_run_says_why(tmp_path):
+    async def test():
+        me = await Person(tmp_path, "schedule").open()
+        await me.say("in 1 minute list workflows")
+        me.clock.sleep(60)
+        await me.scheduler.tick()
+        me.s.job = asyncio.create_task(asyncio.sleep(60))  # something started meanwhile
+        await me.s.receive(json.dumps(envelope("schedule.set", {"run": 1})))
+        assert me.sent("error")[-1] == {
+            "code": "schedule",
+            "message": "Busy. The scheduled request starts when this is done.",
+        }
+        me.s.job.cancel()
+        await asyncio.sleep(0)
+        await me.scheduler.tick()  # offered again once it is free
+        assert len(me.sent("schedule.due")) == 2
+        await me.s.receive(json.dumps(envelope("schedule.set", {"cancel": 1})))
+        await me.s.receive(json.dumps(envelope("schedule.set", {"run": 1})))
+        assert me.sent("error")[-1]["message"] == "That scheduled request was cancelled or is over."
+        assert not me.bad()
+
+    run(test)

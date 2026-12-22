@@ -176,10 +176,13 @@ def _clock(text: str, part: str) -> list[tuple[int, int]] | None:
     if hour > 23 or minute > 59:
         return None
     ampm = (ampm or "").strip()[:1]
-    if not ampm and part in ("afternoon", "evening", "night", "tonight"):
-        ampm = "p"
-    if not ampm and part == "morning":
-        ampm = "a"
+    if not ampm and 1 <= hour <= 12:
+        if part in ("night", "tonight"):
+            ampm = "a" if hour == 12 or hour <= 4 else "p"  # "12 at night" is midnight
+        elif part in ("afternoon", "evening"):
+            ampm = "p"
+        elif part == "morning":
+            ampm = "a"
     if ampm:
         if not 1 <= hour <= 12:
             return None
@@ -209,7 +212,7 @@ def _when(m: re.Match, now: float) -> dict | str | None:
         return {"due": now + 3600, "repeat": "hour"}
     every = (m["every"] or "").lower()
     day = (m["day"] or m["day_after"] or m["day_first"] or m["tonight"] or "").lower()
-    part = m["part"] or m["part_after"] or m["part_first"] or m["tonight"] or ""
+    part = m["part"] or m["part_after"] or m["part_first"] or ("tonight" if day == "tonight" else "")
     if every.endswith(("morning", "evening")):
         part = every.split()[-1]
     readings = _clock((m["clock"] or m["clock_first"]).lower(), part.lower())
@@ -225,7 +228,7 @@ def _when(m: re.Match, now: float) -> dict | str | None:
         return {"due": stamp(first), "at": first.isoformat(timespec="minutes"), "repeat": repeat}
     if day == "tomorrow":
         days, readings = (1,), readings[:1]
-    elif day in ("today", "tonight"):
+    elif day == "today" or (day == "tonight" and readings[0][0] >= 5):  # smaller hours: the coming night
         days = (0,)
     else:
         days = (0, 1)

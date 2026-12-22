@@ -167,9 +167,16 @@ class ElementTable:
         return len(self.elements)
 
     def same(self, n: int, other: "ElementTable | None") -> bool:
-        """#n is the same control in both: the same kind with the same name."""
+        """#n is the same control in both: the same kind with the same name, and
+        where several share those, in the same place."""
         a, b = self.get(n), other.get(n) if other else None
-        return bool(a and b) and (a["role"], element_name(a)) == (b["role"], element_name(b))
+        if not (a and b):
+            return False
+        kind = (a["role"], element_name(a))
+        if kind != (b["role"], element_name(b)):
+            return False
+        alike = (sum((e["role"], element_name(e)) == kind for e in t.elements.values()) for t in (self, other))
+        return max(alike) == 1 or all(a[k] == b[k] for k in "xywh")
 
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)

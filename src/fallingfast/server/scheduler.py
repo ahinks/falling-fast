@@ -428,10 +428,17 @@ class Scheduler:
         busy = session.turn_busy() or session.guard_tripped() or session.frames_held is not None
         seen = False
         if not busy:
-            seq = session.ring.seq
+            seq, last = session.ring.seq, session.ring.newest()
+            # The client sends what it knows of a picture (its windows) after it: wait for that too.
+            told = last is not None and last.meta.get("meta_received")
             with suppress(ConnectionClosed):
                 await session.emit("screen.look")
-                seen = await session.ring.wait_for(lambda f: f.seq > seq, FRAME_S) is not None
+                seen = (
+                    await session.ring.wait_for(
+                        lambda f: f.seq > seq and (not told or "meta_received" in f.meta), FRAME_S
+                    )
+                    is not None
+                )
             if seen and session.reads_elements:
                 await session.elements.wait_for(
                     session.ring.seq, session.ring.newest().width, session.ring.newest().height, FRAME_S
