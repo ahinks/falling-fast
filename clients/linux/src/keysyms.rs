@@ -112,6 +112,49 @@ pub fn scroll_buttons(dx: i64, dy: i64) -> Vec<(u8, u32)> {
     out
 }
 
+/// One key of the XKB map: per layout, `width` symbols, unshifted first.
+pub struct MapKey {
+    pub code: u8,
+    /// XKB group info: the number of layouts, and what one past them does.
+    pub group_info: u8,
+    pub width: u8,
+    pub syms: Vec<u32>,
+}
+
+/// Where `keysym` is typed: the keycode, whether Shift is needed, and the
+/// layout to type it in. The `active` layout wins, so another is named only
+/// when the active one has no such key.
+pub fn place(keys: &[MapKey], active: u8, keysym: u32) -> Option<(u8, bool, u8)> {
+    let at = |group: u8| {
+        keys.iter()
+            .filter_map(|k| {
+                let count = k.group_info & 0x0f;
+                let own = match group {
+                    g if count == 0 || g < count => g,
+                    _ if k.group_info & 0xc0 == 0x40 => count - 1,
+                    _ if k.group_info & 0xc0 == 0x80 => (k.group_info >> 4) & 3,
+                    g => g % count,
+                };
+                let first = usize::from(own) * usize::from(k.width);
+                let level = k.syms.get(first..)?.iter().take(k.width.min(2).into());
+                let shift = level.into_iter().position(|s| *s == keysym)?;
+                Some((k.code, shift == 1, group))
+            })
+            .min_by_key(|(_, shift, _)| *shift)
+    };
+    at(active).or_else(|| (0..4).find_map(at))
+}
+
+/// A letter Caps Lock would turn into its capital.
+pub fn has_case(keysym: u32) -> bool {
+    let code = match keysym {
+        0x20..=0xff => keysym,
+        0x0100_0000.. => keysym - 0x0100_0000,
+        _ => return false,
+    };
+    char::from_u32(code).is_some_and(|c| c.is_lowercase() || c.is_uppercase())
+}
+
 /// linux/input-event-codes.h BTN_LEFT, BTN_RIGHT, BTN_MIDDLE (the RemoteDesktop portal).
 pub fn evdev_button(b: Button) -> i32 {
     match b {
@@ -124,6 +167,25 @@ pub fn evdev_button(b: Button) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_character_is_typed_in_the_layout_that_has_it() {
+        let key = |code, group_info, syms: &[u32]| MapKey {
+            code,
+            group_info,
+            width: 2,
+            syms: syms.to_vec(),
+        };
+        // "us,ru": two layouts on the letter key, one on Return.
+        let keys = [key(38, 2, &[0x61, 0x41, 0x6c6, 0x6e6]), key(36, 1, &[0xff0d, 0xff0d])];
+        assert_eq!(place(&keys, 0, 0x41), Some((38, true, 0)));
+        assert_eq!(place(&keys, 1, 0x61), Some((38, false, 0)), "the Latin layout");
+        assert_eq!(place(&keys, 1, 0x6c6), Some((38, false, 1)));
+        assert_eq!(place(&keys, 1, 0xff0d), Some((36, false, 1)), "one layout wraps");
+        assert_eq!(place(&keys, 0, 0x62), None);
+        assert!(has_case(0x61) && has_case(0xc9) && has_case(0x0100_0444));
+        assert!(!has_case(0x31) && !has_case(0xff0d) && !has_case(0x0100_20ac));
+    }
 
     #[test]
     fn names_chars_and_buttons() {

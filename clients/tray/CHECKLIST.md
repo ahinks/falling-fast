@@ -129,6 +129,7 @@ first. When every line for a desktop is ticked, its switch can be committed.
 ### X11 and Windows
 
 - [ ] Typing stops Drive, and so does Esc twice.
+- [ ] X11 with two keyboard layouts (say English and Russian) and Caps Lock on: let Drive type "Hello". Expect: exactly that in both layouts, with Caps Lock and the layout left as they were.
 - [ ] A held Shift that Drive pressed itself does not make its next step fail.
 
 ### Windows only

@@ -21,6 +21,7 @@ use x11rb::protocol::composite::{self, ConnectionExt as _};
 use x11rb::protocol::damage::{self, ConnectionExt as _};
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
+use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     self, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, ImageFormat,
     ImageOrder, MapState, Window,
@@ -727,6 +728,11 @@ impl Capture for X11Capture {
 /// of the keys and buttons it holds (`HidInput`).
 pub type XTestInput = HidInput<XTest>;
 
+/// The keyboard's XKB device.
+fn core_kbd() -> u16 {
+    xkb::ID::USE_CORE_KBD.into()
+}
+
 /// The XTest device.
 pub struct XTest {
     x: X11,
@@ -738,6 +744,7 @@ impl XTestInput {
             .extension_information(x11rb::protocol::xtest::X11_EXTENSION_NAME)
             .map_err(e)?
             .ok_or("the X server lacks XTest")?;
+        x.conn.xkb_use_extension(1, 0).map_err(e)?.reply().map_err(e)?;
         Ok(HidInput::with(XTest { x }))
     }
 }
@@ -765,13 +772,96 @@ impl XTest {
         Ok(())
     }
 
+    /// Every key with its symbols in each layout.
+    fn keys(&self) -> Result<Vec<keysyms::MapKey>, String> {
+        let setup = self.x.conn.setup();
+        let (min, count) = (setup.min_keycode, setup.max_keycode - setup.min_keycode + 1);
+        let none = xkb::MapPart::from(0u8);
+        let reply = self
+            .x
+            .conn
+            .xkb_get_map(
+                core_kbd(),
+                xkb::MapPart::KEY_SYMS,
+                none,
+                0,
+                0,
+                min,
+                count,
+                0,
+                0,
+                0,
+                0,
+                xkb::VMod::from(0u16),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+            .map_err(e)?
+            .reply()
+            .map_err(e)?;
+        let first = reply.first_key_sym;
+        Ok((first..=u8::MAX)
+            .zip(reply.map.syms_rtrn.unwrap_or_default())
+            .map(|(code, k)| keysyms::MapKey {
+                code,
+                group_info: k.group_info,
+                width: k.width,
+                syms: k.syms,
+            })
+            .collect())
+    }
+
+    /// Lock the layout `group`, and Caps Lock on or off.
+    fn lock(&self, group: xkb::Group, caps: bool) -> Result<(), String> {
+        let lock = xproto::ModMask::LOCK;
+        let none = xproto::ModMask::from(0u16);
+        self.x
+            .conn
+            .xkb_latch_lock_state(
+                core_kbd(),
+                lock,
+                if caps { lock } else { none },
+                true,
+                group,
+                none,
+                false,
+                0,
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// The key event `kind` on `code`, in the layout and Caps Lock state
+    /// that give the wanted character. A press changes them for itself only.
+    fn typed(&self, kind: u8, code: u8, group: u8, keysym: u32) -> Result<(), String> {
+        if kind != xproto::KEY_PRESS_EVENT {
+            return self.fake(kind, code, 0, 0);
+        }
+        let now = self.x.conn.xkb_get_state(core_kbd()).map_err(e)?.reply().map_err(e)?;
+        let caps = now.locked_mods.contains(xproto::ModMask::LOCK);
+        let other = group != u8::from(now.group);
+        if !other && !(caps && keysyms::has_case(keysym)) {
+            return self.fake(kind, code, 0, 0);
+        }
+        self.lock(group.into(), caps && !keysyms::has_case(keysym))?;
+        let pressed = self.fake(kind, code, 0, 0);
+        self.lock(now.locked_group, caps)?;
+        pressed
+    }
+
     fn key(&self, keysym: u32, press: bool) -> Result<(), String> {
         let kind = if press {
             xproto::KEY_PRESS_EVENT
         } else {
             xproto::KEY_RELEASE_EVENT
         };
-        if let Some((code, shift)) = self.x.keycodes_for(keysym)?.into_iter().min_by_key(|(_, s)| *s) {
+        let active = self.x.conn.xkb_get_state(core_kbd()).map_err(e)?.reply().map_err(e)?;
+        let active = u8::from(active.group);
+        if let Some((code, shift, group)) = keysyms::place(&self.keys()?, active, keysym) {
             let shift_code = if shift {
                 self.x.keycodes_for(0xffe1)?.first().map(|(c, _)| *c)
             } else {
@@ -780,7 +870,7 @@ impl XTest {
             if let (Some(s), true) = (shift_code, press) {
                 self.fake(xproto::KEY_PRESS_EVENT, s, 0, 0)?;
             }
-            self.fake(kind, code, 0, 0)?;
+            self.typed(kind, code, group, keysym)?;
             if let (Some(s), false) = (shift_code, press) {
                 self.fake(xproto::KEY_RELEASE_EVENT, s, 0, 0)?;
             }
@@ -808,7 +898,7 @@ impl XTest {
         if press {
             set(keysym)?;
             self.x.conn.sync().map_err(e)?;
-            self.fake(kind, spare, 0, 0)?;
+            self.typed(kind, spare, active, keysym)?;
         } else {
             self.fake(kind, spare, 0, 0)?;
             self.x.conn.sync().map_err(e)?;
@@ -941,7 +1031,6 @@ pub fn start_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
 /// letting go of Ctrl or Space ends a held Ctrl+Space. Fails when another
 /// program holds either key.
 pub fn grab_tray_keys(tx: Sender<monitor::ShortcutEvent>) -> Result<(), String> {
-    use x11rb::protocol::xkb::{self, ConnectionExt as _};
     use x11rb::protocol::xproto::{GrabMode, ModMask};
 
     const SPACE: u32 = 0x20;
