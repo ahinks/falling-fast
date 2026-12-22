@@ -342,6 +342,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 - **Apps you never want the model to see** (password managers to start with) are painted black in pictures of your screen, on Windows and X11. KDE Plasma 6.6 or later on Wayland leaves them out instead. Other Wayland desktops cannot, and Settings says so. [What it does not cover](docs/manual.md#apps-the-model-never-sees).
 - **Your keys** stay in KWallet, GNOME Keyring or Windows Credential Manager, never in a file.
 - **Password fields** are never read.
+- **API keys and card numbers** an app lists in plain text are masked in the text and painted over in the picture. A secret inside a large text area still shows in the picture. [What it cannot find](docs/manual.md#keys-and-card-numbers-in-the-apps-it-does-see)
 
 **What leaves your computer**
 
