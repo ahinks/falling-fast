@@ -649,3 +649,28 @@ def test_the_small_hours_of_the_night_are_the_coming_night(text, due):
 
 def test_after_midnight_tonight_is_still_this_night():
     assert parse("tonight at 2 remind me", at(2026, 12, 23, 0, 30)).due == at(2026, 12, 23, 2)
+
+
+def test_a_frames_windows_that_arrive_late_are_not_a_change(tmp_path):
+    async def test():
+        me = await Person(tmp_path, "schedule", "screen.look").open()
+
+        def meta():
+            me.s.ring.newest().meta.update(windows=[[0, 0, 128, 96]], meta_received=True)
+            me.s.ring.notify()
+
+        meta()
+        await me.say("tell me when this changes")
+        for n in range(2):  # the baseline, then the same picture again
+            me.clock.sleep(LOOK_S)
+            await me.scheduler.tick()
+            async with asyncio.timeout(5):
+                while len(me.sent("screen.look")) == n:
+                    await asyncio.sleep(0.01)
+            me.frame()
+            asyncio.get_running_loop().call_later(0.05, meta)  # the client sends it after the picture
+            await asyncio.wait_for(me.scheduler.looks[me.s], 5)
+            await asyncio.sleep(0.1)
+        assert me.scheduler.entries and not me.sent("schedule.notice")
+
+    run(test)
