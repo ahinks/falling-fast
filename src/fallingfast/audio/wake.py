@@ -131,10 +131,10 @@ class Gate:
 
 
 class Listener:
-    """Audio in pieces of any size, `wake` out through `emit`."""
+    """Audio in pieces of any size, `wake` out through `say`."""
 
-    def __init__(self, spotter: Spotter, emit: Callable[[str], None]):
-        self.spotter, self.emit = spotter, emit
+    def __init__(self, spotter: Spotter, say: Callable[[str], None]):
+        self.spotter, self.say = spotter, say
         self.gate = Gate()
         self._rest = b""
         self._samples = 0  # all audio so far, silence too: the clock
@@ -152,7 +152,7 @@ class Listener:
             if frames:
                 if self.spotter.accept(b"".join(frames)) and self._samples >= self._deaf_until:
                     self._deaf_until = self._samples + REFRACTORY
-                    self.emit("wake")
+                    self.say("wake")
             elif was_open:
                 self.spotter.reset()
 
