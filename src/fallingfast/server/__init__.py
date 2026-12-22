@@ -27,6 +27,7 @@ from ..browser.channel import BROWSER_OP, Channel
 from ..safety.acting import SharedActing
 from ..brain.added import CannotAdd
 from .dispatch import DryRunOnly, MissingKey
+from .scheduler import Scheduler
 from .session import Session
 
 
@@ -113,6 +114,7 @@ class Hub:
         self.sessions = {}  # insertion-ordered set: control goes to the oldest
         self.browsers = {}  # the browser extension's sessions: control never goes to them
         self.shared_acting = SharedActing()  # the owning app's sessions that share one input lease
+        self.scheduler = Scheduler(getattr(cfg, "data_dir", ""))  # for the owning app's sessions
         # A session that proves this token in session.create is the app that
         # started the brain: it may set the user's settings (Drive,
         # confirmations, the Live provider). A brain started with a token
@@ -185,6 +187,9 @@ class Hub:
             s.shared_acting = self.shared_acting
             await s.create(first["data"])
             sessions[s] = None
+            if s.owner and not browser:
+                s.scheduler = self.scheduler
+                await self.scheduler.attach(s)
             async for msg in ws:
                 try:
                     await s.receive(msg)
@@ -216,6 +221,7 @@ class Hub:
             pass
         finally:
             sessions.pop(s, None)
+            await self.scheduler.detach(s)
             await s.close()
 
     async def control(self, reader, writer, *, token=None):
@@ -402,3 +408,4 @@ async def serve(host, port, cfg):
             finally:
                 # Before the control server closes: it would wait for them.
                 await hub.cancel_control()
+                await hub.scheduler.close()

@@ -22,6 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .app_notes import FILE_NAME as NOTES_FILE
+from .schedule import FILE_NAME as SCHEDULE_FILE
+from .schedule import ScheduleError
+from .schedule import Store as ScheduleStore
 
 TASKS_FILE = "tasks.sqlite"
 SPEND_FILE = "spend.sqlite"
@@ -182,6 +185,13 @@ def stores(data_dir: str | Path) -> list[Store]:
     if learned.exists():
         count, problem = _learned(learned)
         out.append(Store(LEARNED_FILE, f"{count} request(s) it can repeat", _tree_size(learned), problem))
+    scheduled = folder / SCHEDULE_FILE
+    if scheduled.exists():
+        try:
+            count, problem = len(ScheduleStore(folder).load()[0]), ""
+        except ScheduleError:
+            count, problem = 0, "cannot be read (fix or delete it)"
+        out.append(Store(SCHEDULE_FILE, f"{count} scheduled", _tree_size(scheduled), problem))
     catalog = folder / CATALOG_DIR
     if catalog.is_dir():
         lists = len(list(catalog.glob("*.json")))

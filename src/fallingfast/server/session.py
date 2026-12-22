@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .. import draw, instant, spend, verdict, workflows
+from .. import draw, instant, schedule, spend, verdict, workflows
 from ..open_links import is_web_address
 from ..workflows import Workflows
 from ..app_notes import AppNotes
@@ -282,6 +282,7 @@ class Session:
     lend = None  # the Hub's: a helper in the user's browser for what they asked in the app
     helper = None  # the browser session that did this app session's last browser task
     follower = None  # the app session whose task this browser session does now
+    scheduler = None  # the Hub's, only for the app that started the brain (scheduler.py)
     closed = False
 
     def __init__(self, cfg, ws=None, task_ids=None):
@@ -963,6 +964,8 @@ class Session:
                         self.helper.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
                 await self.stop()
+                if self.scheduler is not None and d.get("scope") == "escape":
+                    await self.scheduler.stopped(self)
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
             case "routines.set":
@@ -971,6 +974,8 @@ class Session:
                 self.routines = routines.catalog(d)
             case "learned.set":
                 await self.change_learned(d)
+            case "schedule.set":
+                await self.change_schedule(d)
             case "handover.reply":
                 key, why = d.get("request_id"), d.get("reason")
                 if not self.browser or not isinstance(key, str) or why not in (None, "off", "busy", "failed"):
@@ -1288,14 +1293,23 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, spoken=None):
+    async def start(
+        self, text, mode=None, provider=None, decider=None, key=None, user=False, spoken=None, scheduled=False
+    ):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
-        remember them. Live delegation, MCP clients and model-added tasks are not."""
+        remember them. Live delegation, MCP clients and model-added tasks are not.
+        scheduled=True: its time has come, so words about a time are not read again."""
         self.idle()
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
+        # Only the person's own words in the app that started the brain make,
+        # list or cancel anything scheduled.
+        if user and self.scheduler is not None and provider is None:
+            phrase = schedule.parse(text, self.scheduler.clock.wall())
+            if phrase is not None and not (scheduled and phrase.kind != "watch") and self.scheduler.takes(self, phrase):
+                return self.start_schedule(text, phrase, key, spoken)
         if (mode or self.mode) == "browser":
             return self.start_in_browser(text, key, user, spoken)
         routine = None
@@ -1681,6 +1695,30 @@ class Session:
             return
         await self.emit("learned.list", **switches, learned=[r.wire() for r in rows])
 
+    async def change_schedule(self, d):
+        """schedule.set: cancel a row, submit a due request, or just the list."""
+        if self.scheduler is None:
+            raise ValueError("scheduling unavailable")
+        cancel, run = d.get("cancel"), d.get("run")
+        if set(d) - {"cancel", "run"} or (cancel is not None and run is not None):
+            raise ValueError("invalid schedule.set")
+        if run is not None:
+            if type(run) is not int:
+                raise ValueError("invalid schedule.set")
+            return await self.scheduler.requested(self, run)
+        if cancel is not None:
+            if cancel != "all" and type(cancel) is not int:
+                raise ValueError("invalid schedule.set")
+            every = cancel == "all"
+            phrase = schedule.Phrase("cancel", what="all", number=0 if every else cancel, every=every)
+            if every or cancel > 0:
+                try:
+                    await self.scheduler.apply(self, phrase)
+                except schedule.ScheduleError as exc:
+                    await self.emit("error", code="schedule", message=str(exc))
+                    return
+        await self.emit("schedule.list", items=self.scheduler.rows())
+
     async def task_crashed(self, t, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
         message = f"Task failed: {error_text(exc)}"[:300]
@@ -1723,6 +1761,37 @@ class Session:
         self.current = t.id
         self.added = None  # over in a moment
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
+        return self.describe(t)
+
+    def start_schedule(self, text, phrase, key, spoken):
+        """Keep, list or cancel what was asked (schedule.py). Nothing runs and
+        no model is called, so the task is over at once."""
+        t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
+        self.user_tasks.add(t.id)
+        self.begin_run(t, instant=True, spoken=spoken)
+        self.stopped.discard(t.id)
+        self.asked.discard(t.id)
+        self.current = t.id
+        self.added = None
+
+        async def run():
+            try:
+                await self.publish_tasks()
+                said = await self.scheduler.apply(self, phrase)
+                self.tasks.note(said, t.id)
+                await self.emit("say", text=said)
+            except asyncio.CancelledError:
+                await self._cancelled_job(t)
+                raise
+            except schedule.ScheduleError as exc:
+                self.stopped.add(t.id)
+                self.tasks.note(str(exc), t.id)
+                await self.emit("error", code="schedule", message=str(exc))
+            except Exception as exc:
+                await self.task_crashed(t, exc)
+            await self.finish_instant(t)
+
+        self.job = asyncio.create_task(run())
         return self.describe(t)
 
     def pointer_px(self, frame):
