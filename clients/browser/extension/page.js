@@ -210,6 +210,19 @@
       return true;
     }
 
+    function hide(el, dx, dy) {
+      const r = shift(el.getBoundingClientRect(), dx, dy);
+      if (area(r)) secrets.push([r.left, r.top, r.right, r.bottom]);
+    }
+    // What is not walked into is still in the picture.
+    function hideWithin(el, dx, dy) {
+      for (const root of [el, el.shadowRoot])
+        for (const c of root?.querySelectorAll("*") || []) {
+          if (secret(c)) hide(c, dx, dy);
+          else if (c.shadowRoot) hideWithin(c, dx, dy);
+        }
+    }
+
     function walk(node, dx, dy) {
       if (node.nodeType === 3) {
         const s = node.data.replace(/\s+/g, " ");
@@ -223,8 +236,7 @@
         return;
       }
       if (secret(el)) {
-        const r = shift(el.getBoundingClientRect(), dx, dy);
-        if (area(r)) secrets.push([r.left, r.top, r.right, r.bottom]);
+        hide(el, dx, dy);
         say(" (a field only the user may fill) ");
         return;
       }
@@ -254,6 +266,7 @@
       const listed = role && !past && r.top < H && area(r) > 0 && control(el, role, dx, dy);
       // A big "control" is really a part of the page: keep reading inside it.
       const whole = listed && (role !== "AXButton" && role !== "AXRow" || shownText(el).length < 120);
+      if (whole) hideWithin(el, dx, dy);
       if (!whole && tag !== "select" && tag !== "textarea")
         for (const c of el.shadowRoot ? el.shadowRoot.childNodes : el.childNodes) walk(c, dx, dy);
       if (/^(td|th)$/.test(tag)) say(" | ");

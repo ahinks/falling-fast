@@ -30,6 +30,7 @@ const PAGES = {
   door: `<label>Secret word <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p>`,
   numbers: `<body style="margin:0"><input autocomplete="billing cc-number" value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0">`,
   shadowed: `<body style="margin:0"><div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML='<input autocomplete=cc-number value=4111111111111111 style="width:500px;height:100px;font-size:40px;border:0">'</script>`,
+  wrapped: `<body style="margin:0"><div onclick="" style="width:600px;height:300px"><input autocomplete=cc-number value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0"></div>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -502,6 +503,11 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     const frame = (await page("outer")).frames().find((f) => f.url().includes("door"));
     assert.equal(await frame.inputValue("#pw"), "hunter2");
+  },
+  async "blacks out a card field inside a clickable box"() {
+    await start([`open "${at("wrapped")}"`, 'say "Over to you."']);
+    await finished();
+    await blackAt(250, 120);
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());
