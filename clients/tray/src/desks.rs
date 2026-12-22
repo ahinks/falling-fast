@@ -70,14 +70,15 @@ impl Desks {
         Err("There is no desktop of its own on this system.".into())
     }
 
-    /// Close `id`'s desktop with every app on it.
+    /// Close `id`'s desktop with every app on it. The entry stays: a session
+    /// may still hold it and start it again, and that one must be found here.
     pub fn close(&self, id: AssistantId) {
         #[cfg(target_os = "linux")]
-        if let Some(desk) = self.map().remove(&id) {
+        if let Some(desk) = self.map().get(&id) {
             desk.close();
         }
         #[cfg(not(target_os = "linux"))]
-        self.map().remove(&id);
+        let _ = id;
     }
 
     /// Close them all and wait for it (the app is quitting).
@@ -142,6 +143,16 @@ mod tests {
             assert_eq!(base64(plain.as_bytes()), coded);
         }
         assert_eq!(base64(&[0xff, 0xef, 0xbe]), "/+++");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_closed_desktop_stays_the_one_its_sessions_use() {
+        let desks = Desks::default();
+        let held = desks.map().entry(AssistantId(1)).or_default().clone();
+        desks.close(AssistantId(1));
+        let next = desks.map().entry(AssistantId(1)).or_default().clone();
+        assert!(Arc::ptr_eq(&held, &next));
     }
 
     #[test]

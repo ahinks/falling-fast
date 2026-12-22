@@ -468,6 +468,38 @@ fn a_request_that_began_with_the_wake_phrase_leaves_the_phrase_out() {
     assert_eq!(brain.texts.lock().expect("texts")[1]["text"], "fast forward the video");
 }
 
+/// The key held while the wake phrase's microphone is open: push to talk
+/// takes over, so a pause no longer ends the request.
+#[test]
+fn push_to_talk_takes_over_from_the_wake_phrase() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, 0.5, true);
+    let closed = Arc::new(AtomicBool::new(false));
+    assert!(h.ui.listen_by_name(Box::new(FakeMic {
+        seconds: 0.5,
+        closed: closed.clone(),
+    })));
+    h.ui.listen();
+    assert!(h.ui.listening() && !h.ui.listening_by_name(), "the key decides now");
+    assert!(closed.load(Ordering::SeqCst));
+    assert_eq!(h.devices.opened.load(Ordering::SeqCst), 1);
+}
+
+/// A session replaced while it turns speech into words takes them with it:
+/// that is said, and nothing keeps waiting for them.
+#[test]
+fn words_lost_with_a_replaced_session_are_not_waited_for() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, 0.5, true);
+    h.talk(); // The brain has not answered yet.
+    assert!(h.ui.set_mode(Mode::Guide, false));
+    assert_eq!(h.ui.refusal(), Some(STOPPED_LISTENING));
+    assert!(h.ui.listen_by_name(Box::new(FakeMic {
+        seconds: 0.5,
+        closed: Arc::default(),
+    })));
+}
+
 #[test]
 fn spoken_requests_carry_their_transcript_and_speech_alone_keeps_its_row() {
     let brain = Brain::start();
