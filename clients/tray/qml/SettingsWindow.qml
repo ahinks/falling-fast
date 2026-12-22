@@ -546,6 +546,16 @@ Item {
                 onToggled: on => settings.changed("start_at_login", on ? "true" : "false")
             }
 
+            GlassToggle {
+                objectName: "shakeToOpen"
+                Layout.fillWidth: true
+                visible: settings.view.can_shake || false
+                theme: settings.theme
+                label: "Shake the mouse to open"
+                checked: settings.view.shake_to_open || false
+                onToggled: on => settings.changed("shake_to_open", on ? "true" : "false")
+            }
+
             // ---------------------------------------------------------- Safety
             Heading {
                 text: "Safety"

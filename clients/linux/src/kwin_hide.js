@@ -102,7 +102,7 @@ function tick() {
 workspace.windowAdded.connect(watch);
 workspace.windowRemoved.connect(forget);
 all();
-timer.interval = 1000;
+timer.interval = 3000;
 timer.timeout.connect(tick);
 timer.start();
 tick();

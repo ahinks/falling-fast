@@ -233,6 +233,7 @@ impl SettingsController {
             "look": serde_json::to_value(s.look).unwrap_or(Value::Null),
             "confirm_countdown_s": s.confirm_countdown(),
             "start_at_login": s.start_at_login,
+            "shake_to_open": s.shake_to_open,
             "drive_consent": s.drive_consent,
             "drive_platform": drive_platform,
             "banner": self.banner(s),
@@ -388,6 +389,7 @@ impl SettingsController {
             }
             "hidden_apps" => s.hidden_apps = privacy::app_list(value).join(", "),
             "speak_replies" => s.speak_replies = on(),
+            "shake_to_open" => s.shake_to_open = on(),
             "confirmations" => s.confirmations = on(),
             "hard_blocks" => s.hard_blocks = on(),
             "offline_check" => s.offline_check = on(),
@@ -1234,7 +1236,7 @@ mod tests {
         let c = SettingsController::new(Secrets::in_memory()).with_mcp("/usr/bin/fallingfast".into(), 8766);
         assert_eq!(
             c.copy_text("claude-code").unwrap(),
-            "claude mcp add fallingfast -- /usr/bin/fallingfast mcp"
+            "claude mcp add --scope user fallingfast -- /usr/bin/fallingfast mcp"
         );
         assert!(
             c.copy_text("codex")

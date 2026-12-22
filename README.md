@@ -30,7 +30,7 @@ It runs up to three assistants at once, works with the AI you pick, and shows wh
 > [!IMPORTANT]
 > **This is a preview.** The automatic tests pass, but nobody has finished the [real desktop checklist](clients/tray/CHECKLIST.md) yet, on KDE or on Windows. Drive mode, which moves your real mouse, stays locked until that is done.
 
-**Jump to:** [Install](#install) · [First five minutes](#first-five-minutes) · [Features](#features) · [How it works](#how-it-works) · [Token use](#token-use-and-speed) · [Safety](#safety) · [Compared](#compared) · [Credits](#credits)
+**Jump to:** [Install](#install) · [First five minutes](#first-five-minutes) · [Use it from another AI (MCP)](#use-it-from-another-ai-mcp) · [Features](#features) · [How it works](#how-it-works) · [Token use](#token-use-and-speed) · [Safety](#safety) · [Compared](#compared) · [Credits](#credits)
 
 ## Install
 
@@ -70,6 +70,58 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 </p>
 
 > The pictures on this page are drawn from the app's own interface code, with made-up requests and numbers. They are not photos of a finished run.
+
+## Use it from another AI (MCP)
+
+**Only here for this? You can skip the rest of the page.** Falling Fast is also an MCP server: it gives eyes, hands and safety checks to an AI you already use. Any app that speaks MCP can use it, with any model behind it, in the cloud or on your own computer.
+
+**1. Install Falling Fast** ([above](#install)) and keep it open. It is what sees the screen, clicks and asks you first. Without it, other AIs only get a dry run.
+
+**2. Add it to your AI**
+
+| Your AI | How |
+|---|---|
+| **Claude Code** | `claude mcp add --scope user fallingfast -- fallingfast mcp` |
+| **Codex** | `codex mcp add fallingfast -- fallingfast mcp` |
+| **Gemini CLI** | `gemini mcp add -s user fallingfast fallingfast mcp` |
+| **VS Code** | `code --add-mcp '{"name":"fallingfast","type":"stdio","command":"fallingfast","args":["mcp"]}'` |
+| **Hermes** | `hermes mcp add fallingfast --command fallingfast --args mcp` |
+| **Claude Desktop** | Settings, Developer, Edit Config. Paste the block below and restart it |
+| **LM Studio** | Program, Install, Edit mcp.json. Paste the block below |
+| **Cursor** | Paste the block below in `.cursor/mcp.json` in your project |
+| **Any other** | Give it the command `fallingfast` with the argument `mcp` |
+
+```json
+{ "mcpServers": { "fallingfast": { "command": "fallingfast", "args": ["mcp"] } } }
+```
+
+**On Windows**, use the copy buttons in Settings, under **Other AIs**: they fill in the full path, which these apps need there. **Apps that want a web address** instead of a command get one from the same page: turn on **HTTP server for other apps**. It answers only on your own computer and only with its token, so web apps such as ChatGPT cannot reach it. **If the command is not found**, write its full path instead (`command -v fallingfast` shows it).
+
+**3. Add the skill.** It is one file that teaches your AI to use this well: hand over whole jobs, work in the browser side by side, wait without asking again and again, and look at a picture only when words are not enough.
+
+| Your AI | How |
+|---|---|
+| **Claude Code** | Settings, Other AIs, **Add the skill to Claude Code** |
+| **Codex, Gemini CLI, VS Code** | Copy the folder [`skills/falling-fast`](skills/falling-fast) into `~/.agents/skills/` |
+| **Hermes** | `hermes skills install ahinks/falling-fast/skills/falling-fast` |
+| **Claude Desktop** | Zip that folder and upload it as a skill |
+| **No skills?** | Paste [the file](skills/falling-fast/SKILL.md) into its instructions |
+
+**4. Ask it.** For example: "Use Falling Fast to clear my finished downloads in Firefox."
+
+**It can work in two ways, and your AI may mix them:**
+
+| | Hand the job over | Steer it itself |
+|---|---|---|
+| **What happens** | Your AI says what it wants once. A small or local model you picked in Falling Fast does the steps | Your AI reads a list of buttons and fields, and says which to press |
+| **Extra key or model** | A local model (free) or a cheap cloud one | **None** |
+| **Your AI needs vision** | No | No, in apps that name their buttons. Turn on Private or Background |
+| **What your AI reads** | About 113 tokens for a browser task, instead of 4,983 | A short list at every step |
+| **Best for** | Longer jobs, and up to three browser tasks at once | One or two steps, or no second model |
+
+You stay in charge either way. Falling Fast asks you, not the other AI, before it sends, pays or deletes. Working in your browser is off until you allow it in the side panel.
+
+We tested the server with a real MCP client, a real window on Linux and no key at all. We have not run every app in the tables: those lines follow each app's own documentation. [All tools and details](docs/manual.md#use-it-from-other-agents-mcp)
 
 ## Features
 
@@ -140,8 +192,8 @@ It is new and off until you turn it on. We tested it with a small test app, not 
 - **Cloud models.** OpenAI, Anthropic, Gemini, OpenRouter and DeepSeek, with your own key.
 - **Local models.** Ollama, LM Studio, vLLM or any OpenAI-compatible server.
 - **Local first, cloud only when stuck.** Let a free model on your own computer do the work, and choose a stronger one that takes over when it gets stuck or cannot answer. You pay for the stronger one only on those tasks. Off until you choose who takes over. [How it works](docs/manual.md#a-stronger-model-when-yours-gets-stuck)
-- **A small local pointer.** Dexter-1 or a small vision model can find the button to click on your own hardware. Settings downloads either one, says the size first, and Auto times what you have and picks.
-- **Other AIs.** Claude Code, Codex, Cursor and [Hermes](docs/manual.md#hermes-agent) can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs. The included [skill](skills/falling-fast/SKILL.md), one button away for Claude Code, teaches them to hand over whole tasks, so the big model directs and a small or local one does the clicking.
+- **A small local pointer.** Dexter-1 or a small vision model can find the button to click on your own hardware. Settings downloads either one, says the size first, and Auto times what you have and picks. It is asked only when it has to be: a button the app lists by name is pressed straight from that list, with no model and no wait. If the pointer gets too slow because your computer is busy, the task goes on without it.
+- **Other AIs.** Claude Code, Codex, Gemini CLI, Hermes, LM Studio and any other app with MCP can use Falling Fast, behind the same safety checks. [How to set it up](#use-it-from-another-ai-mcp)
 
 **Made to look at home**
 - **Liquid Glass or Smoked glass**, following your desktop's light or dark setting. The text is tested for contrast of at least 4.5 to 1, over busy wallpapers too.
@@ -185,7 +237,7 @@ What keeps it low:
 - **Claude models read the standing instructions from the cache**, and skip the hidden thinking step where the model allows it.
 - **Waiting is free.** For a download, a build or a slow page, the model says what to wait for once. Falling Fast watches for it by itself, up to ten minutes, with no model calls in between.
 - **Later, or when something happens.** "remind me in 20 minutes to call Ana" and "every weekday at 9 run workflow report" wait without a model. The tray lists them with a cancel button and shows a notification. [How it works](docs/manual.md#later-or-when-something-happens)
-- **A big model can hand the whole task over.** With the skill, Claude Code and others read about 113 tokens for a browser task, where the steps themselves are about 4,984. Over 21 tasks that is 96% less reading for the big model, with the skill and tool list counted in. The small or local model reads the steps instead, and this was measured with a script in its place, so it does not say how often a real one succeeds. [Numbers](BENCHMARKS.md#handing-a-browser-task-over)
+- **A big model can hand the whole task over.** With the skill, Claude Code and others read about 113 tokens for a browser task, where the steps themselves are about 4,983. Over 21 tasks that is 95% less reading for the big model, with the skill and tool list counted in. The small or local model reads the steps instead, and this was measured with a script in its place, so it does not say how often a real one succeeds. [Numbers](BENCHMARKS.md#handing-a-browser-task-over)
 - **Small jobs on copied text cost nothing.** Copy a column and say "add up what I copied". Also: tidy JSON, turn a table into CSV, sort lines, remove duplicates, count words. No model sees the text. [All of them](docs/manual.md#work-on-what-you-copied)
 - **A marked part costs a fraction of the screen.** A box of 420 by 140 pixels is about 180 tokens. The whole screen at 1280 by 800 is 1,334, plus the list of its controls. Both by Anthropic's published rule for pictures.
 - **No repeat checks.** When the screen has not changed since the last "is it done?" check, that answer is used again. In Linux browsers and GTK apps, clicking into or typing one line in an ordinary text field is checked on your computer, without a model. KDE and Windows apps do not say which fields hold one line, so those still ask.

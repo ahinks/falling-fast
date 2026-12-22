@@ -90,6 +90,8 @@ pub struct Settings {
     pub start_at_login: bool,
     pub look: Look,
     pub speak_replies: bool,
+    /// Shaking the mouse opens the popover (Windows and X11).
+    pub shake_to_open: bool,
     pub drive_consent: bool,
     pub local: LocalServer,
     pub pointer: PointerMode,
@@ -119,6 +121,7 @@ impl Default for Settings {
             daily_cap_usd: 0.0,
             ptt_key: "Ctrl+Space".into(),
             start_at_login: false,
+            shake_to_open: false,
             look: Look::default(),
             speak_replies: true,
             drive_consent: false,

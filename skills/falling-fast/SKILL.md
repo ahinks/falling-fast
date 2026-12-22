@@ -55,8 +55,22 @@ Leave `provider` out: the user's own choice in Settings is the default. Name one
 | You need | Use | Cost to you |
 |---|---|---|
 | A yes or no, or a choice, about the screen | `fallingfast_decide` | a few words |
+| What an app's buttons and fields say | `fallingfast_observe(picture=false)` | a short list |
 | To see it yourself | `fallingfast_observe` | a full screenshot |
 | One exact action you already know | `fallingfast_act` | one line |
+
+## Steer it yourself, without a second model
+
+When `fallingfast_run_task` says there is no key, or the job is one or two steps in one app, do it yourself. No model but you is used, and you need no vision:
+
+```
+fallingfast_observe(picture=false)      -> #1 field "Name" @208,41   #2 button "Save" @208,125
+fallingfast_act(lines=['type #1 "Ada"', 'press #2'])
+fallingfast_observe(picture=false)      -> check that it worked
+```
+
+- The list needs one app: the user turns on Private or Background in Falling Fast. Without a list, observe with the picture and use coordinates.
+- The numbers belong to the newest list. Look again after anything that changes the app.
 
 ## Limits that are not yours to change
 

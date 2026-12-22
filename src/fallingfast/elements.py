@@ -166,6 +166,11 @@ class ElementTable:
     def __len__(self) -> int:
         return len(self.elements)
 
+    def same(self, n: int, other: "ElementTable | None") -> bool:
+        """#n is the same control in both: the same kind with the same name."""
+        a, b = self.get(n), other.get(n) if other else None
+        return bool(a and b) and (a["role"], element_name(a)) == (b["role"], element_name(b))
+
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)
 

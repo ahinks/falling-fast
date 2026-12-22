@@ -218,6 +218,12 @@ def timed_out(text: str) -> bool:
     return "Timeout" in text or "timed out" in text or "time limit" in text
 
 
+# `observe` without a picture, where no app's controls are listed.
+NO_LIST = (
+    "no list of controls here: it needs one app, so ask the user to turn on Private or Background "
+    "in Falling Fast, or observe with picture true"
+)
+SEE_ACT_S = 1.0  # `observe` right after `act`: how long the picture of the result may take
 MAX_WAIT_S = 50  # MCP wait_s: under the 60 s after which many clients give up on a tool call
 
 
@@ -410,6 +416,8 @@ class Session:
         self.ax_windows = []  # target window rects from the last ax.result, frame px
         self.ax_frame = None  # [w, h] of the frame those rects belong to
         self.elements = ElementStore()  # accessibility element tables (ax.elements)
+        self.acted_at = None  # when an MCP `act` ended: the next `observe` shows what came of it
+        self.listed = None  # the table the last `observe` gave out: what an MCP client's #N means
         # Acting modes: earlier tasks and how they ended, oldest first, so
         # "make it bigger" or "go back to the game" means something. Part of
         # the user's Memory: kept only while memory is on (memory.set with
@@ -2401,14 +2409,24 @@ class Session:
                 if not await self.ring.wait_first():
                     raise ValueError("no screen frame")
                 await self.fresh()
+                acted, self.acted_at = self.acted_at, None
+                if acted is not None:
+                    # A screen that did not change may send nothing: then the newest picture is right.
+                    await self.ring.wait_for(lambda f: f.t > acted, SEE_ACT_S)
                 f = self.ring.newest()
-                return dict(
-                    jpeg=f.b64(),
-                    seq=f.seq,
-                    label=self.status,
-                    mode=self.mode,
-                    tasks=await self.call("tasks"),
-                )
+                table = await self.elements.wait_for(f.seq, f.width, f.height) if self.reads_elements else None
+                self.listed = table
+                seen = dict(seq=f.seq, label=self.status, mode=self.mode, tasks=await self.call("tasks"))
+                if table is not None:
+                    seen["app"] = self.target_app or None
+                    seen["controls"] = table.lines()
+                    if table.truncated:
+                        seen["more"] = True
+                if args.get("picture", True):
+                    seen["jpeg"] = f.b64()
+                elif table is None:
+                    seen["note"] = NO_LIST
+                return seen
             case "tasks":
                 return [self.describe_mcp(t) for t in self.tasks.list()]
             case "task_status":
@@ -2448,7 +2466,7 @@ class Session:
 
                 async def act():
                     await self.fresh()
-                    return await self.brain().raw(args["lines"])
+                    return await self.brain().raw(args["lines"], listed=self.listed)
 
                 self.job = asyncio.create_task(act())
                 try:
@@ -2458,6 +2476,7 @@ class Session:
                         raise
                     raise ValueError("interrupted") from None
                 finally:
+                    self.acted_at = self.clock.now()
                     await self.label("Listening")
             case "decide":
                 # The newest frames go to the decider's model: the menu bar

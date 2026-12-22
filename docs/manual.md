@@ -117,6 +117,10 @@ In the tray, press the button with four corners in the ask field and drag a box 
 - **The popover closes for a moment** when you send, so that it is not in the picture. On Windows it never is.
 - **Not in Browser mode or on a desktop of its own**: those do not work from your screen. On Wayland it needs a desktop with the layer shell, such as KDE Plasma. GNOME has none.
 
+## Shake the mouse to open
+
+Off by default. Turn on "Shake the mouse to open" in Settings, then move the mouse quickly left and right a few times. It needs Windows or X11: on Wayland an app is not told where the pointer is, so the switch is not shown there. Use the shortcut instead.
+
 ## Work on what you copied
 
 Copy something, open Falling Fast and say or type one of these. It happens on your computer with no model, and the result goes back on the clipboard.
@@ -172,7 +176,7 @@ You can ask for something at a time, or ask to be told about something on screen
 Claude Code:
 
 ```bash
-claude mcp add fallingfast -- fallingfast mcp
+claude mcp add --scope user fallingfast -- fallingfast mcp
 ```
 
 Codex (`~/.codex/config.toml`):
@@ -228,10 +232,10 @@ Tools:
 
 | Tool | What it does |
 |---|---|
-| `fallingfast_observe` | Latest screen frame plus label, mode and tasks |
-| `fallingfast_run_task` | Hand over a task (`text`, `mode`, optional `provider` and `decider`). `wait_s` (up to 50) returns the outcome in the same call; without it you get a task id. `place`: `browser` runs it in the user's browser, if they allow it |
+| `fallingfast_observe` | What is on the screen: mode, label, tasks, and one app's buttons and fields as a numbered list when Private or Background is on. The screenshot comes with it unless `picture` is `false`, which costs far fewer tokens and works for models without vision. Right after `fallingfast_act` it waits up to a second for the result to show |
+| `fallingfast_run_task` | Hand over a task to the model chosen in Falling Fast (`text`, `mode`, optional `provider` and `decider`). `wait_s` (up to 50) returns the outcome in the same call; without it you get a task id. `place`: `browser` runs it in the user's browser, if they allow it |
 | `fallingfast_task_status`, `fallingfast_tasks` | Follow one task (`wait_s` waits for its end) or list them |
-| `fallingfast_act` | Send command lines, validated and passed through the safety gate |
+| `fallingfast_act` | Run command lines without asking any model, for example `press #2` or `type #1 "Ada"`, each through the safety gate. A number that now means another control is refused |
 | `fallingfast_decide` | Ask the decision model typed questions about the current frame |
 | `fallingfast_point` | Hand one mouse step (`Click the "Apply" button`) to the optional pointer lane |
 | `fallingfast_stop` | Stop the planner and cancel pending commands |
@@ -303,6 +307,8 @@ To remove a downloaded model, run `fallingfast speech-model remove <model>`, for
 Keys are read from environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, ...) at call time and never written to disk. Use another variable name with `--key-env anthropic=MY_CLAUDE_KEY`. See `.env.example`.
 
 Pointer lane (optional): with `FALLINGFAST_POINTER=dexter` and `FALLINGFAST_DEXTER_URL=ws://host:port/ws` pointing at a running Dexter-1 server, the planner can write `point "Click the \"Apply\" button"` and a small pointer model finds the target. The clicks, scrolls and drags it returns go through the same safety gate and modes. It only sees frames of the one app the client targets. On an M1 Pro (MLX) a step takes about 0.95 s; a 4090-class GPU is built for about 0.13 s. `fallingfast doctor` checks the connection. The instruction text and the app's frames go to that server: for a remote one use `wss://` or an SSH tunnel and set `DEXTER_SERVER_KEY` (server) and `FALLINGFAST_DEXTER_KEY` (Falling Fast); `ws://` to another host is refused unless `FALLINGFAST_DEXTER_ALLOW_CLEARTEXT=1`.
+
+The pointer model is only asked for what the app does not say itself. `Click the "Apply" button` is pressed from the app's own list when exactly one control there is called that. A click that lands up to 12 pixels beside the only checkbox there, when a checkbox was meant, goes to the checkbox. When the pointer runs out of its 20 seconds, it is not asked again in that task. `scripts/dexter_here.py` measures all of this on your computer, the second half with an everyday load running beside it.
 
 **Text first.** With `FALLINGFAST_TEXT_FIRST=auto` (the default), an app's turn goes to the model without its screenshot when a pointer lane is set up and the app's own list of controls says enough: it is whole, and at least five controls and 80% of them have a name. The model gets the picture when it writes `inspect`, and after something it did failed or changed nothing. `on` does that without a pointer too, `off` never.
 

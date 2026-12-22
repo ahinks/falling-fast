@@ -87,7 +87,7 @@ pub fn snippet(client: McpClient, fallingfast: &[String]) -> String {
         .join(", ");
     match client {
         McpClient::ClaudeCode => format!(
-            "claude mcp add fallingfast -- {} {}",
+            "claude mcp add --scope user fallingfast -- {} {}",
             shell_word(program),
             args.join(" ")
         ),
@@ -299,7 +299,7 @@ mod tests {
         let command = &line(&[python, "-I", "-B", "-m", "fallingfast.cli"]);
         assert_eq!(
             snippet(McpClient::ClaudeCode, command),
-            format!(r#"claude mcp add fallingfast -- "{python}" -I -B -m fallingfast.cli mcp"#)
+            format!(r#"claude mcp add --scope user fallingfast -- "{python}" -I -B -m fallingfast.cli mcp"#)
         );
         let codex: toml::Value = toml::from_str(&snippet(McpClient::Codex, command)).unwrap();
         let cursor: serde_json::Value = serde_json::from_str(&snippet(McpClient::Cursor, command)).unwrap();

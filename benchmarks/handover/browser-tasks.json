@@ -1,13 +1,13 @@
 {
- "skill": 1002,
- "tools": 1327,
+ "skill": 1211,
+ "tools": 1501,
  "tasks": [
   {
    "task": "contact-form",
    "passed": true,
    "steps": 4,
    "instructions": 3140,
-   "pages": 2002,
+   "pages": 1998,
    "pictures": 0,
    "handed_over": 175
   },
@@ -16,7 +16,7 @@
    "passed": true,
    "steps": 4,
    "instructions": 3140,
-   "pages": 1963,
+   "pages": 1967,
    "pictures": 0,
    "handed_over": 151
   },
@@ -25,7 +25,7 @@
    "passed": true,
    "steps": 4,
    "instructions": 3140,
-   "pages": 1565,
+   "pages": 1569,
    "pictures": 0,
    "handed_over": 111
   },
@@ -43,7 +43,7 @@
    "passed": true,
    "steps": 3,
    "instructions": 2355,
-   "pages": 3172,
+   "pages": 3176,
    "pictures": 0,
    "handed_over": 105
   },
@@ -70,7 +70,7 @@
    "passed": true,
    "steps": 3,
    "instructions": 2355,
-   "pages": 1152,
+   "pages": 1149,
    "pictures": 0,
    "handed_over": 125
   },
@@ -97,7 +97,7 @@
    "passed": true,
    "steps": 4,
    "instructions": 3140,
-   "pages": 1237,
+   "pages": 1233,
    "pictures": 2580,
    "handed_over": 95
   },
@@ -106,7 +106,7 @@
    "passed": true,
    "steps": 5,
    "instructions": 3925,
-   "pages": 1616,
+   "pages": 1620,
    "pictures": 0,
    "handed_over": 73
   },
@@ -115,7 +115,7 @@
    "passed": true,
    "steps": 4,
    "instructions": 3140,
-   "pages": 1129,
+   "pages": 1133,
    "pictures": 1290,
    "handed_over": 89
   },
@@ -124,7 +124,7 @@
    "passed": true,
    "steps": 2,
    "instructions": 1570,
-   "pages": 656,
+   "pages": 650,
    "pictures": 0,
    "handed_over": 115
   },
@@ -133,7 +133,7 @@
    "passed": true,
    "steps": 2,
    "instructions": 1570,
-   "pages": 529,
+   "pages": 535,
    "pictures": 0,
    "handed_over": 90
   },
@@ -142,7 +142,7 @@
    "passed": true,
    "steps": 2,
    "instructions": 1570,
-   "pages": 580,
+   "pages": 578,
    "pictures": 0,
    "handed_over": 94
   },
@@ -151,7 +151,7 @@
    "passed": true,
    "steps": 2,
    "instructions": 1570,
-   "pages": 602,
+   "pages": 600,
    "pictures": 0,
    "handed_over": 89
   },
@@ -169,7 +169,7 @@
    "passed": true,
    "steps": 5,
    "instructions": 3925,
-   "pages": 3699,
+   "pages": 3689,
    "pictures": 0,
    "handed_over": 100
   },
@@ -178,7 +178,7 @@
    "passed": true,
    "steps": 5,
    "instructions": 3925,
-   "pages": 1942,
+   "pages": 1933,
    "pictures": 0,
    "handed_over": 128
   },
@@ -187,7 +187,7 @@
    "passed": true,
    "steps": 5,
    "instructions": 3925,
-   "pages": 1834,
+   "pages": 1833,
    "pictures": 0,
    "handed_over": 110
   }

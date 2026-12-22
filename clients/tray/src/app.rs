@@ -27,10 +27,14 @@ mod ffi {
         #[namespace = "fallingfast"]
         #[cxx_name = "clipboardText"]
         fn clipboard_text() -> QString;
+        /// How far right the pointer is; NaN on Wayland. GUI thread only.
+        #[namespace = "fallingfast"]
+        #[cxx_name = "pointerX"]
+        fn pointer_x() -> f64;
     }
 }
 
-pub use ffi::{copy_to_clipboard, new_application};
+pub use ffi::{copy_to_clipboard, new_application, pointer_x};
 
 /// The clipboard for jobs on copied text (`ui::Clip`).
 pub fn clip(put: Option<String>) -> String {

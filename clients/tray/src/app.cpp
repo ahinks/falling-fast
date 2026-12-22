@@ -2,8 +2,10 @@
 
 #include <QtCore/QTimer>
 #include <QtGui/QClipboard>
+#include <QtGui/QCursor>
 #include <QtWidgets/QApplication>
 
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,14 @@ std::unique_ptr<QGuiApplication> trayApplicationNew(const rust::Vec<rust::String
   // fallingfast-tray.desktop entry.
   QGuiApplication::setDesktopFileName(QStringLiteral("fallingfast-tray"));
   return app;
+}
+
+double pointerX()
+{
+  if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return QCursor::pos().x();
 }
 
 QString clipboardText()

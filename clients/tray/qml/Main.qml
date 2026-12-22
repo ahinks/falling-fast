@@ -158,6 +158,15 @@ Window {
         onTriggered: popoverWindow.open("")
     }
 
+    // Only while it is on: nothing asks for the pointer otherwise.
+    Timer {
+        interval: 40
+        repeat: true
+        running: backend.shakeToOpen && !popoverWindow.visible && !popoverWindow.acting
+        onTriggered: if (backend.shaken())
+            popoverWindow.open("")
+    }
+
     Theme {
         id: popoverTheme
         look: backend.look

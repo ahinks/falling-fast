@@ -45,6 +45,7 @@ use crate::pointer_auto::{self, Choice, Timings};
 use crate::secrets::Secrets;
 use crate::settings::{self, AutoPick, Look, PointerMode, Settings};
 use crate::settings_edit::{self, RestartGate, SettingsController};
+use crate::shake::Shake;
 use crate::skill;
 use crate::voice::{self, Voice};
 
@@ -1786,6 +1787,8 @@ pub mod qobject {
         #[qproperty(bool, part_marked, READ, NOTIFY)]
         // This mode works from the screen, so a part can be marked.
         #[qproperty(bool, sees_screen, READ, NOTIFY)]
+        /// Settings: shaking the mouse opens the popover (never on Wayland).
+        #[qproperty(bool, shake_to_open, READ, NOTIFY)]
         type AssistantsModel = super::AssistantsModelRust;
 
         /// Start the brain and the first assistant (once).
@@ -1803,6 +1806,11 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_own_desktop(self: Pin<&mut AssistantsModel>, on: bool);
+
+        /// Asked many times a second while `shake_to_open`: true once when
+        /// the mouse was shaken.
+        #[qinvokable]
+        fn shaken(self: Pin<&mut AssistantsModel>) -> bool;
 
         /// Take a new picture for `desk_view`, off the GUI thread. QML asks
         /// each second while someone looks at it.
@@ -2029,6 +2037,8 @@ pub struct AssistantsModelRust {
     scheduled: QString,
     part_marked: bool,
     sees_screen: bool,
+    shake_to_open: bool,
+    shake: Shake,
     ui: Option<Assistants>,
     /// From the start: applies changed Settings, lists apps.
     settings_changed: Option<SettingsChanged>,
@@ -2091,6 +2101,8 @@ impl Default for AssistantsModelRust {
             scheduled: QString::from("[]"),
             part_marked: false,
             sees_screen: false,
+            shake_to_open: false,
+            shake: Shake::default(),
             ui: None,
             settings_changed: None,
             brain_changed: None,
@@ -2333,6 +2345,11 @@ impl qobject::AssistantsModel {
             ui.set_private(on);
         }
         self.publish();
+    }
+
+    fn shaken(mut self: Pin<&mut Self>) -> bool {
+        let now = self.clock.elapsed().as_secs_f64();
+        self.as_mut().rust_mut().shake.at(crate::app::pointer_x(), now)
     }
 
     fn set_own_desktop(mut self: Pin<&mut Self>, on: bool) {
@@ -2607,10 +2624,16 @@ impl qobject::AssistantsModel {
 
     /// Sends the Settings window its view (nothing while it is closed).
     fn publish_settings(mut self: Pin<&mut Self>) {
+        let shake = self.settings.shake_to_open && !crate::app::pointer_x().is_nan();
+        if self.shake_to_open != shake {
+            self.as_mut().rust_mut().shake_to_open = shake;
+            self.as_mut().shake_to_open_changed();
+        }
         let json = if self.window_open {
             let mut view = self.controller.view(&self.settings, self.drive_platform);
             view["engines"] = self.engines.view(&self.settings);
             view["hidden_apps_note"] = serde_json::json!(settings_edit::hidden_apps_note(platform::hiding()));
+            view["can_shake"] = serde_json::json!(!crate::app::pointer_x().is_nan());
             view["learned"] = serde_json::json!(self.ui.as_ref().and_then(Assistants::learned));
             view.to_string()
         } else {

@@ -76,7 +76,11 @@ mod tests {
     fn slow_small_or_one_way_movement_does_not() {
         assert_eq!(shakes(zigzag(300.0, 12), 0.12), 0, "slow back and forth");
         assert_eq!(shakes(zigzag(60.0, 12), 0.04), 0, "small");
-        assert_eq!(shakes((0..50).map(|i| f64::from(i) * 60.0), 0.04), 0, "across the screen");
+        assert_eq!(
+            shakes((0..50).map(|i| f64::from(i) * 60.0), 0.04),
+            0,
+            "across the screen"
+        );
         assert_eq!(shakes(zigzag(300.0, 3), 0.04), 0, "there and back");
     }
 }

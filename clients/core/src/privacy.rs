@@ -177,7 +177,7 @@ pub const HIDE_FAILED: &str = "no picture sent: the window list could not be rea
 
 /// A black box stays this long after a window left a place: a capture may
 /// still hold the screen as it was a moment before.
-const HIDE_LINGER: Duration = Duration::from_secs(3);
+const HIDE_LINGER: Duration = Duration::from_secs(1);
 
 /// The comma-separated names of Settings.
 pub fn app_list(text: &str) -> Vec<String> {
@@ -289,7 +289,8 @@ pub fn hidden_parts(windows: &[Stacked]) -> Vec<[f64; 4]> {
 /// between is painted too.
 #[derive(Debug, Default)]
 pub struct HideFilter {
-    last: Option<(Instant, Vec<[f64; 4]>)>,
+    /// Where hidden windows were, and when they were last there.
+    last: Vec<([f64; 4], Instant)>,
 }
 
 impl HideFilter {
@@ -304,22 +305,19 @@ impl HideFilter {
         grab: impl FnOnce() -> Result<T, String>,
     ) -> Result<(T, Vec<[f64; 4]>), String> {
         if hide.is_empty() {
-            self.last = None;
+            self.last.clear();
             return Ok((grab()?, Vec::new()));
         }
         let failed = |why: String| format!("{HIDE_FAILED} ({why})");
         let before = hidden_parts(&list().map_err(failed)?);
         let picture = grab()?;
         let now = hidden_parts(&list().map_err(failed)?);
-        let mut rects = before;
-        if let Some((at, last)) = &self.last
-            && at.elapsed() < HIDE_LINGER
-        {
-            rects.extend(last);
+        self.last.retain(|(_, at)| at.elapsed() < HIDE_LINGER);
+        for rect in before.into_iter().chain(now) {
+            self.last.retain(|(r, _)| *r != rect);
+            self.last.push((rect, Instant::now()));
         }
-        rects.extend(&now);
-        self.last = Some((Instant::now(), now));
-        Ok((picture, rects))
+        Ok((picture, self.last.iter().map(|(r, _)| *r).collect()))
     }
 }
 
@@ -771,9 +769,14 @@ mod tests {
         };
         let (_, rects) = filter.grab(&hide, list, || Ok(())).unwrap();
         assert_eq!(rects, vec![a, b]);
-        // Minimized just now: the next frame may still be the old one.
+        // Minimized just now: the next frames may still show it, a later one not.
+        for _ in 0..3 {
+            let (_, rects) = filter.grab(&hide, || Ok(Vec::new()), || Ok(())).unwrap();
+            assert_eq!(rects, vec![a, b]);
+        }
+        std::thread::sleep(HIDE_LINGER);
         let (_, rects) = filter.grab(&hide, || Ok(Vec::new()), || Ok(())).unwrap();
-        assert_eq!(rects, vec![b]);
+        assert_eq!(rects, Vec::<[f64; 4]>::new());
     }
 
     fn node(role: &str, title: &str, owner: TargetBinding, rect: [i64; 4]) -> AxNode {

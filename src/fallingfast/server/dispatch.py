@@ -697,7 +697,8 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines):
+    async def raw(self, lines, listed=None):
+        """`listed`: the table an MCP client was shown, which its #N refer to."""
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
@@ -707,6 +708,10 @@ class SessionBrain(Brain):
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
+        for c in commands:
+            n = getattr(c, "args", {}).get("el")
+            if n is not None and listed is not None and listed is not table and not listed.same(n, table):
+                raise ValueError(f"#{n} is not what it was in the list you saw: call fallingfast_observe again")
         if any(c.verb == "find" for c in commands) and not self.cfg.browser:
             raise ValueError("find works only on a web page, in the browser")
         if any(c.verb == "until" for c in commands):

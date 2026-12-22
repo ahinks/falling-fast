@@ -5,7 +5,7 @@
 //! this process runs. Other Wayland desktops have no such thing: there
 //! [`works`](KwinHide::works) stays false and nothing is claimed.
 //!
-//! The script asks this process for the list once a second and undoes its
+//! The script asks this process for the list every three seconds and undoes its
 //! work once this process's D-Bus name is gone, so a crash leaves nothing
 //! hidden. Never run against a real KWin: written from KWin's sources.
 
@@ -58,8 +58,8 @@ mod live {
 
     use super::{keys, script};
 
-    /// The script reports every second; this long without one and it is gone.
-    const STALE: Duration = Duration::from_secs(5);
+    /// The script reports every three seconds; this long without one and it is gone.
+    const STALE: Duration = Duration::from_secs(10);
     /// How often a script that is gone (KWin restarted) is loaded again.
     const RETRY: Duration = Duration::from_secs(10);
     const PATH: &str = "/org/fallingfast/Hide";
@@ -107,7 +107,7 @@ mod live {
         HIDE.get()
     }
 
-    /// Start hiding `list` (edits of it count within a second) for as long
+    /// Start hiding `list` (edits of it count within three seconds) for as long
     /// as this process runs. Once per process; returns at once.
     pub fn start(list: HideList) -> &'static KwinHide {
         HIDE.get_or_init(|| {
