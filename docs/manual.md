@@ -91,7 +91,7 @@ It needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed xor
 | **It is not a sandbox** | Apps there run as you, with your files and your network. The safety questions stay the same |
 | **Turning it off closes its apps** | Work that was not saved there is lost. Closing the assistant or quitting Falling Fast does the same |
 | **Some apps allow one copy** | A browser, an Electron app or LibreOffice that is open on your desktop cannot open there too. It says so. For websites use **Browser** |
-| **Not yet** | Keeping and repeating requests, and hardware graphics |
+| **Not yet** | Hardware graphics |
 
 How it works: [own-desktop.md](design/own-desktop.md).
 
