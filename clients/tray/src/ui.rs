@@ -2888,7 +2888,7 @@ impl qobject::AssistantsModel {
         // A download stops too; its thread then removes what it fetched.
         self.engines.dexter_cancel();
         self.engines.small_cancel();
-        if let Some((cancel, _)) = &self.wake_job {
+        if let Some((cancel, _)) = self.as_mut().rust_mut().wake_job.take() {
             cancel.cancel();
         }
         self.as_mut().rust_mut().wake = None;
@@ -2927,6 +2927,7 @@ impl qobject::AssistantsModel {
             "wake" => {
                 if let Some((cancel, _)) = &self.wake_job {
                     cancel.cancel();
+                    self.edit_settings("wake_phrase", "false", false);
                 }
             }
             _ => {}
@@ -3073,7 +3074,7 @@ impl qobject::AssistantsModel {
         let cancel = engines::Cancel::default();
         self.as_mut().rust_mut().wake_message.clear();
         self.as_mut().rust_mut().wake_job = Some((cancel.clone(), "Starting".into()));
-        let qt = self.qt_thread();
+        let (qt, stopped) = (self.qt_thread(), cancel.clone());
         thread::spawn(move || {
             let ticks = qt.clone();
             let result = wake::install(
@@ -3090,9 +3091,13 @@ impl qobject::AssistantsModel {
                 &cancel,
             );
             let _ = qt.queue(move |mut model| {
-                model.as_mut().rust_mut().wake_job = None;
+                if model.as_mut().rust_mut().wake_job.take().is_none() {
+                    return; // the app is quitting
+                }
                 match result {
                     Ok(()) => model.wake_sync(),
+                    // Turned off, then on again before the download had stopped.
+                    Err(_) if stopped.cancelled() && model.settings.wake_phrase => model.wake_install(),
                     Err(why) => {
                         model.as_mut().edit_settings("wake_phrase", "false", false);
                         model.as_mut().rust_mut().wake_message = why;
