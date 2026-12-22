@@ -57,6 +57,7 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 ## 5. Background, Private and three assistants (15 minutes)
 
 - [ ] Private: pick one app. Expect: only that app is seen. Open a second window of the same app and one of another app: neither is acted on.
+- [ ] Open a password manager (in the default list) with another window half over it, then ask "what is on my screen" without Private. Expect: the model cannot read any of the password manager, and does read the window over it. Drag, minimize and restore it and ask again. Repeat with a see-through terminal over it, maximized windows, two screens and scaling. On Plasma 6.6+ Wayland: your own screenshot also lacks it, and has it again within a few seconds of Quit (and after `kill -9` of the tray). On GNOME: Settings says it does not work.
 - [ ] Press the four corners in the ask field, drag a box around some text and ask "what does this say". Expect: the dim layer covers every screen and its panels, Esc closes it, the answer is about the box alone. Repeat on the second screen and with a scaled one, by voice, and with the popover over the box.
 - [ ] Wayland Private: pick an app with one window, then an XWayland app, then a HiDPI screen. Expect: every listed place matches the picture, or no element list at all.
 - [ ] Background: change a text field while you type elsewhere. Expect: your pointer and focus never move.

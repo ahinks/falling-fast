@@ -259,6 +259,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 - **It refuses commands that can wipe or break your computer.** You can turn that off in the same place. Then it asks first, unless you turned asking off too.
 - **Super+Esc stops everything.** This one has no off switch.
 - **Private** limits it to one app: it sees only that app's windows.
+- **Apps you never want the model to see** (password managers to start with) are painted black in pictures of your screen, on Windows and X11. KDE Plasma 6.6 or later on Wayland leaves them out instead. Other Wayland desktops cannot, and Settings says so. [What it does not cover](docs/manual.md#apps-the-model-never-sees).
 - **Your keys** stay in KWallet, GNOME Keyring or Windows Credential Manager, never in a file.
 - **Password fields** are never read.
 
@@ -319,7 +320,8 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Own desktop: try everyday apps on a real computer, then learned requests there and a Windows version
 - [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
 - [ ] Start by voice without a key (wake word), off by default
-- [ ] Hide chosen apps and secrets from every screenshot
+- [ ] Hide chosen apps from screenshots: written for Windows, X11 and KDE Plasma 6.6+, still to be seen working on a real Windows and Plasma desktop
+- [ ] Hide secrets from every screenshot
 - [ ] Undo the last request where the app allows it
 
 ## Credits
