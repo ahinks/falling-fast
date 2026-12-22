@@ -4,6 +4,10 @@
     uv run --no-project scripts/dexter_here.py --on intel      # Intel graphics
     uv run --no-project scripts/dexter_here.py --on nvidia     # or amd (Linux)
 
+The second half runs as the app does, with a made up everyday load beside it:
+half of the processor's threads, each busy half of the time. No computer runs
+Falling Fast alone, so that is the number that counts.
+
 It downloads about 5 GB once (the model is 4.4 GB, the rest is PyTorch) into
 .scratch/dexter here, starts Dexter on this computer only, shows it our own test
 pictures (benchmarks/pointer) and stops it. It never looks at your screen and
@@ -20,6 +24,7 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +65,19 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+@contextmanager
+def everyday_load():
+    """Something like a browser and a call beside it. Our own idea of it, not a measured one."""
+    spin = "import time\nwhile 1:\n t=time.perf_counter()+.05\n while time.perf_counter()<t: pass\n time.sleep(.05)"
+    busy = [subprocess.Popen([sys.executable, "-c", spin]) for _ in range(max(1, (os.cpu_count() or 2) // 2))]
+    try:
+        yield
+    finally:
+        for process in busy:
+            process.kill()
+            process.wait()
 
 
 def main() -> None:
@@ -103,11 +121,12 @@ def main() -> None:
                 time.sleep(1)
         results = []
         for mode in (["--no-hurry"], []):
-            out = HOME / f"result-{args.on}{'-no-hurry' if mode else ''}.json"
-            print("\nHow well it points:" if mode else "\nAs in the app (at most 20 s each):", flush=True)
+            out = HOME / f"result-{args.on}{'-no-hurry' if mode else '-busy'}.json"
+            print("\nHow well it points:" if mode else "\nAs in the app, on a busy computer:", flush=True)
             only = ["--only", args.only] if args.only else []
             bench = [python(brain), "scripts/bench_pointer.py", f"dexter:ws://127.0.0.1:{port}/ws"]
-            run(*bench, *mode, *only, "--note", args.on, "--out", str(out))
+            with nullcontext() if mode else everyday_load():
+                run(*bench, *(mode or ["--app"]), *only, "--note", args.on, "--out", str(out))
             results.append(json.loads(out.read_text(encoding="utf-8")))
     finally:
         dexter.terminate()
@@ -116,7 +135,9 @@ def main() -> None:
     print("\n----- paste this back -----")
     print(f"Dexter on {args.on}, {exact['cpu']}, {sys.platform}")
     print(f"step {exact['median_step_ms']} ms; points right {exact['hits']} of {exact['of']} without hurry")
-    print(f"in the app's time: {live['hits']} of {live['of']}, median {live['median_seconds']} s")
+    asked = sorted(r["seconds"] for r in live["rows"] if r["status"] != "listed")
+    print(f"busy, as in the app: {live['hits']} of {live['of']}, {live['listed']} of them without Dexter")
+    print(f"the others: median {asked[len(asked) // 2] if asked else 0} s, step {live['median_step_ms']} ms")
 
 
 if __name__ == "__main__":

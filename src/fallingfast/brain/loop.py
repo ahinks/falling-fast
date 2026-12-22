@@ -63,6 +63,8 @@ from ..usage import UsageSink, usage_kw
 from ..verdict import LoopGuard
 from ..platforms import resolve_platform
 from . import until
+from ..point.dexter import PointResult
+from ..point.listed import beside, line_for
 from .added import Added
 from .grammar import planner_grammar
 from .prompt import build_context, system_prompt
@@ -541,6 +543,7 @@ class Brain:
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
         self._blip_sleep = asyncio.sleep  # the wait before planning a turn again after a model blip; tests replace it
         self.last_point = None  # PointResult of the last `point` line
+        self.point_too_slow = False  # it ran out of time in this task
         self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
         self._last_turn = self.cfg.max_turns  # the turn this model must finish by
         self.before_turn = None  # async: why no further model turn may start (the daily limit), or None
@@ -1642,6 +1645,15 @@ class Brain:
             )
             self._finish_timing(timing)
             return
+        instruction = cmd.args["text"]
+        listed = line_for(instruction, self.table)
+        if listed is None and self.point_too_slow:
+            timing.dispatched_t = self.clock.now()
+            timing.extra["error"] = "pointer_slow"
+            self.confirmed.append(f"{cmd.raw} (not run: the pointer ran out of time before)")
+            self.feedback.append("The pointer is too slow on this computer right now. Click or press it yourself.")
+            self._finish_timing(timing)
+            return
         sub_index = 0
 
         async def dispatch(line: str) -> bool:
@@ -1649,9 +1661,19 @@ class Brain:
             if self.killswitch.stopped or self.interrupted.is_set():
                 return False
             f = self.ring.newest() or frame
-            sub = parse_line(line, width=f.width, height=f.height)
+            sub = parse_line(line, width=f.width, height=f.height, elements=self.table)
             if not isinstance(sub, Command) or sub.verb == "point":
                 return False
+            if (
+                sub.verb in ("click", "double")
+                and "x" in sub.args
+                and self.table
+                and self.table.fits(f.width, f.height)
+            ):
+                x, y = sub.args["x"], sub.args["y"]
+                if at := beside(instruction, x, y, self.table):
+                    line = line.replace(f"{x} {y}", f"{at[0]} {at[1]}")
+                    sub = parse_line(line, width=f.width, height=f.height)
             sub_index += 1
             now = self.clock.now()
             t = ActionTiming(timing.turn, timing.index, f"{line}  [point {sub_index}]", f.t, now, now, now, now)
@@ -1670,7 +1692,17 @@ class Brain:
                 self.killswitch.trigger(f"{line} inside {cmd.raw} was denied or failed")
             return ok
 
-        instruction = cmd.args["text"]
+        if listed is not None:
+            self.print(f"point: {instruction!r} is on the app's own list")
+            result = PointResult("done" if await dispatch(listed) else "stopped", lines=[listed])
+            timing.dispatched_t = self.clock.now()
+            self.confirmed.append(f"{cmd.raw} ({result.status}: {listed})")
+            if result.status == "stopped":
+                timing.extra["error"] = "point_stopped"
+            self._log("point", instruction=instruction, status=result.status, lines=result.lines, listed=True)
+            self.last_point = result
+            self._finish_timing(timing)
+            return
         self.usage.note_pointer(self.pointer.name)
         self.print(f"point: {instruction!r} -> {self.pointer.name}")
         result = await self.pointer.point(
@@ -1682,6 +1714,7 @@ class Brain:
         )
         timing.dispatched_t = self.clock.now()
         self.usage.add_pointer_result(result)
+        self.point_too_slow = result.status == "timeout"  # waiting that long again helps nobody
         summary = result.summary()
         self.print(f"  {summary}")
         self.confirmed.append(f"{cmd.raw} ({summary})")
@@ -2524,6 +2557,7 @@ class Brain:
         A run that acts holds the acting lock (safety/acting.py) throughout."""
         self._loop = LoopGuard()  # a new run starts the repeat count over
         self._loop_stopped = None
+        self.point_too_slow = False
         self.until = until.Until()
         with self.acting():
             try:

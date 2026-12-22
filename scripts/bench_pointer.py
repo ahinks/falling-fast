@@ -31,9 +31,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from fallingfast.config import Config  # noqa: E402
+from fallingfast.elements import ElementTable  # noqa: E402
 from fallingfast.point import wire  # noqa: E402
 from fallingfast.point.dexter import PRESSES, DexterPointer, PointResult, _cursor_px, _Steps  # noqa: E402
 from fallingfast.point.gestures import Lane, classify  # noqa: E402
+from fallingfast.point.listed import beside, line_for  # noqa: E402
 from fallingfast.point.vlm import VlmPointer, spec_parts  # noqa: E402
 from fallingfast.point.wire import Rect  # noqa: E402
 from fallingfast.types import Frame  # noqa: E402
@@ -116,6 +118,7 @@ async def run(args) -> dict:
     targets = json.loads((FOLDER / "targets.json").read_text(encoding="utf-8"))
     if args.only:
         targets = [t for t in targets if t["page"] == args.only]
+    controls = json.loads((FOLDER / "controls.json").read_text(encoding="utf-8"))
     rows = []
     for t in targets:
         lines: list[str] = []
@@ -124,16 +127,24 @@ async def run(args) -> dict:
             lines.append(line)
             return True
 
+        # The app's own list first, and a click just beside a checkbox set right, as brain/loop.py does.
+        table = ElementTable("t", 1, *SIZE, dict(enumerate(controls[t["page"]], 1))) if args.app else None
+        listed = line_for(t["instruction"], table)
         frames = Still((FOLDER / f"{t['page']}.jpg").read_bytes())
         pointer = pointer_for(args.pointer, args.seconds)
         t0 = time.perf_counter()
-        if args.no_hurry:
+        if listed:
+            el = table.get(int(listed.split("#")[1]))
+            lines.append(f"click {el['x'] + el['w'] // 2} {el['y'] + el['h'] // 2}")
+            r = PointResult("listed")
+        elif args.no_hurry:
             r = await no_hurry(pointer, t["instruction"], frames, dispatch)
         else:
             r = await pointer.point(t["instruction"], frames=frames, dispatch=dispatch, stop_after_press=True)
         press = next((line.split() for line in lines if line.split()[0] in PRESSES), None)
         x, y, w, h = t["box"]
         at = [int(press[1]), int(press[2])] if press else None
+        at = at and list(beside(t["instruction"], *at, table) or at)
         hit = bool(at and press[0] == "click" and x <= at[0] <= x + w and y <= at[1] <= y + h)
         rows.append(
             {**t, "hit": hit, "press": " ".join(press) if press else None, "status": r.status, "detail": r.detail}
@@ -147,6 +158,8 @@ async def run(args) -> dict:
     return {
         "pointer": args.pointer.split(":")[0] + ("" if args.pointer.startswith("dexter") else args.pointer[3:]),
         "no_hurry": args.no_hurry,
+        "app": args.app,
+        "listed": sum(r["status"] == "listed" for r in rows),
         "note": args.note,
         "cpu": f"{cpu_name()}, {os.cpu_count()} threads",
         "hits": sum(r["hit"] for r in rows),
@@ -175,6 +188,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("pointer", help="dexter:ws://host:port/ws or vlm:vendor:model")
     p.add_argument("--no-hurry", action="store_true", help="stop Dexter's clock while it thinks")
+    p.add_argument("--app", action="store_true", help="as the app does it: its own list of controls first")
     p.add_argument("--seconds", type=float, default=20.0, help="time limit per instruction (the app's is 20)")
     p.add_argument("--only", help="one of the pictures: settings, mail, toolbar, table, calendar, dialog")
     p.add_argument("--note", default="", help="what the computer is, for the results file")
