@@ -37,7 +37,7 @@ real pointer there.
 - **Wayland only apps** cannot run there.
 - **Elements** need the accessibility bus. If it does not start, the assistant
   works from pictures.
-- **Learning and replay** need Private on one app, so they do not work there yet.
+- **Learning and replay** work here: the first step opens the app again by its name. What was learned here is not used anywhere else.
 - **Windows** has no simple equal. A second desktop session is possible but large.
 
 ## Tested
