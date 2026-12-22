@@ -107,6 +107,13 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 | **Claude Desktop** | Zip that folder and upload it as a skill |
 | **No skills?** | Paste [the file](skills/falling-fast/SKILL.md) into its instructions |
 
+For Codex, Gemini CLI and VS Code, these two lines do it on Linux, without the rest of the project:
+
+```bash
+mkdir -p ~/.agents/skills/falling-fast
+curl -fsSLo ~/.agents/skills/falling-fast/SKILL.md https://raw.githubusercontent.com/ahinks/falling-fast/main/skills/falling-fast/SKILL.md
+```
+
 **4. Ask it.** For example: "Use Falling Fast to clear my finished downloads in Firefox."
 
 **It can work in two ways, and your AI may mix them:**
