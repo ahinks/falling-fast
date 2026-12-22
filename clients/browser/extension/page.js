@@ -357,6 +357,45 @@
     return { at: [at[0] + dx, at[1] + dy], opens };
   }
 
+  // Fields the browser draws itself take no typed text: their value is set, as
+  // their picker would. A date may also be written day or month first where the
+  // two cannot be mistaken for each other.
+  const PICKERS = new Set(["date", "datetime-local", "month", "week", "time", "color", "range"]);
+  const picker = (el) => el?.localName === "input" && PICKERS.has(el.type);
+
+  function pickerValue(type, text) {
+    let v = text.trim(), m;
+    const two = (n) => String(n).padStart(2, "0");
+    if (type === "date" && (m = v.match(/^(\d{1,2})([./-])(\d{1,2})\2(\d{4})$/))) {
+      const [a, b] = [+m[1], +m[3]];
+      if (a !== b && a <= 12 && b <= 12) return "";
+      const [day, month] = a > 12 ? [a, b] : [b, a];
+      v = `${m[4]}-${two(month)}-${two(day)}`;
+    }
+    if (type === "time" && (m = v.match(/^(\d{1,2}):(\d\d)\s*([ap])\.?m\.?$/i)) && +m[1] >= 1 && +m[1] <= 12)
+      v = `${two((+m[1] % 12) + (m[3].toLowerCase() === "p" ? 12 : 0))}:${m[2]}`;
+    if (type === "datetime-local") v = v.replace(" ", "T");
+    return type === "color" ? v.toLowerCase() : v;
+  }
+
+  function choose(el, text) {
+    if (el.readOnly) return { error: "element_disabled" };
+    const want = pickerValue(el.type, text), was = el.value;
+    const set = Object.getOwnPropertyDescriptor(el.ownerDocument.defaultView.HTMLInputElement.prototype, "value").set;
+    el.focus();
+    set.call(el, want);
+    // The browser empties or changes what it cannot hold: put the old value back.
+    const took = want && (el.type === "range" ? Number(el.value) === Number(want) : el.value === want || `${el.value}:00` === want);
+    if (!took) {
+      set.call(el, was);
+      return { error: "value_not_accepted" };
+    }
+    for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
+    return { done: true };
+  }
+  // `type "text"` with such a field in focus; null for every other focus.
+  const chooseFocused = (text) => (picker(active()) ? choose(active(), text) : null);
+
   // Gets control n ready for typing: focused, what it holds selected.
   function prepare(table, n, text) {
     const ref = find(table, n);
@@ -372,19 +411,8 @@
       for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
       return { done: true };
     }
+    if (picker(el)) return choose(el, text);
     if (!TEXTY.includes(role)) return { error: "not_a_field" };
-    if (["date", "time", "datetime-local", "month", "week"].includes(el.type)) {
-      // Typed text does not reach these: the value is set, in their own form.
-      const was = el.value;
-      el.focus();
-      el.value = text.trim();
-      if (!el.value && text.trim()) {
-        el.value = was;
-        return { error: "field_format" };
-      }
-      for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
-      return { done: true };
-    }
     el.focus();
     if (active() !== el && !within(active(), el)) return { error: "ax_focus_failed" };
     if (el.isContentEditable) {
@@ -559,6 +587,6 @@
   const secretFocused = () => { const el = active(); return el?.localName === "iframe" || el?.localName === "frame" ? "frame" : !!el && secret(el); };
   const secretAt = (x, y) => { const el = deepest(document, x, y); return !!el && secret(el); };
   const signature = () => `${location.href}|${document.body?.innerText.length}|${document.getElementsByTagName("*").length}|${scrollY}`;
-  globalThis.__fallingFast = { read, press, prepare, scroll, seek, changes, pointer, insert, key, secretFocused, secretAt, signature,
+  globalThis.__fallingFast = { read, press, prepare, chooseFocused, scroll, seek, changes, pointer, insert, key, secretFocused, secretAt, signature,
     anySecret: () => !!document.querySelector("input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code]") };
 })();

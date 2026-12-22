@@ -1,0 +1,34 @@
+<style>body{font:18px system-ui,sans-serif;background:#f4f1ea;color:#222;margin:24px}button,input,textarea{font:inherit;padding:8px 14px}button{background:#fff;border:2px solid #456;border-radius:6px}</style>
+<script>let seed=5;function rnd(n){seed=(seed*48271)%2147483647;return seed%n}</script>
+<p>A number is shown for a moment. When the box appears, type the number back. Each one is a digit longer.</p>
+<button id=go>Show a number</button>
+<p id=shown style="font-size:40px"></p>
+<div id=answer></div>
+<script>
+const ms = [];
+let digits = 3, number = "", start;
+go.onclick = () => {
+  go.hidden = true;
+  number = String(1 + rnd(9));
+  while (number.length < digits) number += rnd(10);
+  shown.textContent = `Number: ${number}`;
+  put({ key: number });
+  start = performance.now();
+  setTimeout(() => {
+    shown.textContent = "";
+    answer.innerHTML = "<label>Your answer <input autocomplete=off></label>";
+    const box = answer.querySelector("input");
+    box.focus();
+    box.oninput = () => {
+      if (box.value.length < number.length) return;
+      ms.push(Math.round(performance.now() - start));
+      const right = box.value === number, over = !right || digits === 7;
+      answer.textContent = "";
+      shown.textContent = over ? (right ? "All held." : "Not that one.") : "Held.";
+      put({ over, score: right ? digits : digits - 1, unit: "digits", ms });
+      digits++;
+      go.hidden = over;
+    };
+  }, 1200 + 300 * digits);
+};
+</script>

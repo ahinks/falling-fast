@@ -1,0 +1,25 @@
+<style>body{font:18px system-ui,sans-serif;background:#f4f1ea;color:#222;margin:24px}button,input,textarea{font:inherit;padding:8px 14px}button{background:#fff;border:2px solid #456;border-radius:6px}</style>
+<script>let seed=11;function rnd(n){seed=(seed*48271)%2147483647;return seed%n}</script>
+<p>Five rounds. Press the pad to arm it, wait until the sign under it turns green, then press the pad again.</p>
+<button id=pad style="width:420px;height:160px">Pad</button>
+<p id=sign style="font-size:40px">Idle</p>
+<script>
+const ms = [];
+let lit = 0, timer;
+function show(word, colour) { sign.textContent = word; document.body.style.background = colour; }
+pad.onclick = () => {
+  if (ms.length === 5) return;
+  if (lit) {
+    ms.push(Math.round(performance.now() - lit));
+    lit = 0;
+    const over = ms.length === 5;
+    show(over ? "Finished" : "Idle", "#f4f1ea");
+    put({ over, score: Math.round(ms.reduce((a, b) => a + b) / ms.length), unit: "ms reaction", ms });
+  } else if (timer) {
+    clearTimeout(timer); timer = 0; show("Too early", "#f4f1ea");
+  } else {
+    show("Hold on", "#f2d7d0");
+    timer = setTimeout(() => { timer = 0; lit = performance.now(); show("NOW GREEN", "#bfe3b4"); }, 1000 + rnd(2000));
+  }
+};
+</script>

@@ -59,6 +59,11 @@ def test_the_hint_names_the_flag_for_a_local_model_on_linux():
     assert slow_local_hint(Config(provider="not a spec"), "linux") == ""
 
 
+def test_a_browser_task_is_not_told_to_shrink_screenshots():
+    hint = slow_local_hint(Config(provider="ollama:m"), "linux", browser=True)
+    assert "--max-width" not in hint and "screenshot" not in hint and "smaller model" in hint
+
+
 def test_the_hint_is_never_cut():
     hint = slow_local_hint(Config(provider="ollama:m"), "linux")
     message = with_hint("Task failed: " + "x" * 400, hint)

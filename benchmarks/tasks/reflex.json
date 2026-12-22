@@ -1,0 +1,9 @@
+[
+ {"id": "reflex-aim", "kind": "reflex", "turns": 40, "request": "Open {site}/reflex-aim.html and press each dot as it appears, until all thirty are pressed.", "check": {"state": {"over": true}}},
+ {"id": "reflex-reaction", "kind": "reflex", "turns": 20, "request": "Open {site}/reflex-reaction.html and play all five rounds of the reaction test there.", "check": {"state": {"over": true}}},
+ {"id": "reflex-typing", "kind": "reflex", "turns": 10, "request": "Open {site}/reflex-typing.html and copy the paragraph into the box.", "check": {"state": {"over": true}}},
+ {"id": "reflex-number", "kind": "reflex", "turns": 20, "request": "Open {site}/reflex-number.html and play the number memory test there to the end.", "check": {"state": {"over": true}}},
+ {"id": "reflex-sequence", "kind": "reflex", "turns": 20, "request": "Open {site}/reflex-sequence.html and play the square order test there to the end.", "check": {"state": {"over": true}}},
+ {"id": "reflex-chimp", "kind": "reflex", "turns": 12, "request": "Open {site}/reflex-chimp.html and press the squares in number order.", "check": {"state": {"over": true}}},
+ {"id": "reflex-verbal", "kind": "reflex", "turns": 30, "request": "Open {site}/reflex-verbal.html and answer for all twenty words.", "check": {"state": {"over": true}}}
+]

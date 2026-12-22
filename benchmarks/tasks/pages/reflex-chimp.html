@@ -1,0 +1,29 @@
+<style>body{font:18px system-ui,sans-serif;background:#f4f1ea;color:#222;margin:24px}button,input,textarea{font:inherit;padding:8px 14px}button{background:#fff;border:2px solid #456;border-radius:6px}</style>
+<script>let seed=17;function rnd(n){seed=(seed*48271)%2147483647;return seed%n}</script>
+<p>Press the squares in number order. After the first press the other numbers are hidden.</p>
+<div id=field style="position:relative;width:900px;height:500px"></div>
+<p id=note></p>
+<script>
+const ms = [], taken = new Set(), squares = [];
+let next = 1, last = performance.now();
+while (squares.length < 6) {
+  const col = rnd(9), row = rnd(5);
+  if (taken.has(`${col} ${row}`)) continue;
+  taken.add(`${col} ${row}`);
+  const n = squares.length + 1, b = document.createElement("button");
+  b.textContent = n;
+  b.style = `position:absolute;left:${col * 100}px;top:${row * 100}px;width:80px;height:80px`;
+  b.onclick = () => {
+    const right = n === next;
+    ms.push(Math.round(performance.now() - last));
+    last = performance.now();
+    if (right) { next++; b.style.visibility = "hidden"; for (const s of squares) s.textContent = ""; }
+    const over = !right || next > 6;
+    if (over) note.textContent = right ? "All in order." : "Out of order.";
+    put({ over, score: next - 1, unit: "squares in order", ms });
+  };
+  squares.push(b);
+  field.append(b);
+}
+put({ key: squares.map((b) => [b.getBoundingClientRect().x + 40, b.getBoundingClientRect().y + 40]) });
+</script>

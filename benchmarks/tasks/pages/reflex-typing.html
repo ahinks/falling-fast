@@ -1,0 +1,16 @@
+<style>body{font:18px system-ui,sans-serif;background:#f4f1ea;color:#222;margin:24px}button,input,textarea{font:inherit;padding:8px 14px}button{background:#fff;border:2px solid #456;border-radius:6px}</style>
+<script>let seed=3;function rnd(n){seed=(seed*48271)%2147483647;return seed%n}</script>
+<p>Copy the paragraph into the box, exactly.</p>
+<p id=source style="max-width:760px">The ferry leaves the north pier at a quarter past seven, rounds the lighthouse, and reaches the island before the bakery opens. On market days it carries crates of apples, two bicycles, and a patient grey dog that knows the way better than the new deckhand does.</p>
+<label>Your copy<br><textarea id=box rows=6 cols=70></textarea></label>
+<p id=result></p>
+<script>
+const start = performance.now();
+box.oninput = () => {
+  if (box.value.trim() !== source.textContent) return;
+  const minutes = (performance.now() - start) / 60000;
+  const wpm = Math.round(source.textContent.split(" ").length / minutes);
+  result.textContent = `Done: ${wpm} words per minute.`;
+  put({ over: true, score: wpm, unit: "words per minute", ms: [Math.round(minutes * 60000)] });
+};
+</script>

@@ -1122,7 +1122,7 @@ def test_task_store(tmp_path):
     s.note("remember x")
     assert s.notes(b.id) == ["remember x"]
     s.done(b.id)
-    assert "#1" in s.summary() and "#2" not in s.summary()
+    assert "task 1 " in s.summary() and "task 2" not in s.summary()
     assert s.activate(99) is None
 
 

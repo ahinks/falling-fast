@@ -35,7 +35,7 @@ def test_summary_fetches_only_unfinished_tasks_in_id_order(tmp_path):
             return row
 
         store.db.row_factory = record_row
-        assert store.summary() == f"#{queued.id} [queued] waiting\n#{active.id} [active] current"
+        assert store.summary() == "task 2 [queued] waiting\ntask 3 [active] current"
         assert len(fetched) == 2
 
         store.done(queued.id)

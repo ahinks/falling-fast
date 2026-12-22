@@ -18,6 +18,8 @@ const only = process.argv.slice(2);
 const shots = process.env.SHOTS; // a folder for pictures of the panel
 const PAGES = {
   form: `<label>Name <input id=a></label><label>City <input id=c></label><label>Plan <select id=p><option>Small<option>Large</select></label><button id=b onclick="document.querySelector('#out').textContent='Hello '+a.value+' of '+c.value+', '+p.value">Show greeting</button><p id=out></p>`,
+  pickers: `<label>Day <input type=date id=d></label><label>Time <input type=time id=t></label><label>Month <input type=month id=m></label><label>Week <input type=week id=w></label><label>Colour <input type=color id=c></label><label>Level <input type=range id=r min=0 max=10 step=1></label><p id=out></p><script>for (const e of document.querySelectorAll("input")) e.onchange = () => { out.textContent += e.id; };</script>`,
+  later: `<ul id=list><li><button>First row</button></li></ul><script>setTimeout(() => list.insertAdjacentHTML("afterbegin", "<li><button>Arrived row</button></li>"), 500)</script>`,
   yours: `<label>Notes <textarea id=notes></textarea></label>`,
   prices: `<h2>Prices</h2><table><tr><th>Shop<th>Price<tr><td>North<td>12<tr><td>South<td>9</table><p>${"Plenty of ordinary words here. ".repeat(8)}</p>`,
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
@@ -177,6 +179,32 @@ const tests = {
     assert.match(seen[3], /nine to five/);
     assert.match(seen[5], /those words are not on this page/);
     assert.match((await said()).at(-1), /^done: /);
+  },
+  async "fills date, time, colour and slider fields, and says when one does not take it"() {
+    const before = logged().length;
+    await start([`open "${at("pickers")}"`, 'type #1 "2027-05-05"\ntype #2 "2:30 PM"\ntype #3 "2027-05"\ntype #4 "2027-W18"', 'type #5 "#FF8800"\ntype #6 "7"', 'done "filled"']);
+    await finished();
+    const p = await page("pickers");
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("input")].map((e) => e.value)), ["2027-05-05", "14:30", "2027-05", "2027-W18", "#ff8800", "7"]);
+    assert.equal(await p.textContent("#out"), "dtmwcr");
+    // A date as the field shows it, only where day and month cannot be swapped.
+    await start([`open "${at("pickers")}"`, 'type #1 "25/12/2027"', 'done "filled"']);
+    await finished();
+    assert.equal(await ctx.pages().at(-1).inputValue("#d"), "2027-12-25");
+    for (const line of ['type #1 "03/04/2027"', 'type #6 "70"', 'type #5 "orange"', 'press #1\ntype "next Tuesday"']) {
+      await start([`open "${at("pickers")}"`, line, 'done "tried"']);
+      await finished();
+      const q = ctx.pages().at(-1);
+      assert.deepEqual(await q.evaluate(() => [d.value, r.value, c.value]), ["", "5", "#000000"], line);
+    }
+    assert.match(logged().slice(before).filter((e) => "context" in e).at(-1).context, /value_not_accepted/);
+  },
+  async "reads the page again after a wait"() {
+    const before = logged().length;
+    await start([`open "${at("later")}"`, "wait 1200", 'done "waited"']);
+    await finished();
+    const seen = logged().slice(before).filter((e) => "context" in e).map((e) => e.context);
+    assert.match(seen[2], /button "Arrived row"/);
   },
   async "goes between its tabs"() {
     await start([`open "${at("prices")}"`, `open "${at("form")}"`, "focus #5", 'done "back"']);
