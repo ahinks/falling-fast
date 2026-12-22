@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import pytest
 
+from fallingfast.brain.loop import RunResult
 from fallingfast.commands import parse_line
 from fallingfast.config import Config
 from fallingfast.elements import parse_table
@@ -406,6 +407,64 @@ def test_offer_keep_replay_with_no_model_call(tmp_path, monkeypatch):
             fresh(shop)
         assert shop.lines[1] == 'type #1 "chairs"' and shop.basket == 3
         assert (await shop.learned())["learned"][0]["uses"] == 2
+
+    in_shop(tmp_path, monkeypatch, play, TURNS)
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_words_added_once_are_never_kept_and_do_not_count_against_it(known, tmp_path, monkeypatch):
+    async def play(shop, planner):
+        if known:
+            await teach(shop)
+        kept = [r.payload() for r in shop.session.learned.load()[1]]
+        send, said = shop.send, []
+
+        async def talks(message):
+            await send(message)
+            if '"press #2"' in message and not said:
+                said.append(1)
+                await client_says(shop.session, "input.text.append", shop.sent, text="two of them", add=True)
+
+        shop.send = talks
+        done = await shop.ask(TASK)
+        assert said and done["state"] == "done" and shop.basket == (3 if known else 2), done
+        assert done.get("learned", {}).get("state") != "offer", done
+        assert [r.payload() for r in shop.session.learned.load()[1]] == kept
+
+    more = [*TURNS[:2], "press #3", "press #3", 'done "Two are in"']
+    in_shop(tmp_path, monkeypatch, play, *([TURNS] if known else []), more[2:] if known else more)
+
+
+def test_new_words_end_the_wait_for_a_control_and_a_failure_with_them_is_not_its_fault(tmp_path, monkeypatch):
+    async def play(shop, planner):
+        await teach(shop)
+        monkeypatch.setattr("fallingfast.server.routines.SLOW_S", 8)
+        send, said = shop.send, []
+
+        async def talks(message):
+            last = '"press #2"' in message and not said
+            if last:
+                said.append(time.monotonic())
+                shop.query = ""  # nothing found: the button it wants next does not show, and it waits
+            await send(message)
+            if last:
+                said.append(asyncio.create_task(speaks()))
+
+        async def speaks():
+            await asyncio.sleep(0.3)
+            await client_says(shop.session, "input.text.append", shop.sent, text="or a chair", add=True)
+
+        async def fails(*_a, **_k):
+            said.append(time.monotonic())
+            return RunResult("error", error="no such thing")
+
+        shop.send = talks
+        monkeypatch.setattr("fallingfast.brain.loop.Brain.run", fails)
+        shop.events.clear()
+        monkeypatch.setattr(f"{__name__}.errors", lambda event: [])
+        await shop.ask(TASK)
+        assert said[2] - said[0] < 3
+        assert shop.session.learned.load()[1][0].fails == 0
 
     in_shop(tmp_path, monkeypatch, play, TURNS)
 

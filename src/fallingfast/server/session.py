@@ -1647,7 +1647,7 @@ class Session:
                     self.learn(t, b, result, routine, clean)
             else:
                 message = failure_message(result)
-                if isinstance(routine, Replay) and result.status != "stopped":
+                if isinstance(routine, Replay) and result.status != "stopped" and not b.added.count:
                     self.missed(routine)
                 if result.status == "timeout" or timed_out(result.error or ""):
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform, self.browser))

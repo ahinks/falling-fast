@@ -94,10 +94,11 @@ async def _later(brain, wait_s: float, good):
         frame, table = await _screen(brain)
         found = good(frame, table) if table is not None else None
         left = until - brain.clock.now()
-        if found or left <= 0 or _stopped(brain.executor.s, brain):
+        if found or left <= 0 or brain.added.new or _stopped(brain.executor.s, brain):
             return found, frame, table
         seq = frame.seq if frame else -1
-        await brain.ring.wait_for(lambda f, seq=seq: f.seq > seq, left)
+        # In short waits: a page that sends nothing new must not hold up a stop or new words.
+        await brain.ring.wait_for(lambda f, seq=seq: f.seq > seq, min(left, 0.25))
 
 
 async def _replay(brain, routine: Routine | Replay) -> RunResult | None:
