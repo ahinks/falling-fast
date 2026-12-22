@@ -423,7 +423,8 @@ def task_scores(runs_dir: Path) -> list[str]:
     for path in sorted((runs_dir / "scores").glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         runs = data["runs"]
-        if data["model"] in ("oracle", "noop") or not runs:  # scripts that test the harness
+        # Not a script that tests the harness, and not the reflex games.
+        if data["model"] in ("oracle", "noop") or data.get("group", "everyday") != "everyday" or not runs:
             continue
 
         def mid(key: str, spec: str, runs=runs) -> str:

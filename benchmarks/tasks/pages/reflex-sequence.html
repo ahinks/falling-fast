@@ -1,0 +1,41 @@
+<style>body{font:18px system-ui,sans-serif;background:#f4f1ea;color:#222;margin:24px}button,input,textarea{font:inherit;padding:8px 14px}button{background:#fff;border:2px solid #456;border-radius:6px}</style>
+<script>let seed=13;function rnd(n){seed=(seed*48271)%2147483647;return seed%n}</script>
+<style>#grid{display:grid;grid-template-columns:repeat(3,110px);gap:10px}#grid button{height:110px}#grid button.lit{background:#f5b841}</style>
+<p>Watch the squares light up, then press them in the same order. The order grows by one each round.</p>
+<button id=go>Show the order</button>
+<div id=grid></div>
+<p id=note></p>
+<script>
+const names = ["top left", "top", "top right", "left", "middle", "right", "bottom left", "bottom", "bottom right"];
+const order = [], ms = [];
+let at = -1, last;
+const squares = names.map((name, i) => {
+  const b = document.createElement("button");
+  b.setAttribute("aria-label", name);
+  b.onclick = () => {
+    if (at < 0) return;
+    const right = order[at] === i;
+    ms.push(Math.round(performance.now() - last));
+    last = performance.now();
+    if (right && ++at < order.length) return;
+    at = -1;
+    const over = !right || order.length === 4;
+    note.textContent = over ? (right ? "All rounds done." : "Wrong square.") : "Right.";
+    put({ over, score: right ? order.length : order.length - 1, unit: "squares in order", ms });
+    go.hidden = over;
+  };
+  grid.append(b);
+  return b;
+});
+go.onclick = () => {
+  go.hidden = true;
+  note.textContent = "Watch.";
+  order.push(rnd(9));
+  put({ key: order.map((i) => names[i]) });
+  order.forEach((i, n) => {
+    setTimeout(() => squares[i].classList.add("lit"), 600 * n + 300);
+    setTimeout(() => squares[i].classList.remove("lit"), 600 * n + 700);
+  });
+  setTimeout(() => { at = 0; last = performance.now(); note.textContent = "Your turn."; }, 600 * order.length + 300);
+};
+</script>

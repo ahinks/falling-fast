@@ -1,0 +1,29 @@
+<style>body{font:18px system-ui,sans-serif;background:#f4f1ea;color:#222;margin:24px}button,input,textarea{font:inherit;padding:8px 14px}button{background:#fff;border:2px solid #456;border-radius:6px}</style>
+<script>let seed=23;function rnd(n){seed=(seed*48271)%2147483647;return seed%n}</script>
+<p>Twenty words, one at a time. Press New the first time you meet a word and Seen after that.</p>
+<p>Word: <b id=word style="font-size:40px"></b></p>
+<button id=seen>Seen</button> <button id=fresh>New</button>
+<script>
+const words = ["harbour", "lantern", "orchard", "pebble", "meadow", "kettle", "compass", "willow", "anchor", "saddle", "quarry", "thimble", "beacon", "furrow"];
+const met = new Set(), ms = [];
+let current, last, right = 0;
+function next() {
+  const old = [...met];
+  current = old.length && rnd(3) === 0 ? old[rnd(old.length)] : words.find((w) => !met.has(w)) || old[rnd(old.length)];
+  word.textContent = current;
+  last = performance.now();
+}
+function answer(said) {
+  if (ms.length === 20) return;
+  ms.push(Math.round(performance.now() - last));
+  if (said === met.has(current)) right++;
+  met.add(current);
+  const over = ms.length === 20;
+  put({ over, score: right, unit: "right of 20", ms });
+  if (over) word.textContent = "finished";
+  else next();
+}
+seen.onclick = () => answer(true);
+fresh.onclick = () => answer(false);
+next();
+</script>

@@ -257,3 +257,43 @@ def test_the_report_has_scores_only_for_a_real_models_results(tmp_path):
     page = "\n".join(report.task_scores(tmp_path))
     assert "`ollama:m` | **1/1** | 1 of 21, 1 time each | 2 | 10 | 5 | not reported | 1.0 s" in page
     assert "a.json" not in page
+    (tmp_path / "scores" / "c.json").write_text(json.dumps(data | {"model": "ollama:r", "group": "reflex"}), "utf-8")
+    assert "ollama:r" not in "\n".join(report.task_scores(tmp_path))
+
+
+def test_the_reflex_group_is_whole_and_apart():
+    tasks = bench.load_tasks("reflex")
+    assert len(tasks) == 7 and not {t["id"] for t in tasks} & set(TASKS)
+    for t in tasks:
+        page = f"{t['id']}.html"
+        assert t["request"].startswith(f"Open {{site}}/{page} ") and bench.page_html(page)
+        assert t["check"] == {"state": {"over": True}} and t["turns"] > 6  # more than a browser task gets
+        assert "put({" in bench.page_html(page)
+    assert bench.arguments(["--group", "reflex"]).group == "reflex"
+
+
+def test_the_reflex_oracle_writes_each_turn_from_what_it_is_shown():
+    reflex = sys.modules.get("bench_reflex") or _load("bench_reflex")
+    state = {}
+    play = reflex.oracle({"id": "reflex-number"}, state)
+    assert play("") == ['open "{site}/reflex-number.html"']
+    assert play("A number is shown") == ["press {Show a number}"]
+    assert play("Number: 4821") == ["wait 2500", 'type "4821"']
+    state["over"] = True
+    assert play("All held.") == reflex.DONE
+    words = reflex.verbal()
+    assert [words("Word: kettle", {}), words("Word: kettle", {})] == [["press {New}"], ["press {Seen}"]]
+    assert reflex.reaction("\nNOW GREEN\n", {}) == ["press {Pad}"]
+    assert reflex.reaction("\nIdle\n", {})[-1].startswith("until ")  # nothing runs after it in that turn
+
+
+def test_turn_times_come_from_the_brains_log(tmp_path):
+    def timing(turn, command, done, sent):
+        return dict(
+            type="timing", turn=turn, command=command, line_done_t=done, dispatched_t=sent, extra={"risk_ms": 2}
+        )
+
+    events = [{"type": "turn", "turn": n, "request_t": at} for n, at in ((1, 1.0), (2, 2.0), (3, 2.3))]
+    events += [timing(1, 'open "x"', 1.1, 1.9), timing(2, "press #1", 2.01, 2.26)]
+    (tmp_path / "s.jsonl").write_text("\n".join(json.dumps(e) for e in events), encoding="utf-8")
+    assert bench.turn_times(tmp_path) == {"turn": 300.0, "plan": 10.0, "safety": 2.0, "browser": 248.0, "rest": 40.0}

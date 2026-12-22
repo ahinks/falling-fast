@@ -5,6 +5,7 @@
     .venv/bin/python scripts/bench_tasks.py --model ollama:NAME --repeat 3
     .venv/bin/python scripts/bench_tasks.py --model openrouter:VENDOR/NAME --yes-spend 2
     .venv/bin/python scripts/bench_tasks.py --task checkout
+    .venv/bin/python scripts/bench_tasks.py --group reflex   # aim, reaction, typing and memory pages
 
 Each run is a fresh Chromium with the browser extension, the real bridge and a
 fresh brain, on pages this script serves from benchmarks/tasks/. The request
@@ -39,12 +40,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import bench_reflex  # noqa: E402
 
 from fallingfast.cli import _key_vendor  # noqa: E402
 from fallingfast.config import DEFAULT_KEY_ENVS, _is_loopback, load_config, split_spec  # noqa: E402
 from fallingfast.providers import get_provider  # noqa: E402
 
 TASKS_DIR = ROOT / "benchmarks" / "tasks"
+GROUPS = {"everyday": "tasks.json", "reflex": "reflex.json"}
 STAND_INS = ("oracle", "noop")  # scripts, not models
 LOCAL_SERVERS = ("ollama", "lmstudio", "vllm", "openai-compatible")
 REPORTS_COST = ("openrouter",)  # these say what a call cost; the others need --price
@@ -54,8 +59,8 @@ PLAIN_ENV = ("PATH", "DISPLAY", "XAUTHORITY", "NODE_PATH", "BROWSER", "HEADED", 
 FILLER = "The society keeps ordinary records of ordinary matters, and little of it needs a second look. "
 
 
-def load_tasks() -> list[dict]:
-    return json.loads((TASKS_DIR / "tasks.json").read_text(encoding="utf-8"))
+def load_tasks(group: str = "everyday") -> list[dict]:
+    return json.loads((TASKS_DIR / GROUPS[group]).read_text(encoding="utf-8"))
 
 
 def page_html(name: str) -> str | None:
@@ -198,15 +203,19 @@ def resolve_line(line: str, context: str) -> str | None:
         return None
 
 
-def model_server(turns: list[list[str]]) -> ThreadingHTTPServer:
-    """A scripted model behind the same endpoint a local model server has."""
-    left = list(turns)
+def model_server(turns) -> ThreadingHTTPServer:
+    """A scripted model behind the same endpoint a local model server has.
+    `turns`: a list of turns, or a function of the turn's context."""
+    left = None if callable(turns) else list(turns)
 
     class Model(Quiet):
         def do_POST(self):
             parts = [m["content"] for m in self.body()["messages"] if m["role"] == "user"][-1]
             context = parts if isinstance(parts, str) else "\n".join(p.get("text", "") for p in parts)
-            lines = left.pop(0) if left else ['done "the script ran out"']
+            if left is None:
+                lines = turns(context)
+            else:
+                lines = left.pop(0) if left else ['done "the script ran out"']
             out = [resolve_line(x, context) for x in lines]
             if None in out:
                 out = [f'done "oracle found no control for {lines[out.index(None)].split("{")[1][:-1]}"']
@@ -341,6 +350,28 @@ def model_env(spec: str, cfg) -> dict:
     return env
 
 
+def turn_times(runs: Path) -> dict:
+    """Median ms per turn that acted, from the brain's run log: the model's reply,
+    the safety check, the browser (from the line to its acknowledgement) and what
+    the brain then did before the next request."""
+    events = [json.loads(line) for log in runs.glob("*.jsonl") for line in log.read_text(encoding="utf-8").splitlines()]
+    asked = {e["turn"]: e["request_t"] for e in events if e["type"] == "turn"}
+    parts = {"turn": [], "plan": [], "safety": [], "browser": [], "rest": []}
+    for turn, at in asked.items():
+        lines = [e for e in events if e["type"] == "timing" and e["turn"] == turn]
+        if turn + 1 not in asked or not lines or lines[0]["command"].split()[0] in ("open", "done"):
+            continue
+        first, last = lines[0], lines[-1]
+        parts["plan"].append(first["line_done_t"] - at)
+        parts["safety"].append(sum(e["extra"].get("risk_ms", 0) for e in lines) / 1000)
+        # For a client's session `dispatched_t` is when its acknowledgement came:
+        # the press, the page settling and the look are all before it.
+        parts["browser"].append(last["dispatched_t"] - first["line_done_t"] - parts["safety"][-1])
+        parts["rest"].append(asked[turn + 1] - last["dispatched_t"])
+        parts["turn"].append(asked[turn + 1] - at)
+    return {k: round(statistics.median(v) * 1000, 1) for k, v in parts.items() if v}
+
+
 async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
     """One fresh browser, brain and site for one task."""
     home = Path(tempfile.mkdtemp(prefix="ff-bench-"))
@@ -352,8 +383,13 @@ async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
         spec = model
         if model in STAND_INS:
             env = {k: os.environ[k] for k in PLAIN_ENV if k in os.environ}
-            turns = [['done "done"']] if model == "noop" else task["oracle"]
-            turns = [[line.replace("{site}", url) for line in turn] for turn in turns]
+            if model == "noop":
+                turns = [['done "done"']]
+            elif task["kind"] == "reflex":
+                play = bench_reflex.oracle(task, state)
+                turns = lambda context: [line.replace("{site}", url) for line in play(context)]  # noqa: E731
+            else:
+                turns = [[line.replace("{site}", url) for line in turn] for turn in task["oracle"]]
             servers.append(stand_in := model_server(turns))
             env["FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL"] = f"http://127.0.0.1:{stand_in.server_port}/v1"
             spec = f"openai-compatible:{model}"
@@ -374,6 +410,9 @@ async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
         }
         env["no_proxy"] = env["NO_PROXY"]
         await browser_env(home, env)
+        if "turns" in task:  # a game takes more turns than a browser task's usual limit
+            (home / ".config" / "fallingfast").mkdir(parents=True, exist_ok=True)
+            (home / ".config" / "fallingfast" / "config.toml").write_text(f"max_turns = {task['turns']}\n")
         brain = await spawn(
             sys.executable, "-m", "fallingfast", "serve", "--port", str(port), "--provider", spec,
             "--decider", "local", "--runs-dir", str(home / "runs"),
@@ -390,6 +429,9 @@ async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
         result = await request(port, token, text, refuse, cfg.max_seconds + 30)
         await asyncio.sleep(0.2)  # a page's last report may still be on its way
         why = judge(task["check"], state, visited, result["answer"], result["declined"])
+        if task["kind"] == "reflex":
+            score = {"score": state.get("score"), "unit": state.get("unit"), "page_ms": state.get("ms")}
+            result |= score | {"turn_ms": turn_times(home / "runs")}
     except Exception as exc:  # one broken run is a result, not the end of the others
         log.flush()
         tail = (home / "brain.log").read_text(errors="replace").strip()[-400:]
@@ -444,6 +486,24 @@ def table(runs: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def reflex_table(runs: list[dict]) -> str:
+    """Score and time per test, and where one turn's time goes (medians)."""
+    lines = ["| Test | Score | Seconds | Calls | Tokens in | Tokens out | Turn ms | plan | safety | browser | rest |"]
+    lines.append("|---" * 11 + "|")
+    for name in dict.fromkeys(r["task"] for r in runs):
+        of = [r for r in runs if r["task"] == name]
+        keys = ("turn", "plan", "safety", "browser", "rest")
+        parts = [{k: r.get("turn_ms", {}).get(k) for k in keys} for r in of]
+        score = f"{show(middle(of, 'score'), '{:g}')} {of[0].get('unit') or ''}".strip()
+        lines.append(
+            f"| {name} | {score} | {show(middle(of, 'seconds'), '{:.1f}')} | {show(middle(of, 'model_calls'), '{:g}')} "
+            f"| {show(middle(of, 'input_tokens'))} | {show(middle(of, 'output_tokens'))} | "
+            + " | ".join(show(middle(parts, k), "{:.0f}") for k in keys)
+            + " |"
+        )
+    return "\n".join(lines)
+
+
 def parse_price(text: str) -> tuple[float, float]:
     try:
         into, out = (float(x) for x in text.split(","))
@@ -473,6 +533,7 @@ def arguments(argv=None) -> argparse.Namespace:
     ap.add_argument("--model", default="oracle", help="provider:model as the app takes it, or oracle or noop")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--task", action="append", help="only this task (may be given more than once)")
+    ap.add_argument("--group", choices=GROUPS, default="everyday", help="which set of tasks")
     ap.add_argument("--jobs", type=int, help="tasks side by side (default 4 for oracle and noop, else 1)")
     ap.add_argument("--yes-spend", type=float, metavar="USD", help="a paid model may spend this much")
     ap.add_argument("--price", type=parse_price, metavar="IN,OUT", help="USD per million tokens, for the cap")
@@ -492,7 +553,8 @@ async def bench(args, tasks: list[dict], cfg) -> dict:
         "machine": f"{platform.system()} {platform.machine()}, {os.cpu_count()} cores",
         "repeat": args.repeat,
         "tasks_run": len(tasks),
-        "tasks_total": len(load_tasks()),
+        "tasks_total": len(load_tasks(args.group)),
+        "group": args.group,
         "stopped": None,
         "runs": [],
     }
@@ -533,7 +595,7 @@ async def bench(args, tasks: list[dict], cfg) -> dict:
 
 def main(argv=None) -> int:
     args = arguments(argv)
-    tasks = load_tasks()
+    tasks = load_tasks(args.group)
     if args.task:
         if unknown := set(args.task) - {t["id"] for t in tasks}:
             print(f"no such task: {', '.join(sorted(unknown))}; known: {', '.join(t['id'] for t in tasks)}")
@@ -555,6 +617,8 @@ def main(argv=None) -> int:
     data = asyncio.run(bench(args, tasks, cfg))
     runs = data["runs"]
     print("\n" + table(runs))
+    if args.group == "reflex":
+        print("\n" + reflex_table(runs))
     passed = sum(r["passed"] for r in runs)
     print(f"\n{args.model}: {passed} of {len(runs)} runs passed, in {time.monotonic() - started:.0f} s. {args.out}")
     if data["stopped"]:

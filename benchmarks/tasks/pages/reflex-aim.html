@@ -1,0 +1,22 @@
+<style>body{font:18px system-ui,sans-serif;background:#f4f1ea;color:#222;margin:24px}button,input,textarea{font:inherit;padding:8px 14px}button{background:#fff;border:2px solid #456;border-radius:6px}</style>
+<script>let seed=7;function rnd(n){seed=(seed*48271)%2147483647;return seed%n}</script>
+<p>Thirty dots, one at a time. Press each one.</p>
+<div id=field style="position:relative;width:1000px;height:540px"></div>
+<script>
+const ms = [];
+let shown;
+function next() {
+  field.textContent = "";
+  if (ms.length === 30) {
+    field.textContent = "All thirty pressed.";
+    return put({ over: true, score: Math.round(ms.reduce((a, b) => a + b) / 30), unit: "ms per target", ms });
+  }
+  const dot = document.createElement("button");
+  dot.textContent = "dot";
+  dot.style = `position:absolute;left:${rnd(920)}px;top:${rnd(480)}px`;
+  dot.onclick = () => { ms.push(Math.round(performance.now() - shown)); put({ score: ms.length, unit: "targets", ms }); next(); };
+  field.append(dot);
+  shown = performance.now();
+}
+next();
+</script>
