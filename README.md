@@ -37,7 +37,7 @@ It runs up to three assistants at once, works with the AI you pick, and shows wh
 | Your computer | What you get today | How |
 |---|---|---|
 | **Arch Linux, CachyOS** | The tray app, the command line and the brain, in one package | The three commands below |
-| **Windows 10 and 11** | The tray app, built from source. The installer (MSI) has only the terminal version so far | [Tray app](clients/tray/README.md#build-and-test), [installer](clients/windows/README.md#packaging) |
+| **Windows 10 and 11** | An installer (MSI) with the tray app and everything it needs. It is not signed yet, so Windows warns about it | [Build the installer](clients/windows/README.md#packaging), or [the tray app from source](clients/tray/README.md#build-and-test) |
 | **Other Linux** | The tray app, built from source with Qt 6.8 or newer | [Tray app](clients/tray/README.md#build-and-test) |
 | **Mac** | Not supported. Freefall, the project we started from, has a Mac app | [Freefall](https://github.com/walidboulanouar/freefall) |
 
@@ -243,7 +243,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 ## Next
 
 - [ ] Finish the real desktop checklist on KDE and Windows, then unlock Drive
-- [ ] Put the tray app in the Windows installer
+- [ ] Sign the Windows installer and publish a first release
 - [ ] Measure real token use and cost, voice and text
 - [ ] Browser extension: several tasks side by side, and store packages
 - [ ] Learn from finished requests and replay them without a model

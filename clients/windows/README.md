@@ -116,10 +116,15 @@ particular apps, Windows versions and display configurations.
 ## Packaging
 
 `packaging/build-msi.ps1` builds `FallingFast-<version>-x64.msi` (WiX 5, pinned):
-the release client in `bin\` (added to PATH), the python.org Windows
+the tray app in `app\` with its Qt libraries, `uv` for Dexter, the Visual C++
+runtime files and the license texts (`stage-tray.ps1`), the release client in
+`bin\` (added to PATH), the python.org Windows
 embeddable Python in `brain\python\` (version and SHA-256 pinned in the
 script), the brain and its dependencies next to it, `fallingfast-brain.cmd`
-to start it on loopback, and `fallingfast.cmd`, the Start menu entry. Only
+to start it on loopback, and `fallingfast.cmd`, which starts both in a window.
+The Start menu entry opens the tray app. Building needs Qt 6.10.2
+(`msvc2022_64` with `qtmultimedia qtspeech qtshadertools`): pass `-QtDir`, or set
+`QT_ROOT_DIR`. Only
 `bin\` goes on PATH, so `bin\fallingfast-brain.cmd` runs the brain launcher one
 folder up: `fallingfast-brain.cmd` (arguments pass through, e.g. `--port 8799`)
 and `fallingfast-windows` both work by name in a new terminal (public #1105).
@@ -134,7 +139,7 @@ and `fallingfast-windows` both work by name in a new terminal (public #1105).
 | `fallingfast doctor`, `models`, `run ...`, `speech-model ...`, `update ...` | the brain's other commands |
 
 A brain `fallingfast` starts gets an owner token and `--only-named-hosted`, like
-one the Start menu entry starts (both below).
+one `fallingfast.cmd` starts (both below).
 
 - **Started by hand.** `fallingfast-windows` run from a terminal, without
   `--fake`, starts the bundled brain itself when nothing listens at `--brain`
@@ -192,7 +197,9 @@ one the Start menu entry starts (both below).
 - **What a user sees.** The installer shows the license, its progress and a
   last page that says where Falling Fast was installed and that it is in the
   Start menu (WiX's UI extension, pinned to the WiX version). The Start menu
-  entry "Falling Fast" (all users) runs `fallingfast.cmd`. It first says that the
+  entry "Falling Fast" (all users) opens the tray app, which starts the brain by
+  itself. `fallingfast.cmd` in the install folder is the older way in, without the
+  tray: it first says that the
   Windows preview plans each task and shows what it would do, and does not
   click or type yet. It starts the brain in its own minimized window through
   `fallingfast-brain.cmd`, unless a brain already answers. It waits up to a
@@ -206,7 +213,8 @@ one the Start menu entry starts (both below).
   release job run `scripts/ci/check_msi.py tables` on the built MSI. It reads
   the MSI's own database and fails unless it ships `fallingfast.cmd`, both
   `fallingfast-brain.cmd` copies, the client, the brain's `python.exe` and
-  `LICENSE.txt`, the Start menu entry running `fallingfast.cmd`, the PATH entry,
+  `LICENSE.txt`, the tray app with Qt, `uv.exe` and Qt's license texts, the Start
+  menu entry opening the tray app, the PATH entry,
   the setup pages and the upgrade code. The v0.2.0 MSI had no launchers, no
   Start menu entry and no setup pages (public #1440, #1462). The same script
   runs locally with msitools: `python3 scripts/ci/check_msi.py tables <msi>`.
@@ -214,10 +222,15 @@ one the Start menu entry starts (both below).
   (`+crt-static`): a clean Windows has no Visual C++ runtime, and the
   v0.2.0 client needed `VCRUNTIME140.dll`. The CI runners have that runtime,
   so the build checks the client's imports (`check_msi.py imports`) instead.
+  Qt needs the runtime, so the tray app brings Microsoft's redistributable files
+  beside it, and `check_msi.py closure` reads every program and library in `app\`:
+  each DLL it needs must be there or be part of Windows.
 - **Install check.** The `msi` CI job and the release job run
   `packaging/check-msi.ps1` on the runner after the build. It installs the
   MSI silently and checks the Apps and features entry (name, version,
-  publisher, uninstall command), the Start menu entry and its target, the
+  publisher, uninstall command), the Start menu entry and its target, that the
+  tray app loads from the install folder with no Qt on PATH, starts the installed
+  brain and ends it when it ends, the
   installed files, that the installed brain imports, and, with the PATH a
   new terminal gets, that `fallingfast-brain.cmd` and `fallingfast-windows` are
   found by name, the brain starts by name, and `fallingfast` finishes a dry run

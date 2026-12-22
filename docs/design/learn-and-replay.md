@@ -27,8 +27,9 @@ The brain has the core of it, from the Mac app (`tasks/routines.py`,
 - **Handover.** The model gets the request plus what was already done, and goes on.
 - Replayed steps pass the same safety gate as any other step.
 
-The tray app and the browser extension do not use it. It also only knows a word
-typed into a search field, and only the exact same request.
+The tray app and the browser extension do not use it. It runs only when you say
+"run" and a name you gave it, and the only typing it knows is a word from your
+request in a search field.
 
 ## What it feels like
 
