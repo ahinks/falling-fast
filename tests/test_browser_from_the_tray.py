@@ -13,6 +13,7 @@ import pytest
 
 from fallingfast import server
 from fallingfast.config import Config
+from brain_host import as_brain_host
 from test_server import frame, send
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
@@ -46,6 +47,9 @@ class End:
             await send(self.ws, "computer.command.results", results=done)
 
     async def look(self):
+        # A real browser takes longer than this. The brain trusts only a frame
+        # later than the last stop, and Windows' clock ticks every 15.6 ms.
+        await asyncio.sleep(0.02)
         self.seq += 1
         await self.ws.send(frame(self.seq, "white" if self.seq % 2 else "black"))
         await send(self.ws, "media.frame.meta", seq=self.seq, width=128, height=96)
@@ -75,13 +79,22 @@ async def open_hub(tmp_path, monkeypatch, *turns, browsers=1, owner=True):
     script = tmp_path / "script.txt"
     script.write_text("\n---\n".join(turns))
     monkeypatch.setenv("FALLINGFAST_FAKE_SCRIPT_FILE", str(script))
+    as_brain_host(monkeypatch, "linux")
     cfg = Config(provider="fake:test", decider="local", stt="off", data_dir=str(tmp_path / "data"))
     hub = server.Hub(cfg, owner_token=APP_OWNER_TOKEN if owner else None)
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/a") as ws:
             app = End(ws)
             mine = owner_fields(APP_OWNER_TOKEN) if owner else {}
-            await send(ws, "session.create", client="tray", mode="browser", modes=["dry-run", "browser"], **mine)
+            await send(
+                ws,
+                "session.create",
+                client="tray",
+                platform="linux",
+                mode="browser",
+                modes=["dry-run", "browser"],
+                **mine,
+            )
             await app.until("session.created")
             yield hub, app, lambda n=0: a_browser(hub, f"{tmp}/b{n}")
 
@@ -94,6 +107,7 @@ async def a_browser(hub, path):
             ws,
             "session.create",
             client="browser",
+            platform="linux",
             modes=["dry-run", "background"],
             mode="background",
             target_app="Browser",
