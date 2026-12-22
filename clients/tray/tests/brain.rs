@@ -49,7 +49,9 @@ struct Rig {
 
 /// A port free now and never handed to another test in this run: tests run
 /// in parallel, and a test that finds another's brain on its port would use
-/// it (a listening brain is reused before anything else).
+/// it (a listening brain is reused before anything else). A process another
+/// test starts at this moment holds a copy of the listener until it runs its
+/// own program, so the port is free only once nothing answers on it.
 fn free_port() -> u16 {
     static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
     let mut given = GIVEN.lock().unwrap();
@@ -57,6 +59,7 @@ fn free_port() -> u16 {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         if !given.contains(&port) {
             given.push(port);
+            wait_until("a free port", || !listening(port));
             return port;
         }
     }
@@ -211,6 +214,7 @@ fn each_brain_it_starts_gets_a_new_owner_token_and_nobody_else_takes_its_place()
     assert!(r.sup.restart(&demo).is_err());
     assert_eq!(url.owner_token(), Some(second.clone()));
     drop(listener);
+    wait_until("the port to be free again", || !listening(r.port));
     assert_ne!(
         r.sup.ensure(&demo).unwrap().owner_token(),
         Some(second.clone()),
