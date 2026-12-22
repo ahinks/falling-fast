@@ -177,6 +177,14 @@ Run `fallingfast serve` with the app connected and the MCP server drives the app
 | `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | local or self-hosted servers |
 | `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. |
 
+### Valid commands from local models
+
+Small models drift into prose and code fences. llama.cpp's server and vLLM can hold a reply to a grammar, so Falling Fast sends one with each turn: the commands this turn's prompt offers, and only the element numbers in this turn's table. It asks the server which kind it is once, for `openai-compatible:` and `vllm:` on this computer or your network, and for `vllm:` anywhere. A server that refuses the grammar is asked without it from then on.
+
+It stays off when the model may think, because a grammar would hold its thinking to commands too: with `reasoning_effort` set, with a llama.cpp chat template that mentions thinking or reasoning, and on vLLM for any model outside Llama 2 and 3, Qwen2, Qwen3-VL, Gemma 2 and 3, Mistral, Phi 3 and 4, SmolLM and InternVL. LM Studio and Ollama take only a JSON schema, so they get nothing.
+
+A grammar cannot add numbers, so a box that runs past the edge is still refused when the line is read. It also means a confused model cannot answer in prose: it writes some command, which goes through the same safety checks as any other.
+
 ### A stronger model when yours gets stuck
 
 A small or local model can do most requests, and a stronger one can finish the rest. In Settings, under Models, **When it gets stuck, ask** names who takes over. With `serve` or `run`, set `backup_provider = "anthropic:claude-haiku-5-5"` in your own config file or `FALLINGFAST_BACKUP_PROVIDER`. A project folder's config file cannot set it, because that model gets your screen.

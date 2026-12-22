@@ -3,13 +3,17 @@ server that speaks /v1/chat/completions. OpenRouter subclasses this."""
 
 from __future__ import annotations
 
-from typing import AsyncIterator, Sequence
+import ipaddress
+import re
+from typing import AsyncIterator, Callable, Sequence
 from urllib.parse import urlsplit
+
+import httpx
 
 from ..commands import model_space
 from ..config import _is_loopback
 from ..redact import redact_provider_text
-from ._http import sse_json
+from ._http import client, sse_json
 from ..usage import cache_written_tokens, cached_tokens
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
@@ -19,6 +23,61 @@ OLLAMA_PORT = 11434
 # reads `think`. Ollama ignores fields it does not know, so both are sent and
 # whichever this Ollama version reads takes effect.
 OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
+
+# Holding a reply to the command grammar (brain/grammar.py). llama.cpp's server
+# takes `grammar`, vLLM `structured_outputs.grammar`; LM Studio and Ollama
+# take only a JSON schema and get nothing. A model that thinks would be held to
+# the commands while it thinks, so it is left alone whenever that may be so.
+GRAMMAR_FIELDS = {"llamacpp": lambda g: {"grammar": g}, "vllm": lambda g: {"structured_outputs": {"grammar": g}}}
+# A llama.cpp chat template with any of these can think.
+_THINKS_TEMPLATE = re.compile(r"think|reason|<\|channel", re.I)
+# vLLM does not show its template: only model families that do not think.
+_PLAIN_MODEL = re.compile(
+    r"llama-?[23]|qwen2|qwen3-vl|gemma-?[23](?!\d)|mistral|mixtral|ministral|pixtral|phi-?[34]|smol|internvl", re.I
+)
+_THINKS_MODEL = re.compile(r"think|reason|magistral|(?:^|-)r1(?!\d)", re.I)
+# (base URL, model) -> the kind of server, or None for one that gets no grammar.
+_grammar_kinds: dict[tuple[str, str], str | None] = {}
+
+
+def _near(base_url: str) -> bool:
+    """A server on this computer or its network."""
+    try:
+        host = urlsplit(base_url).hostname
+        return _is_loopback(host) or ipaddress.ip_address(host or "").is_private
+    except ValueError:
+        return False
+
+
+async def grammar_kind(vendor: str, base_url: str, model: str, headers: dict[str, str]) -> str | None:
+    """ "llamacpp", "vllm" or None, asked of the server once (`owned_by` in its
+    model list). No grammar is sent to a server that does not say which it is."""
+    key = (base_url, model)
+    if key in _grammar_kinds:
+        return _grammar_kinds[key]
+    if vendor not in ("openai-compatible", "vllm") or is_ollama(vendor, base_url):
+        return None
+    if vendor != "vllm" and not _near(base_url):
+        return None
+    kind = None
+    try:
+        http = client(base_url)
+        listed = await http.get(f"{base_url}/models", headers=headers, timeout=2.0)
+        owner = next((m.get("owned_by") for m in listed.json()["data"]), None) if listed.status_code == 200 else None
+        if owner == "vllm" and _PLAIN_MODEL.search(model) and not _THINKS_MODEL.search(model):
+            kind = "vllm"
+        elif owner == "llamacpp":
+            root = base_url.rstrip("/").removesuffix("/v1")
+            props = await http.get(f"{root}/props", params={"model": model}, headers=headers, timeout=2.0)
+            template = props.json().get("chat_template") if props.status_code == 200 else None
+            if template and not _THINKS_TEMPLATE.search(template):
+                kind = "llamacpp"
+    except (httpx.TransportError, httpx.InvalidURL):
+        return None  # not reachable now: ask again next time
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass  # not a model list we know
+    _grammar_kinds[key] = kind
+    return kind
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -70,6 +129,11 @@ class OpenAICompatibleProvider:
         self.timing = StreamTiming()
         self.coordinate_space = model_space(model)
 
+    @property
+    def takes_grammar(self) -> bool:
+        """stream(grammar=...). Not the hosted subclasses, which stream their own way."""
+        return type(self) is OpenAICompatibleProvider
+
     def headers(self) -> dict[str, str]:
         h = {"content-type": "application/json"}
         if self._key:
@@ -91,14 +155,39 @@ class OpenAICompatibleProvider:
         images: Sequence[Frame] = (),
         tools: Sequence[ToolSpec] = (),
         max_tokens: int = 800,
+        grammar: Callable[[], str] | None = None,
     ) -> AsyncIterator[str]:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
+        payload = self.payload(messages, images, max_tokens)
+        kind = None
+        # Asking for thinking (reasoning_effort) leaves the reply free.
+        if grammar is not None and self.reasoning_effort in ("", "none"):
+            kind = await grammar_kind(self.vendor, self.base_url, self.model, self.headers())
         self.timing = StreamTiming()
+        if kind:
+            held = {**payload, **GRAMMAR_FIELDS[kind](grammar())}
+            started = False
+            try:
+                async for text in self._reply(held):
+                    started = True
+                    yield text
+                return
+            except ProviderError as exc:
+                if started or not (exc.status in (400, 422) or "grammar" in str(exc).lower()):
+                    raise
+            async for text in self._reply(payload):
+                _grammar_kinds[self.base_url, self.model] = None  # it was the grammar: not again
+                yield text
+            return
+        async for text in self._reply(payload):
+            yield text
+
+    async def _reply(self, payload: dict) -> AsyncIterator[str]:
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
-            payload=self.payload(messages, images, max_tokens),
+            payload=payload,
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,
