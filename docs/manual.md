@@ -236,6 +236,12 @@ A model that is not known to run on this computer is refused without `--yes-spen
 
 Results go to `runs/task_scores.json` (`--out` to change). To publish one, write it to `benchmarks/scores/NAME.json` and run `make bench-report`. No scores are published yet.
 
+### Reflex tests
+
+`scripts/bench_tasks.py --group reflex` plays seven small games on our own pages: aim, reaction, typing, number memory, square order, numbers in order, and seen or new words. Each page keeps its own score, and the run adds how long each turn took and where the time went. With the scripted oracle there is no model time, so what is left is our own overhead: about a quarter of a second for each press on an idle 4 core test machine.
+
+The oracle is told what a game hides, so its scores say nothing about a model. A model that acts in turns can copy the number, because the first look still shows it. It cannot learn the square order, which is shown by colour over time. It cannot finish numbers in order either: once the numbers vanish, a click by position that comes more than 1.5 seconds after the look is refused. That last game can fail for the oracle too on a busy computer.
+
 ## Command grammar
 
 ```
