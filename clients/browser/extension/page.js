@@ -120,7 +120,9 @@
   }
 
   // The element's shadow root, a closed one too: a secret field may sit in it.
-  const shadowOf = (el) => el.shadowRoot || (el.namespaceURI === "http://www.w3.org/1999/xhtml" ? el.openOrClosedShadowRoot || globalThis.chrome?.dom?.openOrClosedShadowRoot(el) : null);
+  // Only these may carry one, and asking is not free on a big page.
+  const HOSTS = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
+  const shadowOf = (el) => el.shadowRoot || (HOSTS.test(el.localName) && el.namespaceURI === "http://www.w3.org/1999/xhtml" ? el.openOrClosedShadowRoot || globalThis.chrome?.dom?.openOrClosedShadowRoot(el) : null);
 
   function deepest(doc, x, y) {
     let el = doc.elementFromPoint(x, y);
