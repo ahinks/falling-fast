@@ -447,6 +447,10 @@ impl<T: Transport> Client<T> {
         if self.stopped || self.cfg.mode == Mode::Browser || self.guard.tripped().is_some() {
             return Ok(false); // the task is in the browser: nothing of the screen is for it
         }
+        if !self.own_desktop() && self.b.probe.screen_locked() {
+            self.log.push("no frame: the screen is locked".into());
+            return Ok(false);
+        }
         // Live layout first (#748): bounds, windows and input must agree
         // with the OS right now, not with startup coordinates.
         self.b.capture.refresh();
@@ -742,6 +746,11 @@ impl<T: Transport> Client<T> {
         let target = self.binding();
         let bound = target.is_some() || self.own_desktop();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, bound)?;
+        // Letting go of a key stays possible; a desktop of our own has no lock.
+        let letting_go = matches!(line, Line::Release { .. });
+        if !letting_go && !self.own_desktop() && self.b.probe.screen_locked() {
+            return Err("bad_command: The screen is locked.".into());
+        }
         if line.is_element() {
             return self.run_element(c, &line);
         }

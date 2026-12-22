@@ -148,6 +148,10 @@ pub fn plan_capture(
 /// Answers whether a pid is still the same process.
 pub trait ProcessProbe {
     fn start_time(&self, pid: u32) -> Option<u64>;
+    /// The user's screen is locked. False when the system can not say.
+    fn screen_locked(&self) -> bool {
+        false
+    }
 }
 
 /// Checks every frame before it is sent. In Private mode the first frame from

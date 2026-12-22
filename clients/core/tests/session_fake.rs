@@ -320,6 +320,31 @@ fn background_refuses_focus_stealing_element_lines_and_says_why() {
 }
 
 #[test]
+fn a_locked_screen_gets_no_input_and_gives_no_picture() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    *h.locked.borrow_mut() = true;
+    assert!(!c.capture_once().unwrap());
+    assert_eq!(*h.grabs.borrow(), 1);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "press #1", "frame_seq": 1, "mode": "background", "element": {"table": "t1", "n": 1}},
+            {"cmd_id": "c2", "line": "click 10 10", "frame_seq": 1, "mode": "background"},
+        ]),
+    );
+    for one in &r {
+        assert_eq!(one["error"], json!("bad_command: The screen is locked."), "{one}");
+    }
+    assert!(h.acted.borrow().is_empty() && h.posted.borrow().is_empty());
+    *h.locked.borrow_mut() = false;
+    assert!(c.capture_once().unwrap(), "unlocked: on it goes");
+}
+
+#[test]
 fn private_capture_stops_for_good_when_the_pid_is_reused() {
     let (mut c, mut brain, h) = session(Mode::DryRun, true);
     assert!(c.capture_once().unwrap());

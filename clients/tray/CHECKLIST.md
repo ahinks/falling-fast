@@ -59,6 +59,7 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 - [ ] Private: pick one app. Expect: only that app is seen. Open a second window of the same app and one of another app: neither is acted on.
 - [ ] Wayland Private: pick an app with one window, then an XWayland app, then a HiDPI screen. Expect: every listed place matches the picture, or no element list at all.
 - [ ] Background: change a text field while you type elsewhere. Expect: your pointer and focus never move.
+- [ ] Lock the screen (Plasma and Windows), then have another device or a schedule send a request. Expect: nothing is typed or clicked and the answer says the screen is locked. Unlock: it works again.
 - [ ] Restart. Expect: the app you picked is remembered.
 - [ ] Give a request, then "meanwhile" and a second and a third. Expect: three cards, each with its own reply, and no two using the input at once.
 - [ ] Stop one card. Expect: the other two go on. Super+Esc stops all three.
