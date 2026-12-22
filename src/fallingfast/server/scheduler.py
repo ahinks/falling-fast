@@ -295,7 +295,7 @@ class Scheduler:
         if entry.kind == "watch":
             return (
                 f"Watching for {_watched(entry)}. I look about every {LOOK_S:.0f} seconds, without a model, "
-                f"for up to {WATCH_S // 3600} hours. Stop ends it."
+                f'for up to {WATCH_S // 3600} hours. Say "stop watching" to end it.'
             )
         if entry.kind == "remind":
             return f"I will remind you {self.when(entry)}: {_short(entry.text or 'no message')}."
