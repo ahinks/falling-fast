@@ -1,0 +1,65 @@
+# The Freefall tray app for KDE Plasma and Windows: Qt 6 + QML through cxx-qt.
+# Its own workspace (clients/Cargo.toml excludes it), so the other client jobs
+# never need Qt. Build and test from the repo root with `make test-tray`.
+#
+# Dependencies are pinned exactly (`=x.y.z`) and every transitive one is fixed
+# with its checksum in Cargo.lock. Build with `--locked`.
+[workspace]
+resolver = "3"
+
+[package]
+name = "freefall-tray"
+description = "Freefall tray app: glass popover, assistants and Drive for KDE Plasma and Windows"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+[dependencies]
+cxx = "=1.0.198"
+cxx-qt = "=0.10.0"
+cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml"] }
+freefall-client-core = { path = "../core" }
+# The Other AIs token: 64 hex characters from the OS random source.
+getrandom = "=0.4.4"
+# Keys live in the OS keyring (Secret Service, Windows Credential Manager); settings are TOML.
+keyring = "=4.2.0"
+serde = { version = "=1.0.230", features = ["derive"] }
+# Local engines: the downloaded model's files are checked against their pinned sha256.
+sha2 = "=0.10.9"
+# The popover's cards go to QML as JSON.
+serde_json = "=1.0.157"
+toml = "=1.2.3"
+
+# The platform clients as libraries: capture, accessibility, input and the
+# global keys. PipeWire is Wayland's capture (needs libpipewire and clang).
+[target.'cfg(target_os = "linux")'.dependencies]
+freefall-linux = { path = "../linux", features = ["pipewire"] }
+# Children end with the tray (prctl PR_SET_PDEATHSIG); already in the lock.
+libc = "=0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+freefall-windows = { path = "../windows" }
+# Children end with the tray (a kill-on-close Job Object); the platform
+# crate's version, with the job features.
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+# std only: no forking test runner, no timeouts, fewer crates.
+proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
+# Server side of a scripted brain in tests/assistants.rs; core's version.
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+
+[build-dependencies]
+cxx-qt-build = "=0.10.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
