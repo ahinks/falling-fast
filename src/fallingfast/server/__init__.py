@@ -23,6 +23,7 @@ from pathlib import Path
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
+from ..browser.channel import BROWSER_OP, Channel
 from ..safety.acting import SharedActing
 from .dispatch import DryRunOnly, MissingKey
 from .session import Session
@@ -91,6 +92,7 @@ class Hub:
     def __init__(self, cfg, owner_token=None):
         self.cfg = cfg
         self.sessions = {}  # insertion-ordered set: control goes to the oldest
+        self.browsers = {}  # the browser extension's sessions: control never goes to them
         self.shared_acting = SharedActing()  # the owning app's sessions that share one input lease
         # A session that proves this token in session.create is the app that
         # started the brain: it may set the user's settings (Drive,
@@ -132,7 +134,14 @@ class Hub:
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
+        await self.session(ws)
+
+    async def session(self, ws, *, browser=False):
+        """One client session over `ws`. browser: over the owner-only control
+        channel, from the browser extension's bridge (fallingfast.browser)."""
         s = Session(self.cfg, ws, task_ids=self.task_ids)
+        s.browser = browser
+        sessions = self.browsers if browser else self.sessions
         try:
             async with asyncio.timeout(10):
                 raw = await ws.recv()
@@ -144,7 +153,7 @@ class Hub:
             if first["type"] != "session.create":
                 raise ValueError
             proof = self.owner_proof(first["data"])  # pops the owner fields before anything sees the data
-            if proof is None and self.owner_only:
+            if proof is None and self.owner_only and not browser:
                 # The app's brain: another local process or user gets no
                 # session, so no planning on the user's keys and no notes.
                 await ws.close(1008, "this brain serves only the app that started it")
@@ -153,7 +162,7 @@ class Hub:
             s.owner_proof = proof
             s.shared_acting = self.shared_acting
             await s.create(first["data"])
-            self.sessions[s] = None
+            sessions[s] = None
             async for msg in ws:
                 try:
                     await s.receive(msg)
@@ -182,7 +191,7 @@ class Hub:
         except ConnectionClosed:
             pass
         finally:
-            self.sessions.pop(s, None)
+            sessions.pop(s, None)
             await s.close()
 
     async def control(self, reader, writer, *, token=None):
@@ -198,6 +207,11 @@ class Hub:
                     presented = req.pop("token", None) if isinstance(req, dict) else None
                     if not isinstance(presented, str) or not hmac.compare_digest(presented, token):
                         raise ValueError("unauthorized")
+                if isinstance(req, dict) and req.get("op") == BROWSER_OP:
+                    writer.write(b'{"value": "attached"}\n')
+                    await writer.drain()
+                    await self.session(Channel(reader, writer), browser=True)
+                    return
                 if not self.sessions:
                     result = {"offline": True}
                 else:

@@ -46,6 +46,10 @@ fallingfast doctor --stt whisper-local --stt-language es   # does the local serv
 
 Use a multilingual model (not `.en`) for other languages, and `-l auto` (the server's own default is English). Another port: `FALLINGFAST_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:PORT/v1`. `--stt-language` takes an ISO 639-1 code (`es`, `fr`, `de`, `pt-BR`, `ar`, `hi`, `zh`, `ja`, `ko`, `ru` ...).
 
+## In your browser
+
+`fallingfast browser install` tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast. `fallingfast browser remove` undoes it. Then add the extension: [clients/browser](../clients/browser/README.md).
+
 ## Use it from other agents (MCP)
 
 `fallingfast mcp` serves MCP over stdio. For HTTP, set `FALLINGFAST_MCP_TOKEN` to a random secret generated with `openssl rand -hex 32`, start `fallingfast mcp --http 127.0.0.1:8766`, and send `Authorization: Bearer <token>` on every request to `http://127.0.0.1:8766/mcp`. Put your provider keys in the environment the server starts in. If a client cannot find `fallingfast`, use the full path from `command -v fallingfast`.

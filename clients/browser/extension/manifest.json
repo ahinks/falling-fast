@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Falling Fast",
+  "version": "0.1.0",
+  "description": "Falling Fast works in browser tabs of its own while you keep working in yours.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApIX8KygJxSgcx+uHYX3buwuFwB1tLRp/epWXwYxE1llNmLL4fR/Ij+uTecwaxttbCRx4KgPhhNtk1pHdSYiNiQ1dyZhDgFYVvJuLDs9E4ultzX2oELqTcIxvPcqGL9FCxqc4Zw8YwPSK908wg/8f8mPne7aCQshWJhGaHeNiPDwFMTatIuQ7/AGMmM4/ovI+pRG12bx8qkhQngSDjWfDTP82b9IfIi4XwrUT6Kw+r67X8gR+dAzjC6LpmQw+Z1X/XDrqbMk6Cr5Y6+17QOZVkx23NY7vfxdJ0LXWyvAdc8VH/O1Sc2vtHe9L+zT0YlcIJvL/vYooNDu9Dp9LY9306QIDAQAB",
+  "minimum_chrome_version": "118",
+  "permissions": ["debugger", "nativeMessaging", "scripting", "sidePanel", "storage", "tabGroups", "tabs", "webNavigation"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "side_panel": { "default_path": "panel.html" },
+  "action": { "default_title": "Falling Fast" },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

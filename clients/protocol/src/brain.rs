@@ -293,6 +293,9 @@ pub struct AxElements {
     pub truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unchanged: Option<bool>,
+    /// The browser extension only: the page in its tab, as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<Value>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

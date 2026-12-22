@@ -272,6 +272,10 @@ MAX_TALK_S = 120
 
 
 class Session:
+    # Set by the Hub for the browser extension's bridge, never by what a client
+    # says: this session acts in browser tabs of its own.
+    browser = False
+
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
         self.local = ws is None
@@ -1083,7 +1087,7 @@ class Session:
         """The pointer lane, only for a remote client capturing one target app
         (Private mode). Screen capture and local sessions never get one.
         """
-        if not self.cfg.pointer or not self.private_capture:
+        if not self.cfg.pointer or not self.private_capture or self.browser:
             return None
         from ..point import get_pointer
 
@@ -1137,6 +1141,9 @@ class Session:
                 # draws (capability `draw`) gets shapes, cards and ink.
                 draw="draw" in self.capabilities and not self.local,
                 draw_visible="draw.visible" in self.capabilities and not self.local,
+                browser=self.browser,
+                # Its page changes only when it acts: nothing to watch for.
+                replan_check=False if self.browser else None,
             ),
         )
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
@@ -1168,6 +1175,10 @@ class Session:
             # one of them at a time itself: together they are one agent. It hands
             # nothing to work it did not start, which must find nobody acting.
             b.acting_hold = self.shared_acting
+        if self.browser:
+            # Input goes to its own tabs through the browser, never to the
+            # mouse or keyboard, so it runs beside whoever holds those.
+            b.acting_hold = nullcontext
         if not from_app and "acting.shared" in self.capabilities:
             # The tray's switches turn prompts and blocks off for what the
             # person asks for there. Another AI's request through it still

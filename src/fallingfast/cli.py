@@ -1624,6 +1624,14 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
+    browser = sub.add_parser("browser", help="connect the browser extension: install or remove its bridge")
+    browser.add_argument("action", choices=["install", "remove"])
+    browser.set_defaults(func=cmd_browser)
+    # Started by the browser itself, which adds arguments of its own.
+    host = sub.add_parser("browser-host")
+    host.add_argument("caller", nargs="*")
+    host.add_argument("--parent-window", help=argparse.SUPPRESS)
+    host.set_defaults(func=cmd_browser_host)
     from .update import add_parser as add_update_parser
 
     add_update_parser(sub)  # fallingfast update check|download (design: src/fallingfast/update.py)
@@ -1979,6 +1987,18 @@ def cmd_mcp(args):
     if args.http and os.environ.get("FALLINGFAST_EXIT_WITH_APP") == "1":
         exit_with_app()
     run(args.http)
+
+
+def cmd_browser(args) -> int:
+    from .browser.install import main as browser
+
+    return browser(args.action)
+
+
+def cmd_browser_host(args) -> int:
+    from .browser.host import main as host
+
+    return host(args.caller)
 
 
 def main(argv: list[str] | None = None) -> int:

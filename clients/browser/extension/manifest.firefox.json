@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Falling Fast",
+  "version": "0.1.0",
+  "description": "Falling Fast works in browser tabs of its own while you keep working in yours.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{c0b88fe3-0dc1-4ce8-81df-15c9c6d3f976}",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["websiteContent", "websiteActivity"] }
+    }
+  },
+  "permissions": ["nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "scripts": ["background.js"], "type": "module" },
+  "sidebar_action": { "default_panel": "panel.html", "default_title": "Falling Fast", "open_at_install": false },
+  "action": { "default_title": "Falling Fast" },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

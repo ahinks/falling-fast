@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Falling Fast</title>
+<link rel="stylesheet" href="panel.css">
+<header>
+  <img src="icons/48.png" alt="" width="24" height="24">
+  <h1>Falling Fast</h1>
+  <span id="status" role="status"></span>
+</header>
+
+<section id="watch" hidden aria-label="What it sees">
+  <button id="preview" title="Go to this tab"><img alt="Live picture of the tab it works in"><span>Go to this tab</span></button>
+</section>
+
+<main>
+  <section id="help" hidden></section>
+
+  <section id="tabs" hidden>
+    <h2>Its tabs</h2>
+    <ul></ul>
+    <div class="row">
+      <label class="switch"><input type="checkbox" id="follow"><i></i>Follow along</label>
+      <button id="close" class="quiet">Close the ones it opened</button>
+    </div>
+    <p class="hint" id="followHint"></p>
+  </section>
+
+  <section id="log" aria-live="polite" aria-label="Conversation"></section>
+
+  <section id="ask" class="card" hidden role="alertdialog" aria-labelledby="askTitle">
+    <h2 id="askTitle">OK to do this?</h2>
+    <p></p>
+    <div class="row"><button id="yes" class="main">Allow</button><button id="no">Don't</button><span id="left"></span></div>
+  </section>
+</main>
+
+<footer>
+  <details id="mine">
+    <summary>Let it use your open tabs</summary>
+    <p class="hint">It can read and act only in the tabs you turn on here. It never closes them.</p>
+    <ul></ul>
+  </details>
+  <details id="never">
+    <summary>Sites it must never touch</summary>
+    <form><input name="site" placeholder="mybank.com" aria-label="Site" autocomplete="off"><button>Add</button></form>
+    <ul></ul>
+  </details>
+  <form id="composer">
+    <textarea id="text" rows="2" placeholder="What should it do?" aria-label="What should it do?"></textarea>
+    <div class="row">
+      <button type="button" id="this" class="quiet">Use this tab</button>
+      <button id="go" class="main">Start</button>
+    </div>
+  </form>
+</footer>
+<script type="module" src="panel.js"></script>
+</html>

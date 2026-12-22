@@ -1,0 +1,536 @@
+// Falling Fast in the browser: one conversation with the brain on this
+// computer, a set of tabs it may work in, and nothing else. It works in tabs it
+// opened and in tabs the user handed over; every other tab is out of reach.
+import { DebuggerInput, ScriptInput, chord } from "./input.js";
+
+const HOST = "io.github.ahinks.fallingfast";
+const TARGET = "Falling Fast tabs"; // what the brain calls the app it works in
+const VIEW = 1280; // pictures are at most this wide
+const FIREFOX = typeof browser !== "undefined" && !chrome.debugger;
+const WORDS = new Set(["say", "note", "task", "done"]); // lines that do nothing here
+const now = () => performance.now() / 1000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const web = (url) => /^https?:/i.test(url || "");
+
+const settings = { follow: false, blocked: [] };
+
+// ---------------------------------------------------------------- the state
+const s = {
+  link: "off", // off | connecting | offline | missing | ready
+  label: "", model: "", tasks: [], log: [], ask: null,
+  tabs: new Map(), // tab id -> {mine, title, url}
+  current: null, group: null, dialog: null,
+};
+let port = null, seq = 0, serial = 0, table = 0, scale = 1, preview = null;
+let ran = null; // the last command that ran, named with what has focus since
+let queue = Promise.resolve(); // commands and looks at the page, one at a time
+let lastSeen = "", heldButton = null, openTabs = new Map(); // table -> {n: tab id}
+const front = new Map(); // window -> [tab in front, the one before it]
+const panels = new Set();
+
+// The browser may put this page to sleep when idle: what it had is kept until
+// the browser closes, and read back before anything else happens.
+const loaded = (async () => {
+  Object.assign(settings, await chrome.storage.local.get(settings));
+  const { kept } = await chrome.storage.session.get("kept");
+  if (!kept) return;
+  for (const [id, t] of kept.tabs) if (await chrome.tabs.get(id).catch(() => null)) s.tabs.set(id, t);
+  s.current = s.tabs.has(kept.current) ? kept.current : [...s.tabs.keys()].at(-1) ?? null;
+  s.group = kept.group;
+  s.log.unshift(...kept.log);
+})();
+let keeping = "";
+function keep() {
+  const kept = { tabs: [...s.tabs], current: s.current, group: s.group, log: s.log.slice(-60) };
+  const now = JSON.stringify(kept);
+  if (now !== keeping) { keeping = now; chrome.storage.session.set({ kept }); }
+}
+
+const busy = () => s.tasks.some((t) => t.running);
+const blocked = (url) => {
+  let host = "";
+  try { host = new URL(url).hostname; } catch { return false; }
+  return settings.blocked.some((b) => host === b || host.endsWith("." + b));
+};
+
+function show() {
+  loaded.then(keep);
+  const state = {
+    link: s.link, label: s.label, model: s.model, busy: busy(), ask: s.ask, log: s.log.slice(-60),
+    tabs: [...s.tabs].map(([id, t]) => ({ id, ...t, current: id === s.current })),
+    follow: settings.follow, blocked: settings.blocked, preview, firefox: FIREFOX,
+  };
+  for (const p of panels) p.postMessage(state);
+  chrome.action.setBadgeBackgroundColor({ color: "#6d28d9" });
+  chrome.action.setBadgeText({ text: s.ask ? "!" : busy() ? "…" : "" });
+}
+function log(kind, text) {
+  const last = s.log.at(-1);
+  if (text && !(last?.kind === kind && last.text === text)) s.log.push({ kind, text });
+  s.log.splice(0, s.log.length - 200);
+  show();
+}
+
+// ----------------------------------------------------------------- the brain
+function connect() {
+  if (port) return;
+  s.link = "connecting";
+  const p = (port = chrome.runtime.connectNative(HOST));
+  p.onMessage.addListener((m) => {
+    if (m.state === "ready") {
+      seq = 0;
+      send("session.create", {
+        client: "FallingFast.browser/0.1", modes: ["dry-run", "background"], mode: "background", target_app: TARGET,
+        capture: "app", platform: /win/i.test(navigator.userAgent) ? "windows" : /mac/i.test(navigator.userAgent) ? "macos" : "linux",
+        capabilities: ["ax.elements"], displays: [{ id: 1, width_pt: VIEW, height_pt: 800, scale: 1, origin: [0, 0] }],
+      });
+    } else if (m.state === "offline") s.link = "offline";
+    else if (typeof m.t === "string") heard(JSON.parse(m.t));
+    show();
+  });
+  p.onDisconnect.addListener(() => {
+    const why = chrome.runtime.lastError?.message || p.error?.message || "";
+    if (port !== p) return;
+    port = null;
+    if (s.link !== "offline") s.link = /not found|forbidden|no such native/i.test(why) ? "missing" : "offline";
+    if (busy()) log("error", "Falling Fast closed, so the task stopped.");
+    s.tasks = [];
+    s.ask = null;
+    rest();
+    show();
+  });
+}
+function send(type, data) { port?.postMessage({ t: JSON.stringify({ type, id: crypto.randomUUID(), ts: now(), data }) }); }
+
+function heard({ type, data }) {
+  if (type === "session.created") { s.link = "ready"; s.model = data.provider || ""; }
+  else if (type === "computer.label.updated") s.label = data.label;
+  else if (type === "say") log("say", data.text);
+  else if (type === "error") log("error", data.message);
+  else if (type === "confirm.request") s.ask = { id: data.confirm_id, text: data.summary, until: Date.now() + data.countdown_s * 1000 };
+  else if (type === "computer.commands") for (const c of data.cmds) line(() => run(c));
+  else if (type === "task.updated") {
+    const t = s.tasks.find((x) => x.id === data.task_id) || s.tasks[s.tasks.push({ id: data.task_id }) - 1];
+    const was = t.running;
+    t.running = data.state === "active";
+    if (was && !t.running) {
+      s.ask = null;
+      if (data.state === "done" && data.notes?.length) log("done", data.notes.at(-1) + used(data.usage));
+      line(rest);
+    }
+  }
+}
+
+function used(u) {
+  if (!u?.model_calls) return "";
+  const parts = [`${u.model_calls} model ${u.model_calls === 1 ? "call" : "calls"}`, `${Math.round(u.elapsed_ms / 1000)} s`];
+  if (u.input_tokens != null) parts.splice(1, 0, `${(u.input_tokens + (u.output_tokens || 0)).toLocaleString()} tokens`);
+  if (u.cost_usd != null) parts.push(`$${u.cost_usd.toFixed(4)}`);
+  return `\n${parts.join(", ")}`;
+}
+
+// One thing at a time, in order; a failure never stops the line.
+function line(work) { return (queue = queue.then(work).catch((e) => console.warn("Falling Fast:", e))); }
+
+// ------------------------------------------------------------------ the tabs
+const input = FIREFOX ? new ScriptInput(inPage) : new DebuggerInput(pageEvent, () => { log("error", "You closed the browser's debugging bar, so the task stopped."); stop(); });
+
+async function inPage(tabId, name, ...args) {
+  const target = { tabId };
+  const call = () => chrome.scripting.executeScript({ target, args: [name, args], func: (n, a) => globalThis.__fallingFast ? globalThis.__fallingFast[n](...a) : { missing: true } });
+  let [r] = await call();
+  if (r?.result?.missing) {
+    await chrome.scripting.executeScript({ target, files: ["page.js"] });
+    [r] = await call();
+  }
+  return r?.result;
+}
+
+async function adopt(tab, mine) {
+  s.tabs.set(tab.id, { mine, title: tab.title || "New tab", url: tab.url || tab.pendingUrl || "" });
+  s.current = tab.id;
+  if (mine && chrome.tabs.group) {
+    try {
+      const inWindow = s.group != null && (await chrome.tabGroups.get(s.group)).windowId === tab.windowId;
+      s.group = await chrome.tabs.group(inWindow ? { groupId: s.group, tabIds: tab.id } : { tabIds: tab.id, createProperties: { windowId: tab.windowId } });
+      await chrome.tabGroups.update(s.group, { title: "Falling Fast", color: "purple" });
+    } catch { s.group = null; } // a window without groups: the tabs still work
+  }
+  show();
+}
+async function newTab(url) {
+  const tab = await chrome.tabs.create({ url, active: settings.follow });
+  await adopt(tab, true);
+  return tab.id;
+}
+async function use(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (!web(tab.url)) return log("error", "The browser does not let extensions work in that tab.");
+  if (blocked(tab.url)) return log("error", "That site is on your never-touch list.");
+  if (s.tabs.has(tabId)) s.current = tabId;
+  else await adopt(tab, false);
+  show();
+}
+function release(tabId) {
+  const t = s.tabs.get(tabId);
+  if (!t) return;
+  s.tabs.delete(tabId);
+  input.forget(tabId);
+  if (!FIREFOX) chrome.debugger.detach({ tabId }).catch(() => {});
+  if (s.current === tabId) { s.current = [...s.tabs.keys()].at(-1) ?? null; if (busy()) stop(); }
+  show();
+}
+async function closeMine() {
+  if (busy()) stop();
+  await chrome.tabs.remove([...s.tabs].filter(([, t]) => t.mine).map(([id]) => id));
+}
+async function bring(tabId) {
+  const tab = await chrome.tabs.update(tabId, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+}
+
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  const [is] = front.get(windowId) || [];
+  if (is !== tabId) front.set(windowId, [tabId, is]);
+});
+// A page it works in opened a tab: that one is its own too, and stays behind
+// yours. (The tab's own `openerTabId` names whichever tab was in front.)
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
+  if (!busy() || sourceTabId !== s.current) return;
+  const tab = await chrome.tabs.get(tabId);
+  await adopt(tab, true);
+  const yours = (front.get(tab.windowId) || []).find((id) => id !== undefined && id !== tabId);
+  if (tab.active && !settings.follow && yours !== undefined) await chrome.tabs.update(yours, { active: true }).catch(() => {});
+});
+chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
+  if (front.get(windowId)?.includes(tabId)) front.set(windowId, front.get(windowId).filter((id) => id !== tabId));
+  if (!s.tabs.delete(tabId)) return;
+  input.forget(tabId);
+  if (s.current === tabId) s.current = [...s.tabs.keys()].at(-1) ?? null;
+  if (!s.tabs.size && busy()) { log("error", "Its tabs were closed, so the task stopped."); stop(); }
+  show();
+});
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  const t = s.tabs.get(tabId);
+  if (!t || !(change.title || change.url)) return;
+  t.title = tab.title || t.title;
+  t.url = tab.url || t.url;
+  if (change.url && blocked(change.url)) { log("error", "It reached a site on your never-touch list, so it stopped."); stop(); release(tabId); }
+  show();
+});
+
+function pageEvent(tabId, method, p) {
+  if (method === "Page.javascriptDialogOpening") s.dialog = { tabId, type: p.type, text: p.message };
+  else if (method === "Page.javascriptDialogClosed") s.dialog = null;
+}
+const dialog = () => (s.dialog?.tabId === s.current ? s.dialog : null);
+
+// Waits for the page to load (bounded) and to stop changing.
+async function settle(tabId, before, idle) {
+  for (const end = Date.now() + 12000; Date.now() < end && !dialog(); await sleep(60)) {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === "complete") break;
+    // A slow page is worth reading once its text is there.
+    if (Date.now() > before + 4000 && (await textReady(tabId))) break;
+  }
+  if (dialog() || !web((await chrome.tabs.get(tabId)).url)) return;
+  let n = -1;
+  for (const end = Date.now() + 1200; Date.now() < end && !dialog(); await sleep(idle)) {
+    const m = await Promise.race([inPage(tabId, "changes").catch(() => -2), sleep(1200)]);
+    if (m === n) return;
+    n = m;
+  }
+}
+async function textReady(tabId) {
+  try { return await Promise.race([inPage(tabId, "changes").then(() => true), sleep(300).then(() => false)]); } catch { return false; }
+}
+async function untilDialog() { for (let i = 0; i < 50 && !dialog(); i++) await sleep(50); }
+
+// ------------------------------------------------------- looking at the page
+async function look() {
+  const tabId = s.current;
+  if (tabId == null || !port) return;
+  const tab = await chrome.tabs.get(tabId);
+  const captured = now();
+  let page, image = null;
+  if (dialog()) page = dialogPage(dialog(), tab);
+  else if (!web(tab.url)) page = { url: tab.url || "about:blank", title: tab.title, text: "(an empty tab: open an address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null };
+  else {
+    await input.attach(tabId);
+    const id = `t${table + 1}`;
+    [page, image] = await Promise.all([inPage(tabId, "read", id), Promise.race([input.picture(tabId), sleep(4000).then(() => null)])]);
+    // A frame of another site may hold a password box this script cannot place: hide all of them.
+    if (page.frames.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
+  }
+  if (!page) throw new Error("the page could not be read");
+  const id = `t${++table}`;
+  const [w, h] = page.view;
+  scale = Math.min(1, VIEW / w);
+  const size = [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+  const jpeg = await picture(image, size, page);
+  const others = tabList(id, page.controls.length);
+  sendFrame(jpeg, size, captured);
+  send("ax.elements", {
+    table: id, frame_seq: seq, frame: size, truncated: page.controls.length >= 130,
+    elements: [...others, ...page.controls.map(({ rect, ...c }) => ({ ...c, ...box(rect, size) }))],
+    page: { url: page.url.slice(0, 500), title: page.title || "", text: page.text, more: page.more, picture: page.picture || (!image && web(tab.url) && !dialog()) },
+  });
+  const [x, y] = input.mouse.get(tabId) || [0, 0];
+  send("client.state", { held: heldButton ? [`mouse_${heldButton}`] : [], frontmost_app: TARGET, pointer: { x: x * scale, y: y * scale }, ...(page.focus ? { ax_focus: { ...page.focus, ...(ran ? { after_cmd: ran } : {}) } } : {}) });
+  lastSeen = web(tab.url) && !dialog() ? await inPage(tabId, "signature").catch(() => "") : "";
+}
+const box = ([x, y, w, h], [W, H]) => {
+  const l = Math.max(0, Math.floor(x * scale)), t = Math.max(0, Math.floor(y * scale));
+  return { x: l, y: t, w: Math.max(1, Math.min(W - l, Math.round(w * scale))), h: Math.max(1, Math.min(H - t, Math.round(h * scale))) };
+};
+function tabList(id, used) {
+  const map = {};
+  let n = used;
+  const list = s.tabs.size < 2 ? [] : [...s.tabs].slice(0, 15).map(([tabId, t]) => {
+    map[++n] = tabId;
+    return { n, role: "browsertab", title: (t.title || t.url).slice(0, 80), ...(tabId === s.current ? { value: "you are here" } : {}), x: 0, y: 0, w: 1, h: 1 };
+  });
+  openTabs.set(id, map);
+  if (openTabs.size > 12) openTabs.delete(openTabs.keys().next().value);
+  return list;
+}
+async function secretFrames(tabId) {
+  const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => window !== top && !!document.querySelector("input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code]") }).catch(() => [{ result: true }]);
+  return seen.some((r) => r.result);
+}
+// The page's own alert or confirm box: it stops the page, so it is all there is to see.
+function dialogPage(d, tab) {
+  const ok = { alert: ["OK"], confirm: ["OK", "Cancel"], prompt: ["OK", "Cancel"], beforeunload: ["Leave", "Stay"] }[d.type] || ["OK"];
+  const text = d.type === "beforeunload" ? "Leave this page? Changes may not be saved." : d.text;
+  return {
+    url: tab.url, title: tab.title, text: `The page shows a box:\n${text}`, more: false, secrets: [], frames: [], view: [VIEW, 800], picture: false,
+    focus: { role: "AXButton", title: ok[0], context: text.slice(0, 200) }, box: text,
+    controls: ok.map((title, i) => ({ n: i + 1, role: "AXButton", title, layer: "dialog", dialog: text.slice(0, 200), rect: [480 + 170 * i, 440, 150, 40] })),
+  };
+}
+async function picture(image, [w, h], page) {
+  const canvas = new OffscreenCanvas(w, h), c = canvas.getContext("2d");
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, w, h);
+  if (image) {
+    const map = await createImageBitmap(await (await fetch(image)).blob());
+    c.imageSmoothingQuality = "high";
+    c.drawImage(map, 0, 0, w, h);
+    map.close();
+    c.fillStyle = "#777";
+    for (const [l, t, r, b] of page.secrets) c.fillRect(l * scale - 2, t * scale - 2, (r - l) * scale + 4, (b - t) * scale + 4);
+  } else {
+    c.fillStyle = "#222";
+    c.font = "20px sans-serif";
+    (page.box || "").slice(0, 600).match(/.{1,90}/g)?.forEach((part, i) => c.fillText(part, 480, 300 + 26 * i, w - 500));
+    for (const b of page.box ? page.controls : []) c.fillText(b.title, b.rect[0] * scale + 20, b.rect[1] * scale + 26);
+  }
+  return new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.7 })).arrayBuffer());
+}
+function sendFrame(jpeg, [width, height], captured) {
+  const ts = now(), msg = new Uint8Array(13 + jpeg.length), head = new DataView(msg.buffer);
+  head.setUint8(0, 1);
+  head.setFloat64(1, ts);
+  head.setUint32(9, ++seq);
+  msg.set(jpeg, 13);
+  let bytes = "";
+  for (let i = 0; i < msg.length; i += 32768) bytes += String.fromCharCode(...msg.subarray(i, i + 32768));
+  port.postMessage({ b: btoa(bytes) });
+  send("media.frame.meta", { seq, width, height, captured });
+  preview = `data:image/jpeg;base64,${btoa(bytes.slice(13))}`;
+  show();
+}
+
+// --------------------------------------------------------- running one line
+async function run({ cmd_id, line: raw, parsed, target, element }) {
+  let error = null, at = now();
+  if (WORDS.has(parsed?.verb)) return send("computer.command.results", { results: [{ cmd_id, ok: true, at }] });
+  const before = Date.now(), was = s.current;
+  try {
+    if (!parsed) throw new Error("bad_command: this brain is too old for the extension");
+    at = (await act(parsed.verb, parsed.args, target, element)) ?? now();
+    ran = cmd_id;
+    if (s.current != null && !["wait", "inspect", "hold"].includes(parsed.verb)) {
+      if (parsed.verb !== "move") await settle(s.current, before, parsed.verb === "el_type" || parsed.verb === "type" ? 50 : 120);
+      await look();
+    }
+  } catch (e) {
+    error = String(e?.message || e).slice(0, 200);
+    if (/No tab with id|Cannot access|Frame with ID|cannot be scripted|error page/i.test(error)) error = "page_failed";
+    if (s.current != null && (error === "stale_target" || s.current !== was)) await look().catch(() => {});
+  }
+  if (!error) log("step", raw);
+  send("computer.command.results", { results: [{ cmd_id, ok: !error, at, ...(error ? { error } : {}) }] });
+}
+
+async function act(verb, a, target, element) {
+  if (verb === "open") {
+    const url = a.text.trim();
+    if (!web(url)) throw new Error("bad_command: open needs a web address that starts with https://");
+    if (blocked(url)) throw new Error("blocked_site");
+    const cur = s.tabs.get(s.current);
+    const at = now();
+    if (cur?.mine && !web(cur.url)) await chrome.tabs.update(s.current, { url }); // its own empty tab
+    else await newTab(url);
+    await sleep(80); // until the tab says it is loading
+    return at;
+  }
+  if (verb === "wait") { await sleep(a.ms); return null; }
+  if (verb === "inspect") return null;
+  const tabId = s.current;
+  if (tabId == null) throw new Error("no_target_app");
+  if (element) {
+    const other = openTabs.get(element.table)?.[element.n];
+    if (other !== undefined) {
+      if (!s.tabs.has(other)) throw new Error("stale_target");
+      s.current = other;
+      if (settings.follow) await chrome.tabs.update(other, { active: true });
+      return now();
+    }
+  }
+  const d = dialog();
+  if (d) { // only its buttons, by number or with return and escape
+    const keys = verb === "press" ? a.keys.join("+") : "";
+    if (!element && !["return", "escape"].includes(keys)) throw new Error("stale_target");
+    s.dialog = null;
+    await input.answerDialog(tabId, element ? element.n === 1 : keys === "return");
+    return now();
+  }
+  const tab = await chrome.tabs.get(tabId);
+  if (!web(tab.url)) throw new Error("no_target_app");
+  await input.attach(tabId);
+  const css = (x, y) => [x / scale, y / scale];
+  const good = (r) => { if (r?.error) throw new Error(r.error); return r; };
+  switch (verb) {
+    case "el_press": case "el_focus": {
+      const r = good(await inPage(tabId, "press", element.table, element.n));
+      if (r.at && verb === "el_press") return posted(() => input.click(tabId, ...r.at, { behind: r.opens && !settings.follow }));
+      return now();
+    }
+    case "el_type": {
+      const r = good(await inPage(tabId, "prepare", element.table, element.n, a.text));
+      if (r.ready) return posted(() => input.type(tabId, a.text));
+      return now();
+    }
+    case "type":
+      if (await inPage(tabId, "secretFocused")) throw new Error("secure_field");
+      return posted(() => input.type(tabId, a.text));
+    case "click": case "double": {
+      const [x, y] = css(target.x, target.y);
+      if (await inPage(tabId, "secretAt", x, y)) throw new Error("secure_field");
+      return posted(() => input.click(tabId, x, y, { button: a.button, count: verb === "double" ? 2 : a.count }));
+    }
+    case "move": return posted(() => input.move(tabId, ...css(a.x, a.y), heldButton));
+    case "drag": {
+      const [x1, y1] = css(a.x1, a.y1), [x2, y2] = css(a.x2, a.y2);
+      return posted(async () => {
+        await input.move(tabId, x1, y1);
+        await input.button(tabId, true, "left");
+        for (let i = 1; i <= 12; i++) await input.move(tabId, x1 + ((x2 - x1) * i) / 12, y1 + ((y2 - y1) * i) / 12, "left");
+        await input.button(tabId, false, "left");
+      });
+    }
+    case "scroll": {
+      const [x, y] = css(a.x, a.y);
+      const r = await inPage(tabId, "scroll", x, y, a.dx / scale, a.dy / scale);
+      if (r?.wheel) return posted(() => input.wheel(tabId, x, y, a.dx, a.dy));
+      return now();
+    }
+    case "hold": case "release":
+      if (a.key === "mouse" || a.key === "all") {
+        if (verb === "release" && !heldButton) return now();
+        const button = heldButton || a.button || "left";
+        heldButton = verb === "hold" ? button : null;
+        return posted(() => input.button(tabId, verb === "hold", button));
+      }
+      if (verb === "release") return now();
+      throw new Error("bad_command: write the whole shortcut in one press line");
+    case "press": {
+      const keys = a.keys.join("+");
+      if (keys === "option+left") { await chrome.tabs.goBack(tabId); await sleep(80); return now(); }
+      if (keys === "option+right") { await chrome.tabs.goForward(tabId); await sleep(80); return now(); }
+      if (keys === "f5" || keys === "control+r" || keys === "cmd+r") { await chrome.tabs.reload(tabId); await sleep(80); return now(); }
+      const k = chord(a.keys);
+      if (!k) throw new Error("bad_command: that key does nothing in a page");
+      if (k.text && (await inPage(tabId, "secretFocused"))) throw new Error("secure_field");
+      return posted(() => input.key(tabId, k));
+    }
+  }
+  throw new Error(`bad_command: ${verb} does nothing in a browser tab`);
+}
+// Input that opens an alert is only answered once the alert is gone: do not wait for that.
+async function posted(work) {
+  const at = now();
+  let failed = null;
+  await Promise.race([work().catch((e) => { failed = e; }), untilDialog().then(() => sleep(3000 * !dialog()))]);
+  if (failed) throw failed;
+  await sleep(30); // a click that loads a page starts loading now
+  return at;
+}
+
+// Between lines: pages go on loading, and the preview should show it.
+setInterval(() => {
+  if (!busy() || s.ask || dialog()) return;
+  line(async () => {
+    const tab = s.current != null && (await chrome.tabs.get(s.current).catch(() => null));
+    if (tab && web(tab.url) && (await inPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
+  });
+}, 1000);
+
+async function rest() { // nothing to do: let go of the pages, and the debugging bar with them
+  heldButton = null;
+  s.dialog = null;
+  if (!busy()) await input.detachAll();
+  show();
+}
+function stop() {
+  heldButton = null;
+  send("computer.input.nack", { scope: "escape", cmd_ids: [], released: [] });
+}
+
+async function ask(text) {
+  if (!text.trim()) return;
+  if (!port) connect();
+  for (let i = 0; i < 100 && s.link === "connecting"; i++) await sleep(50);
+  if (s.link !== "ready") return log("error", "Falling Fast is not running on this computer. Open it, then try again.");
+  if (busy()) return log("error", "It is still working. Press Stop first.");
+  log("you", text.trim());
+  await line(async () => {
+    if (s.current == null) await newTab("about:blank");
+    await look();
+    send("input.text.append", { text: text.trim() });
+  });
+}
+
+// ----------------------------------------------------------------- the panel
+const actions = {
+  ask: (m) => ask(m.text), stop, use: (m) => use(m.tab), release: (m) => release(m.tab), show: (m) => bring(m.tab), closeMine,
+  answer(m) { if (s.ask?.id === m.id) { send("confirm.reply", { confirm_id: m.id, approved: m.yes === true }); s.ask = null; } },
+  async follow(m) {
+    settings.follow = m.on === true;
+    await chrome.storage.local.set({ follow: settings.follow });
+    if (settings.follow && s.current != null && busy()) await bring(s.current);
+  },
+  async block(m) {
+    const host = String(m.site).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/[/?#:].*$/, "");
+    if (host && !settings.blocked.includes(host)) settings.blocked = [...settings.blocked, host].sort();
+    await chrome.storage.local.set({ blocked: settings.blocked });
+    for (const [id, t] of s.tabs) if (blocked(t.url)) release(id);
+  },
+  async unblock(m) {
+    settings.blocked = settings.blocked.filter((b) => b !== m.site);
+    await chrome.storage.local.set({ blocked: settings.blocked });
+  },
+  retry() { if (!port) connect(); },
+};
+chrome.runtime.onConnect.addListener(async (p) => {
+  if (p.name !== "panel" || !p.sender?.url?.startsWith(chrome.runtime.getURL("panel.html"))) return; // never a web page
+  panels.add(p);
+  p.onDisconnect.addListener(() => panels.delete(p));
+  p.onMessage.addListener(async (m) => { await loaded; await actions[m.do]?.(m); show(); });
+  await loaded;
+  if (!port) connect();
+  show();
+});
+if (chrome.sidePanel) chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+else chrome.action.onClicked.addListener(() => browser.sidebarAction.toggle());

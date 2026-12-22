@@ -13,7 +13,18 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import (
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    GUIDE_VERBS,
+    MUTATING,
+    Command,
+    command_element,
+    describe_command,
+    element_dialog,
+    parse_line,
+    quote,
+)
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
@@ -178,6 +189,9 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        dialog = "" if target else element_dialog(command_element(cmd) or {})
+        if dialog:  # OK to what: the box's own words
+            what += f" in dialog {quote(dialog[:200])}"
         approved = await s.request(
             key,
             "confirm.request",
@@ -306,6 +320,8 @@ class WireSink(Executor):
         )
         if point := target(cmd, frame):
             item["target"] = point
+        if s.browser:  # the extension runs what was parsed here: one grammar
+            item["parsed"] = dict(verb=cmd.verb, args={k: v for k, v in cmd.args.items() if k != "element"})
         if cmd.verb == "copy":
             # The picture is cut from the frame the model looked at, so it is
             # exactly what it asked for and nothing the client did not send.
@@ -382,6 +398,12 @@ RECOVERY_HINTS = {
     "in an app that is already open.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
+    "secure_field": "passwords, card numbers and codes are for the user to type. Ask them with say to do it in "
+    "that tab, then stop.",
+    "blocked_site": "the user does not let you use that site. Do the task without it, or tell them with say.",
+    "element_choice": 'that is a list of choices. Pick one with type #N "its name", exactly as the page lists it.',
+    "not_a_field": "that control does not take text. Press it, or use another one from this turn's list.",
+    "page_failed": "the page did not load. Check the address, or try another site.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "

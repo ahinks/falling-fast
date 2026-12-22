@@ -11,6 +11,7 @@ runs/
 clients/windows/packaging/out/
 .DS_Store
 *.egg-info/
+node_modules/
 build/
 dist/
 .pytest_cache/

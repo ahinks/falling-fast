@@ -1,6 +1,6 @@
 # Browser extension: design
 
-Status: proposed, not built. 22 December 2026.
+Status: steps 1 and 3 built, step 2 in part. 22 December 2026.
 
 ## Goal
 
@@ -8,19 +8,27 @@ Falling Fast works in browser tabs of its own while the person keeps using the
 same computer, mouse and browser. It should be fast, cheap in tokens and good
 enough to trust. Chrome, Edge and Firefox first, on Linux and Windows.
 
-Not in this version: Safari, phones, and taking over tabs the person opened
-(unless they hand one over).
+Not in this version: Safari and phones.
 
 ## What it feels like
 
 1. Click the Falling Fast button. A side panel opens.
 2. Type a request, for example "compare the three cheapest flights".
 3. Tabs open in a group called Falling Fast, behind the tab in use. It opens as
-   many as it needs and closes its own when done, unless asked to keep them.
+   many as it needs. They stay open when it is done, so the result can be read;
+   one click in the panel closes them.
 4. Questions (send, pay, delete) appear in the panel. The mouse, the keyboard
    and the front tab are never taken.
 
-Other AIs (a director such as Claude Code) can hand it work through MCP too.
+**Watching.** The panel shows the picture the brain got last, and its tabs. A
+click goes to that tab. With Follow along on, the tab it works in comes to the
+front; it is off at first.
+
+**Tabs already open.** The panel lists them. Turning one on hands it over: it can
+be read and acted in until it is taken back. It is never closed, and tabs that
+were not handed over are out of reach.
+
+Later: other AIs (a director such as Claude Code) handing it work through MCP.
 
 ## How it works
 
@@ -71,16 +79,27 @@ beside desktop tasks and beside other browser tasks.
 | Extension + local web socket | no installer step | opens the brain to anything in a browser; needs pairing codes |
 | Separate automated browser | full control, no extension | not signed in; another browser to download |
 
-## What a test showed
+## What the tests showed
 
-Chromium 1243 build of Playwright, headless, 22 December 2026, one run: in a tab
-that was never in front, a click took 14 ms, typing 3 ms, submitting 6 ms and a
-screenshot 28 ms. All events were real (`isTrusted`), and the front tab stayed in
-front and kept the typing that went on in it. Still to check: a visible browser
-on KDE and Windows, Edge, and Firefox.
+22 December 2026, on Linux, with the real bridge and brain and a scripted model
+(so no model time is in these numbers). All cases pass in Chromium 1243 (hidden
+and with a window), Edge 155 and Firefox 162: a form filled in behind the front
+tab took about 1.5 s including 25 bits of typing in the front tab, which kept all
+of them. Not checked yet: KDE, Windows, real sites, and token counts with a real
+model.
+
+What we learned:
+
+- A hidden tab's own timers are slowed down by the browser (Firefox: once a
+  second), so the background script does all waiting.
+- Chromium reports the tab in front as the opener of a page's new tab. The
+  `webNavigation` event names the real one.
+- Firefox puts an idle extension to sleep. Its tabs and the conversation are kept
+  in session storage.
 
 Known limits: Chrome and Edge show a "started debugging this browser" bar while
-it works, and extensions cannot act on browser settings pages or the web store.
+it works. In Firefox the clicks and keys are made by a script, so some sites
+ignore them, and alert boxes have to be answered by hand. Extensions cannot act on browser settings pages or the web store.
 
 ## Build order
 

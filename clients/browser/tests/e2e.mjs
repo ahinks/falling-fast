@@ -1,0 +1,220 @@
+// The extension in a real Chromium, the real bridge and the real brain with a
+// scripted model, against pages served here. Nothing leaves this computer.
+//   node clients/browser/tests/e2e.mjs [name...]     (needs playwright and the brain's Python)
+// BROWSER=/path/to/msedge runs another Chromium browser, HEADED=1 shows the window.
+import { spawn, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const root = resolve(import.meta.dirname, "../../..");
+const python = process.env.PYTHON || join(root, ".venv/bin/python");
+const only = process.argv.slice(2);
+const shots = process.env.SHOTS; // a folder for pictures of the panel
+const PAGES = {
+  form: `<label>Name <input id=a></label><label>City <input id=c></label><label>Plan <select id=p><option>Small<option>Large</select></label><button id=b onclick="document.querySelector('#out').textContent='Hello '+a.value+' of '+c.value+', '+p.value">Show greeting</button><p id=out></p>`,
+  yours: `<label>Notes <textarea id=notes></textarea></label>`,
+  prices: `<h2>Prices</h2><table><tr><th>Shop<th>Price<tr><td>North<td>12<tr><td>South<td>9</table><p>${"Plenty of ordinary words here. ".repeat(8)}</p>`,
+  popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
+  members: `<label>Email <input id=e type=email></label><label>Password <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p><div style="position:fixed;inset:auto 0 0 0;height:9px"></div>`,
+  box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
+  map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
+  long: `<p>${"Top words. ".repeat(20)}</p><div style="height:3000px"></div><button onclick="document.title='found'">At the end</button>`,
+};
+
+const home = mkdtempSync(join(tmpdir(), "ff-ext-"));
+const profile = join(home, "profile"), scriptFile = join(home, "script.txt"), runs = join(home, "runs");
+const site = createServer((q, r) => {
+  const name = q.url.slice(1).split("?")[0];
+  r.setHeader("content-type", "text/html");
+  r.end(`<!doctype html><title>${name}</title><h1>${name}</h1>${PAGES[name] || ""}`);
+}).listen(0, "127.0.0.1");
+await new Promise((r) => site.once("listening", r));
+const at = (name) => `http://127.0.0.1:${site.address().port}/${name}`;
+const freePort = await new Promise((r) => { const t = createServer().listen(0, "127.0.0.1", () => { const { port } = t.address(); t.close(() => r(port)); }); });
+
+const env = { PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
+mkdirSync(join(home, ".config/chromium"), { recursive: true });
+execFileSync(python, ["-m", "fallingfast", "browser", "install"], { env });
+cpSync(join(home, ".config/chromium/NativeMessagingHosts"), join(profile, "NativeMessagingHosts"), { recursive: true });
+writeFileSync(scriptFile, 'done "nothing"\n');
+const brain = spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", "fake:test", "--decider", "local", "--runs-dir", runs], { env, stdio: ["ignore", "ignore", "pipe"] });
+let brainLog = "";
+brain.stderr.on("data", (d) => (brainLog += d));
+
+const ext = join(root, "clients/browser/extension");
+const headless = process.env.HEADED !== "1";
+const ctx = await chromium.launchPersistentContext(profile, { ...(process.env.BROWSER ? { executablePath: process.env.BROWSER } : { channel: "chromium" }), headless, env, viewport: null, colorScheme: "light", args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, process.env.PICTURE ? "--window-size=1500,1100" : "--window-size=1200,900", ...(process.env.BROWSER ? ["--headless=new", "--no-first-run"].slice(headless ? 0 : 1) : [])], ignoreDefaultArgs: process.env.BROWSER ? ["--disable-extensions", "--headless"] : [] });
+ctx.on("dialog", () => {}); // left open: without this Playwright answers them itself
+const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+const id = new URL(worker.url()).host;
+const you = ctx.pages()[0];
+await you.goto(at("yours"));
+const panel = await ctx.newPage();
+await panel.goto(`chrome-extension://${id}/panel.html`);
+await you.bringToFront();
+
+const until = async (what, f, ms = 15000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 40))) { const v = await f(); if (v) return v; }
+  throw new Error(`timed out: ${what}\nlog: ${JSON.stringify(await said())}\nbrain: ${brainLog.slice(-1500)}`);
+};
+const said = () => panel.evaluate(() => [...document.querySelectorAll("#log p")].map((p) => `${p.className}: ${p.textContent}`));
+const page = (name) => until(`a tab on ${name}`, () => ctx.pages().find((p) => p.url().startsWith(at(name))));
+const frontTab = () => worker.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url);
+const logged = () => (existsSync(runs) ? readdirSync(runs) : []).flatMap((f) => readFileSync(join(runs, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+async function start(turns, text = "do it") {
+  writeFileSync(scriptFile, turns.join("\n---\n") + "\n");
+  await until("ready", () => panel.evaluate(() => document.querySelector("#go").textContent === "Start" && !document.querySelector("#go").disabled));
+  await panel.evaluate((t) => { document.querySelector("#text").value = t; document.querySelector("#composer").requestSubmit(); }, text);
+  await until("started", () => panel.evaluate(() => document.querySelector("#go").textContent === "Stop"));
+}
+const finished = () => until("finished", () => panel.evaluate(() => document.querySelector("#go").textContent === "Start"), 25000);
+const clear = async () => { await panel.evaluate(() => document.querySelector("#close").click()); await until("tabs closed", () => ctx.pages().length === 2); };
+const answer = async (yes) => { await until("a question", () => panel.evaluate(() => !document.querySelector("#ask").hidden)); const text = await panel.evaluate(() => document.querySelector("#ask p").textContent); await panel.evaluate((y) => document.querySelector(y ? "#yes" : "#no").click(), yes); return text; };
+
+const tests = {
+  async "works in a tab behind yours while you type"() {
+    await you.focus("#notes");
+    await start([`open "${at("form")}"`, 'type #1 "Ada Lovelace"\ntype #2 "Paris"\ntype #3 "Large"\npress #4', 'done "greeted"']);
+    for (let i = 0; i < 25; i++) { await you.keyboard.type("me "); await new Promise((r) => setTimeout(r, 30)); }
+    await finished();
+    assert.equal(await (await page("form")).textContent("#out"), "Hello Ada Lovelace of Paris, Large");
+    assert.equal(await you.inputValue("#notes"), "me ".repeat(25));
+    assert.equal(await frontTab(), at("yours"));
+    assert.match((await said()).at(-1), /^done: greeted/);
+  },
+  async "reads pages as text and sends no picture"() {
+    const before = logged().length;
+    await start([`open "${at("prices")}"`, 'note "South is 9"\ndone "South is cheapest at 9"']);
+    await finished();
+    const turns = logged().slice(before).filter((e) => e.event === "turn" || e.type === "turn" || e.kind === "turn");
+    assert.ok(turns.length >= 2, "two turns logged");
+    assert.deepEqual([...new Set(turns.map((t) => t.picture))], [false]);
+    assert.match(turns.at(-1).context, /South \| 9/);
+  },
+  async "sends a picture when the text says too little, and clicks in it"() {
+    const before = logged().length;
+    await start([`open "${at("map")}"`, "click 400 300", 'done "clicked"']);
+    await finished();
+    assert.match(await (await page("map")).title(), /^hit (39\d|40\d) (29\d|30\d)$/);
+    assert.equal(logged().slice(before).filter((e) => "picture" in e).at(-1).picture, true);
+  },
+  async "keeps a tab the page opens behind yours, and works on in it"() {
+    await start([`open "${at("popup")}"`, "press #1", 'done "opened"']);
+    await finished();
+    await page("prices");
+    assert.equal(await frontTab(), at("yours"));
+    assert.match(await panel.evaluate(() => document.querySelector("#tabs li.current").textContent), /prices/);
+    await start([`open "${at("popup")}"`, "press #2", 'done "opened"']); // by script: the browser brings it forward itself
+    await finished();
+    await page("map");
+    await until("yours in front again", async () => (await frontTab()) === at("yours"), 3000);
+  },
+  async "goes between its tabs"() {
+    await start([`open "${at("prices")}"`, `open "${at("form")}"`, "focus #5", 'done "back"']);
+    await finished();
+    assert.match(await panel.evaluate(() => document.querySelector("#tabs li.current").textContent), /prices/);
+  },
+  async "never reads or fills a password"() {
+    const before = logged().length;
+    await start([`open "${at("members")}"`, "press #1\npress tab\ntype \"secret\"", 'say "Please sign in yourself."']);
+    await finished();
+    assert.equal(await (await page("members")).inputValue("#pw"), "hunter2");
+    const sent = JSON.stringify(logged().slice(before));
+    assert.doesNotMatch(sent, /hunter2/);
+    assert.match(sent, /a field only the user may fill/);
+  },
+  async "asks before a page's own delete box, and No means no"() {
+    await start([`open "${at("box")}"`, "press #1", "press #1", 'done "tidied"']);
+    const q = await answer(false);
+    assert.match(q, /Delete every report/);
+    await finished();
+    assert.notEqual(await (await page("box")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
+  },
+  async "scrolls, and reads what comes into view"() {
+    await start([`open "${at("long")}"`, "scroll 300 300 0 5000", "press #1", 'done "found"']);
+    await finished();
+    assert.equal(await (await page("long")).title(), "found");
+  },
+  async "works in an open tab you hand over, and leaves it open"() {
+    const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));
+    await panel.evaluate(() => (document.querySelector("#mine").open = true));
+    const box = await until("your tab in the list", () => panel.$(`#mine li:has-text("yours") input`));
+    await box.evaluate((b) => b.click());
+    await until("handed over", () => panel.evaluate(() => /yours/.test(document.querySelector("#tabs ul").textContent)));
+    await start(['type #1 "written by Falling Fast"', 'done "written"']);
+    await finished();
+    assert.equal(await you.inputValue("#notes"), "written by Falling Fast");
+    await clear();
+    assert.ok(await worker.evaluate((t) => chrome.tabs.get(t).then(() => true, () => false), tab));
+    await panel.evaluate(() => [...document.querySelectorAll("#tabs button")].find((b) => b.textContent === "Take back").click());
+    await until("taken back", () => panel.evaluate(() => document.querySelector("#tabs").hidden));
+  },
+  async "never touches a blocked site"() {
+    await panel.evaluate(() => { const f = document.querySelector("#never form"); f.site.value = "https://127.0.0.1/x"; f.requestSubmit(); });
+    await until("listed", () => panel.evaluate(() => /127\.0\.0\.1/.test(document.querySelector("#never ul").textContent)));
+    await start([`open "${at("form")}"`, 'say "I may not use that site."']);
+    await finished();
+    assert.ok(!ctx.pages().some((p) => p.url().startsWith(at("form"))));
+    await panel.evaluate(() => document.querySelector("#never ul button").click());
+  },
+  async "follow along brings its tab to the front, and stop stops"() {
+    await panel.evaluate(() => document.querySelector("#follow").click());
+    await start([`open "${at("form")}"`, "wait 8000", 'done "late"']);
+    await until("in front", async () => (await frontTab()) === at("form"));
+    const t0 = Date.now();
+    await panel.evaluate(() => document.querySelector("#composer").requestSubmit());
+    await finished();
+    assert.ok(Date.now() - t0 < 4000, "stopped at once");
+    await panel.evaluate(() => document.querySelector("#follow").click());
+    await you.bringToFront();
+  },
+};
+
+// PICTURE=file.png: the picture in the README, put together from the real tabs and panel.
+if (process.env.PICTURE) {
+  const css = "<style>body{font:17px/1.55 system-ui;margin:44px auto;padding:0 20px;max-width:720px;color:#22232b}h1{display:none}td,th{padding:9px 26px 9px 0;text-align:left;border-bottom:1px solid #ddd}textarea{font:inherit;width:100%;height:560px;border:0;outline:0;resize:none}</style>";
+  PAGES.trip = `${css}<textarea id=notes></textarea>`;
+  PAGES.trains = `${css}<h2>Lisbon to Porto, Friday</h2><table><tr><th>Leaves<th>Arrives<th>Price<tr><td>08:09<td>11:14<td>32 euros<tr><td>09:39<td>12:29<td>25 euros<tr><td>11:39<td>14:30<td>39 euros</table><p>Seats can be changed up to an hour before the train leaves.</p>`;
+  PAGES.hotels = `${css}<h2>Hotels in Porto</h2><table><tr><th>Name<th>Walk to the river<th>A night<tr><td>Casa Azul<td>4 min<td>88 euros<tr><td>Ribeira 12<td>1 min<td>124 euros</table><p>${"Prices include breakfast. "}Free to cancel until Thursday evening, and pets are welcome.</p>`;
+  await you.goto(at("trip"));
+  await you.fill("#notes", "Weekend in Porto\n\nFriday\nPick up the car after lunch, then drinks by the river.\n\nSaturday\nMarket in the morning. Ask Sam about the boat trip.\n\nSunday\nSlow breakfast and the bookshop before the train ho");
+  await start([`open "${at("hotels")}"`, `open "${at("trains")}"`, 'done "The 09:39 train is cheapest at 25 euros. Casa Azul is the cheapest hotel at 88 euros a night, 4 minutes from the river."'], "Find the cheapest train to Porto on Friday and a hotel near the river");
+  await finished();
+  await panel.setViewportSize({ width: 380, height: 860 });
+  await you.setViewportSize({ width: 820, height: 860 });
+  const [left, right] = [await you.screenshot(), await panel.screenshot()].map((b) => `data:image/png;base64,${b.toString("base64")}`);
+  const sheet = await ctx.newPage();
+  await sheet.setViewportSize({ width: 1260, height: 950 });
+  await sheet.setContent(`<body style="margin:0;padding:24px 28px;font:600 14px system-ui;color:#4a4c5a;background:linear-gradient(140deg,#e7dcff,#dfe6fb)"><div style="display:flex;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px #3b1c7a40"><div><div style="background:#fff;padding:10px 16px;height:18px">Your tab</div><img src="${left}" width=820 height=860 style="display:block"></div><div style="border-left:1px solid #ddd"><div style="background:#fff;padding:10px 16px;height:18px">Side panel</div><img src="${right}" width=380 height=860 style="display:block"></div></div></body>`);
+  await sheet.screenshot({ path: process.env.PICTURE });
+  await ctx.close();
+  brain.kill();
+  rmSync(home, { recursive: true, force: true });
+  process.exit(0);
+}
+
+let failed = 0;
+for (const [name, test] of Object.entries(tests)) {
+  if (only.length && !only.some((o) => name.includes(o))) continue;
+  const t0 = Date.now();
+  try {
+    await test();
+    console.log(`ok   ${name} (${Date.now() - t0} ms)`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${name}: ${e.message}\n     ${JSON.stringify(await said().catch(() => []))}`);
+  }
+  if (shots) { await panel.setViewportSize({ width: 380, height: 860 }); await panel.screenshot({ path: join(shots, `${name.replace(/\W+/g, "-")}.png`) }); }
+  if (await panel.evaluate(() => document.querySelector("#go").textContent === "Stop")) { await panel.evaluate(() => document.querySelector("#composer").requestSubmit()); await finished().catch(() => {}); }
+  if (!(await panel.evaluate(() => document.querySelector("#tabs").hidden || document.querySelector("#close").disabled))) await clear().catch((e) => console.log("     " + e.message.split("\n")[0]));
+}
+await ctx.close();
+brain.kill();
+site.close();
+if (process.env.KEEP) console.log(home); else rmSync(home, { recursive: true, force: true });
+process.exit(failed ? 1 : 0);

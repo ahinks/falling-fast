@@ -8,6 +8,7 @@
 #   fallingfast brain [flags]    only the brain (serve, loopback)
 #   fallingfast client [flags]   only the client
 #   fallingfast mcp [flags]      the tools for other AIs (see the README)
+#   fallingfast browser install  let the browser extension reach the brain
 #
 # Client flags: fallingfast-linux --help. Dry-run is the default mode; full
 # screen is the default capture, --private NAME binds one app instead.
@@ -25,7 +26,7 @@ listening() {
 case "${1:-}" in
   brain) shift; exec "$BRAIN" serve --host 127.0.0.1 "$@" ;;
   client) shift; exec "$CLIENT" "$@" ;;
-  mcp) exec "$BRAIN" "$@" ;;
+  mcp | browser) exec "$BRAIN" "$@" ;;
 esac
 
 # In a terminal without --text (or opened from the app menu): ask for tasks

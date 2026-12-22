@@ -7,6 +7,7 @@
     fallingfast brain [flags]    only the brain (serve, loopback)
     fallingfast client [flags]   only the client
     fallingfast mcp [flags]      the tools for other AIs (see the README)
+    fallingfast browser install  let the browser extension reach the brain
     fallingfast doctor | models | run | speech-model | update ...   the brain's other commands
 
 Client flags: fallingfast-windows --help. Dry-run is the default mode; full
@@ -35,7 +36,7 @@ START_TIMEOUT = 60.0
 # only a client that holds this token, and the client checks the brain has it.
 TOKEN_ENV = "FALLINGFAST_OWNER_TOKEN"
 BRAIN_ENV = "FALLINGFAST_OWNER_BRAIN"
-CLI = ("mcp", "doctor", "models", "run", "speech-model", "update")
+CLI = ("mcp", "doctor", "models", "run", "speech-model", "update", "browser")
 
 
 def port() -> int:

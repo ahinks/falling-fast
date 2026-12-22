@@ -79,6 +79,18 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model.
 - **Saved workflows.** Save steps you repeat and run them by name, again without the main model.
 
+**Works in your browser while you do something else**
+- **A side panel for Chrome, Edge and Firefox.** It opens tabs of its own behind yours and works there. Your mouse, your keyboard and the tab in front stay yours.
+- **Watch or ignore it.** The panel shows a live picture of what it does and a list of its tabs. Click one to go there, or turn on Follow along.
+- **Your open tabs, when you say so.** Turn on a tab in the panel and it can work in that one too. It never closes your tabs and cannot reach the others.
+- **Text first.** It reads pages as text and sends the model a picture only when the text says too little.
+
+The picture below shows the real panel with example pages and a scripted model. It is an early version that you [load by hand](clients/browser/README.md). In Firefox some sites ignore its clicks, because Firefox gives extensions no real mouse or keyboard input.
+
+<p align="center">
+  <img src="assets/falling-fast-browser.png" alt="Someone writes in their own tab while the Falling Fast side panel shows a live picture of another tab where it compares prices." width="860">
+</p>
+
 **Any AI, including your own**
 - **Cloud models.** OpenAI, Anthropic, Gemini, OpenRouter and DeepSeek, with your own key.
 - **Local models.** Ollama, LM Studio, vLLM or any OpenAI-compatible server.
@@ -221,6 +233,7 @@ There are many projects like this. These are the closest ones, read in December 
 | Want | Go to |
 |---|---|
 | Build and test the tray app | [clients/tray](clients/tray/README.md) |
+| Install, build and test the browser extension | [clients/browser](clients/browser/README.md) |
 | All commands, models, MCP setup, the brain | [The manual](docs/manual.md) |
 | How to contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Report a security problem | [SECURITY.md](SECURITY.md) |
@@ -232,6 +245,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Finish the real desktop checklist on KDE and Windows, then unlock Drive
 - [ ] Put the tray app in the Windows installer
 - [ ] Measure real token use and cost, voice and text
+- [ ] Browser extension: several tasks side by side, and store packages
 - [ ] Learn from finished requests and replay them without a model
 
 ## Credits

@@ -35,3 +35,14 @@ updates:
     groups:
       rust:
         patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /clients/browser/tests
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    groups:
+      browser-tests:
+        patterns: ["*"]

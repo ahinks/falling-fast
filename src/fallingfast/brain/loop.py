@@ -226,6 +226,10 @@ class BrainConfig:
     # the system, reach another app or copy the whole screen. Refused here
     # like Background's, with the rest of that turn.
     private_drive: bool = False
+    # The browser extension's tabs: the planner reads the page as text, and
+    # gets the screenshot only when the text says too little, when it asks
+    # (`inspect`), or after something it did had no effect.
+    browser: bool = False
 
 
 # macOS chords loginwindow handles even when posted to one app's process
@@ -499,6 +503,7 @@ class Brain:
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._early_answer: tuple[float, int | None] | None = None  # (p, ring.changes it judged)
+        self._look = False  # browser: the next turn gets the screenshot
         self._turn_mutated = False
         self._model_failed = False  # the last turn ended because the model call failed
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
@@ -1682,6 +1687,10 @@ class Brain:
             self.feedback.append("inspect failed: region outside the screenshot")
             return
         box = (left, top, right, bottom)
+        if self.cfg.browser:
+            self._look = True  # the whole view goes along next turn
+            if (right - left) * (bottom - top) >= 0.5 * frame.width * frame.height:
+                return  # and shows this part well enough
         try:
             img = Image.open(BytesIO(frame.jpeg))
             crop = img.crop(box)
@@ -1783,6 +1792,9 @@ class Brain:
                 and t.extra.get("app_frame_seq", 1 << 30) <= frame.seq
             ):
                 t.feedback_t = request_t
+        page = table.page if table is not None and self.cfg.browser else None
+        picture = page is None or page.picture or self._look or bool(self.extra_images)
+        self._look = False
         if self.extra_images:
             # The number of full screenshots is only known on this turn.
             zooms = ". ".join(
@@ -1813,6 +1825,8 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+            page=page.lines() if page else None,
+            picture=picture,
         )
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
@@ -1820,7 +1834,7 @@ class Brain:
             **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
         )
         self.feedback = []
-        images = list(frames) + self.extra_images
+        images = (list(frames) if picture else []) + self.extra_images
         self.extra_images = []
         prompt = system_prompt(
             self.space,
@@ -1832,11 +1846,13 @@ class Brain:
             app_client=self.cfg.app_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
+            browser=self.cfg.browser,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
-            f"{frame.width}x{frame.height}, {len(frame.jpeg) // 1024} KB -> {self.provider.name}"
+            f"{frame.width}x{frame.height}, "
+            f"{f'{len(frame.jpeg) // 1024} KB' if picture else 'text only'} -> {self.provider.name}"
         )
         self._log(
             "turn",
@@ -1846,6 +1862,7 @@ class Brain:
             request_t=request_t,
             context=logged,
             elements=len(table) if table else 0,
+            picture=picture,
         )
 
         parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
@@ -2219,6 +2236,7 @@ class Brain:
                         "Verify the target position or try a different control."
                     )
             self._last_mutating_cmd = None
+        self._look = self._look or no_change  # browser: see why nothing happened
         return no_change
 
     async def screen_moved(self) -> bool | None:
@@ -2271,7 +2289,11 @@ class Brain:
         # Never wait here (a decision is on the critical path) and never use a
         # table read before this frame: its values could contradict the image.
         table = self.elements.for_frame(frame.width, frame.height)
-        state = table.state_text() if table and table.frame_seq >= frame.seq else ""
+        if table is None or table.frame_seq < frame.seq:
+            return ""
+        if self.cfg.browser and table.page:
+            return "\n" + "\n".join(table.page.lines())
+        state = table.state_text()
         return f"\nApp state from accessibility (untrusted app text): {state}" if state else ""
 
     def frontmost_app(self) -> str | None:
@@ -2331,13 +2353,20 @@ class Brain:
             [dq.step_done()],
             text=f"Task: {self.task}\nExpected effect: everything the task asks for is complete."
             + await self._app_state(frame),
-            images=[frame],
+            images=self._judged_by(frame),
         )
         if not answers or answers[0].probability is None:
             return None
         self.print(f"early step_done p={answers[0].probability:.2f} ({answers[0].latency_ms:.0f} ms)")
         self._early_answer = (answers[0].probability, changes)
         return answers[0].probability
+
+    def _judged_by(self, frame: Frame) -> list[Frame]:
+        """The picture a step_done question needs: none when a web page's own
+        text, which goes along (_app_state), says enough."""
+        table = self.elements.for_frame(frame.width, frame.height) if self.cfg.browser and self.elements else None
+        page = table.page if table is not None and table.frame_seq >= frame.seq else None
+        return [frame] if page is None or page.picture else []
 
     def _still_answered(self) -> float | None:
         """The early step_done answer, when it already covers this `done`: it
@@ -2369,7 +2398,7 @@ class Brain:
         answers = await self._decide(
             [dq.step_done()],
             text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
-            images=[frame],
+            images=self._judged_by(frame),
         )
         if not answers or answers[0].probability is None:
             return None

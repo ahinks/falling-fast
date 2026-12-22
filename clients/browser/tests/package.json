@@ -1,0 +1,12 @@
+{
+  "name": "falling-fast-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "chromium": "node e2e.mjs",
+    "firefox": "node firefox.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

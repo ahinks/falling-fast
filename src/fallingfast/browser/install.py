@@ -1,0 +1,139 @@
+"""`fallingfast browser install`: tell the browsers on this computer about the bridge.
+
+Each browser reads a small file (Windows: a registry key naming it) that says
+which program the extension may start and which extension may start it. All of
+it is per user: no administrator rights, nothing outside the user's profile.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+HOST_NAME = "io.github.ahinks.fallingfast"
+# The ids the bridge talks to. The Chrome id follows from the public `key` in
+# clients/browser/extension/manifest.json (tests check that they match).
+CHROME_ID = "kmcmjoodjnkidbpgdehpelapdgfkgmff"
+FIREFOX_ID = "{c0b88fe3-0dc1-4ce8-81df-15c9c6d3f976}"
+EXTENSIONS = (f"chrome-extension://{CHROME_ID}/", FIREFOX_ID)
+
+
+@dataclass(frozen=True)
+class Browser:
+    name: str
+    linux: str  # its profile folder, under the home folder
+    windows: str  # its registry key, under HKEY_CURRENT_USER
+    firefox: bool = False
+
+
+BROWSERS = (
+    Browser("Chrome", ".config/google-chrome", r"Software\Google\Chrome"),
+    Browser("Edge", ".config/microsoft-edge", r"Software\Microsoft\Edge"),
+    Browser("Chromium", ".config/chromium", r"Software\Chromium"),
+    Browser("Firefox", ".mozilla", r"Software\Mozilla", firefox=True),
+)
+
+
+def folder() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "FallingFast" / "browser"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "fallingfast" / "browser"
+
+
+def launcher() -> tuple[str, str]:
+    """(file name, contents) of the program the browser starts: this Python."""
+    if sys.platform == "win32":
+        return "browser-host.bat", f'@"{sys.executable}" -I -B -m fallingfast browser-host %*\r\n'
+    return "browser-host", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -B -m fallingfast browser-host "$@"\n'
+
+
+def manifest(browser: Browser, program: Path) -> dict:
+    who = {"allowed_extensions": [FIREFOX_ID]} if browser.firefox else {"allowed_origins": [EXTENSIONS[0]]}
+    return {
+        "name": HOST_NAME,
+        "description": "Connects the Falling Fast extension to Falling Fast on this computer",
+        "path": str(program),
+        "type": "stdio",
+        **who,
+    }
+
+
+def _write(path: Path, text: str, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".new")
+    tmp.write_text(text, encoding="utf-8", newline="")
+    tmp.chmod(mode)
+    os.replace(tmp, path)
+
+
+def _linux_file(browser: Browser) -> Path:
+    sub = "native-messaging-hosts" if browser.firefox else "NativeMessagingHosts"
+    return Path.home() / browser.linux / sub / f"{HOST_NAME}.json"
+
+
+def _registry_key(browser: Browser) -> str:
+    return rf"{browser.windows}\NativeMessagingHosts\{HOST_NAME}"
+
+
+def install() -> list[str]:
+    """Register the bridge; the names of the browsers that can now find it."""
+    name, text = launcher()
+    program = folder() / name
+    _write(program, text, 0o700)
+    done = []
+    for b in BROWSERS:
+        body = json.dumps(manifest(b, program), indent=2) + "\n"
+        if sys.platform == "win32":
+            import winreg
+
+            path = folder() / f"{b.name.lower()}.json"
+            _write(path, body)
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _registry_key(b)) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, str(path))
+        elif (Path.home() / b.linux).is_dir():
+            _write(_linux_file(b), body)
+        else:
+            continue  # not used on this account
+        done.append(b.name)
+    return done
+
+
+def remove() -> list[str]:
+    """Undo install()."""
+    done = []
+    for b in BROWSERS:
+        if sys.platform == "win32":
+            import winreg
+
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _registry_key(b))
+            except FileNotFoundError:
+                continue
+            (folder() / f"{b.name.lower()}.json").unlink(missing_ok=True)
+        else:
+            path = _linux_file(b)
+            if not path.exists():
+                continue
+            path.unlink()
+        done.append(b.name)
+    (folder() / launcher()[0]).unlink(missing_ok=True)
+    return done
+
+
+def main(action: str) -> int:
+    if sys.platform not in ("win32", "linux"):
+        print("the browser extension works on Linux and Windows", file=sys.stderr)
+        return 1
+    names = install() if action == "install" else remove()
+    if action == "remove":
+        print(f"removed from {', '.join(names)}" if names else "nothing to remove")
+        return 0
+    if not names:
+        print("no Chrome, Edge, Chromium or Firefox profile found: start the browser once, then run this again")
+        return 1
+    print(f"ready for {', '.join(names)}. Now add the extension (clients/browser/README.md).")
+    return 0

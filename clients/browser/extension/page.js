@@ -1,0 +1,466 @@
+// Runs inside a page Falling Fast works in (isolated world: the page cannot see
+// or change it). Reads the page as text and numbered controls, and finds or
+// acts on a control by its number. Password, card and code fields are never
+// read, listed or typed into; the caller blanks them out of screenshots.
+(() => {
+  if (globalThis.__fallingFast) return;
+  const MAX_CONTROLS = 130, MAX_TEXT = 6000, MAX_NAME = 160, KEEP_TABLES = 12;
+  const tables = new Map(); // table id -> [{el, role, name}]
+  const wasSecret = new WeakSet(); // "show password" turns the type into text: still secret
+  const SECRET_AUTOCOMPLETE = /(^|\s)(current-password|new-password|one-time-code|cc-(number|csc|exp|exp-month|exp-year))(\s|$)/i;
+
+  const clean = (s, max = MAX_NAME) => (s || "").replace(/\s+/g, " ").trim().slice(0, max);
+
+  function secret(el) {
+    if (el.localName !== "input" && el.localName !== "textarea") return false;
+    if (el.type === "password") wasSecret.add(el);
+    return wasSecret.has(el) || SECRET_AUTOCOMPLETE.test(el.getAttribute("autocomplete") || "");
+  }
+
+  const ROLE = {
+    button: "AXButton", link: "AXLink", checkbox: "AXCheckBox", switch: "AXCheckBox", radio: "AXRadioButton",
+    tab: "AXTab", menuitem: "AXMenuItem", menuitemcheckbox: "AXMenuItem", menuitemradio: "AXMenuItem",
+    option: "AXMenuItem", treeitem: "AXRow", combobox: "AXComboBox", textbox: "AXTextArea", searchbox: "AXTextArea",
+    slider: "AXSlider", spinbutton: "AXComboBox",
+  };
+  const ONE_LINE = new Set(["text", "email", "tel", "url", "number", ""]);
+
+  // The role comes from the real element first: a page can call anything a
+  // text box, and the safety check trusts plain one-line fields a little more.
+  function roleOf(el) {
+    const tag = el.localName, aria = (el.getAttribute("role") || "").trim().split(/\s+/)[0].toLowerCase();
+    if (tag === "input") {
+      const t = (el.getAttribute("type") || "").toLowerCase();
+      if (t === "hidden") return null;
+      if (["button", "submit", "reset", "image", "file", "color"].includes(t)) return "AXButton";
+      if (t === "checkbox") return "AXCheckBox";
+      if (t === "radio") return "AXRadioButton";
+      if (t === "range") return "AXSlider";
+      if (aria === "combobox" || el.list || el.getAttribute("aria-autocomplete") || el.hasAttribute("aria-haspopup"))
+        return t === "search" ? "AXSearchField" : "AXComboBox";
+      if (t === "search" || aria === "searchbox") return "AXSearchField";
+      return ONE_LINE.has(t) ? "AXTextField" : "AXComboBox"; // dates and the like
+    }
+    if (tag === "textarea") return "AXTextArea";
+    if (tag === "select") return "AXPopUpButton";
+    if (el.isContentEditable && !el.parentElement?.isContentEditable) return "AXTextArea";
+    if (aria in ROLE) return ROLE[aria];
+    if (tag === "a" || tag === "area") return el.hasAttribute("href") || el.onclick ? "AXLink" : null;
+    if (tag === "button") return "AXButton";
+    if (tag === "summary") return "AXDisclosureTriangle";
+    if (el.hasAttribute("onclick") || (el.hasAttribute("tabindex") && el.tabIndex >= 0 && el.childElementCount < 8)) return "AXButton";
+    return null;
+  }
+
+  const byIds = (el, attr) =>
+    (el.getAttribute(attr) || "").split(/\s+/).filter(Boolean)
+      .map((id) => el.getRootNode().getElementById?.(id)?.textContent || "").join(" ");
+
+  const LABEL_SKIP = ["script", "style", "noscript", "template", "select", "textarea"];
+  function shownText(el) {
+    let out = "";
+    const walk = (n) => {
+      if (out.length > 400) return;
+      if (n.nodeType === 3) out += n.data;
+      else if (n.nodeType === 1 && !LABEL_SKIP.includes(n.localName)) {
+        if (n.localName === "img" || n.localName === "area") out += ` ${n.alt || ""} `;
+        else if (n.localName === "title" && n.ownerSVGElement) out += ` ${n.textContent} `;
+        for (const c of n.shadowRoot ? n.shadowRoot.childNodes : n.childNodes) walk(c);
+        out += " ";
+      }
+    };
+    walk(el);
+    return clean(out);
+  }
+
+  // Every name a control goes by, so the safety check sees a hidden label as
+  // well as the words on the screen.
+  function names(el, role) {
+    const field = role === "AXTextField" || role === "AXSearchField" || role === "AXTextArea" || role === "AXComboBox";
+    const aria = clean(byIds(el, "aria-labelledby")) || clean(el.getAttribute("aria-label"));
+    const labels = el.labels ? clean([...el.labels].map(shownText).join(" ")) : "";
+    const typed = field || el.localName === "select";
+    const text = typed ? "" : el.localName === "input" ? clean(el.value || el.alt || (el.type === "submit" ? "Submit" : "")) : shownText(el);
+    const [title, ...rest] = [...new Set([aria, labels, text].filter(Boolean))];
+    const out = {};
+    if (title) out.title = title;
+    if (rest.length) out.label = clean(rest.join(" / "));
+    const ph = clean(el.getAttribute("placeholder") || el.getAttribute("aria-placeholder"));
+    if (ph) out.placeholder = ph;
+    const help = clean(el.getAttribute("title"));
+    if (help && help !== title) out.help = help;
+    if (!title && !ph && !help) {
+      const id = clean(el.getAttribute("name") || el.id, 60);
+      if (id) out.id = id;
+      const near = el.closest("fieldset,section,form,li,article,[aria-label],[aria-labelledby]");
+      const name = near && clean(near.getAttribute("aria-label") || byIds(near, "aria-labelledby") || near.querySelector("legend,h1,h2,h3,h4,label")?.textContent, 80);
+      if (name) out.ancestor = name;
+    }
+    return out;
+  }
+
+  function valueOf(el, role) {
+    if (role === "AXCheckBox" || role === "AXRadioButton") {
+      const on = el.localName === "input" ? el.checked : el.getAttribute("aria-checked") === "true";
+      return on ? "checked" : "not checked";
+    }
+    if (el.localName === "select") return clean([...el.selectedOptions].map((o) => o.label).join(", "), 80);
+    if (role === "AXTab") return el.getAttribute("aria-selected") === "true" ? "selected" : "";
+    if (["AXTextField", "AXSearchField", "AXComboBox", "AXTextArea", "AXSlider"].includes(role))
+      return clean(el.isContentEditable ? el.innerText : el.value, 120);
+    const open = el.getAttribute("aria-expanded");
+    return open === "true" ? "open" : open === "false" ? "closed" : "";
+  }
+
+  const parentOf = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host || null;
+  function within(node, el) {
+    for (let n = node; n; n = parentOf(n)) if (n === el) return true;
+    return false;
+  }
+
+  function deepest(doc, x, y) {
+    let el = doc.elementFromPoint(x, y);
+    while (el?.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  }
+
+  // A point of the control that nothing covers, in its own frame, or null.
+  function openPoint(el) {
+    const w = el.ownerDocument.defaultView;
+    for (const r of el.getClientRects()) {
+      const l = Math.max(0, r.left), t = Math.max(0, r.top), rt = Math.min(w.innerWidth, r.right), b = Math.min(w.innerHeight, r.bottom);
+      if (rt - l < 2 || b - t < 2) continue;
+      for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.25], [0.5, 0.75]]) {
+        const x = l + (rt - l) * fx, y = t + (b - t) * fy;
+        const hit = deepest(el.ownerDocument, x, y);
+        if (hit && (within(hit, el) || (hit.localName === "label" && hit.control === el))) return [x, y];
+      }
+    }
+    return null;
+  }
+
+  function visible(el) {
+    return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : !!el.getClientRects().length;
+  }
+
+  function dialogOf(el) {
+    for (let n = el; n; n = parentOf(n)) {
+      const role = n.getAttribute?.("role");
+      if (n.localName === "dialog" || role === "dialog" || role === "alertdialog" || n.getAttribute?.("aria-modal") === "true") return n;
+    }
+    return null;
+  }
+
+  const SKIP = new Set(["script", "style", "noscript", "template", "head", "svg", "canvas", "video", "audio", "object", "embed"]);
+  const BLOCK = /^(address|article|aside|blockquote|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|thead|tr|ul|br|option|summary)$/;
+
+  function read(table) {
+    const refs = [], out = [], secrets = [], frames = [];
+    let text = "", more = false, covered = 0;
+    const W = innerWidth, H = innerHeight;
+    const say = (s) => {
+      if (text.length < MAX_TEXT) text += s;
+      else if (s.trim()) more = true;
+    };
+    const area = (r) => Math.max(0, Math.min(W, r.right) - Math.max(0, r.left)) * Math.max(0, Math.min(H, r.bottom) - Math.max(0, r.top));
+    const shift = (r, dx, dy) => ({ left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy });
+
+    function control(el, role, dx, dy) {
+      if (out.length >= MAX_CONTROLS) return false;
+      const at = openPoint(el);
+      if (!at) return false;
+      const r = shift(el.getBoundingClientRect(), dx, dy);
+      // Clipped to the view, and centred on a point that is really this
+      // control: the brain keeps what is in the picture and names what a click hits.
+      const cx = at[0] + dx, cy = at[1] + dy;
+      const hw = Math.max(1, Math.min(cx - Math.max(0, r.left), Math.min(W, r.right) - cx));
+      const hh = Math.max(1, Math.min(cy - Math.max(0, r.top), Math.min(H, r.bottom) - cy));
+      const el0 = { n: refs.length + 1, role, ...names(el, role), rect: [cx - hw, cy - hh, 2 * hw, 2 * hh] };
+      const value = valueOf(el, role);
+      if (value) el0.value = value;
+      if (el.disabled || el.getAttribute("aria-disabled") === "true") el0.enabled = false;
+      if (role === "AXTextField" || role === "AXSearchField") el0.single_line = true;
+      const dialog = dialogOf(el);
+      if (dialog) {
+        el0.layer = "dialog";
+        el0.dialog = clean(`${dialog.getAttribute("aria-label") || byIds(dialog, "aria-labelledby")} ${shownText(dialog)}`, 200);
+      } else if (el.closest("[role=menu],[role=listbox]")) el0.layer = "menu";
+      refs.push({ el, role, name: el0.title || el0.placeholder || "" });
+      out.push(el0);
+      say(` #${el0.n} `);
+      if (el.localName === "select") say(`(choices: ${[...el.options].slice(0, 25).map((o) => clean(o.label, 40)).join(" | ")}${el.options.length > 25 ? " | ..." : ""}) `);
+      return true;
+    }
+
+    function walk(node, dx, dy) {
+      if (node.nodeType === 3) {
+        const s = node.data.replace(/\s+/g, " ");
+        if (s.trim()) say(s);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const el = node, tag = el.localName;
+      if (tag === "slot") {
+        for (const c of el.assignedNodes({ flatten: true })) walk(c, dx, dy);
+        return;
+      }
+      if (secret(el)) {
+        const r = shift(el.getBoundingClientRect(), dx, dy);
+        if (area(r)) secrets.push([r.left, r.top, r.right, r.bottom]);
+        say(" (a field only the user may fill) ");
+        return;
+      }
+      if (tag !== "br" && tag !== "option" && getComputedStyle(el).display !== "contents" && !visible(el)) return;
+      const r = shift(el.getBoundingClientRect(), dx, dy);
+      if (["canvas", "video", "object", "embed"].includes(tag)) covered += area(r);
+      if (tag === "iframe") {
+        let doc = null;
+        try { doc = el.contentDocument; } catch {}
+        if (doc?.body) walk(doc.body, r.left + el.clientLeft, r.top + el.clientTop);
+        else if (area(r) > 2500) {
+          covered += area(r);
+          frames.push([r.left, r.top, r.right, r.bottom]);
+          say(`\n(an embedded page that cannot be read as text, at ${Math.round(r.left)} ${Math.round(r.top)})\n`);
+        }
+        return;
+      }
+      if (tag === "img" && el.alt) say(` (image: ${clean(el.alt, 100)}) `);
+      const role = roleOf(el);
+      if (SKIP.has(tag) && !role) return;
+      const block = BLOCK.test(tag);
+      // Above the view: already scrolled past. Fixed bars are never above it.
+      const past = r.bottom <= 0 && r.right > r.left && r.bottom > r.top;
+      if (past && (role || !el.childElementCount)) return;
+      if (block) say("\n");
+      const listed = role && !past && r.top < H && area(r) > 0 && control(el, role, dx, dy);
+      // A big "control" is really a part of the page: keep reading inside it.
+      const whole = listed && (role !== "AXButton" && role !== "AXRow" || shownText(el).length < 120);
+      if (!whole && tag !== "select" && tag !== "textarea")
+        for (const c of el.shadowRoot ? el.shadowRoot.childNodes : el.childNodes) walk(c, dx, dy);
+      if (/^(td|th)$/.test(tag)) say(" | ");
+      if (block) say("\n");
+    }
+    walk(document.body || document.documentElement, 0, 0);
+    text = text.replace(/[ \t]+/g, " ").replace(/ ?\n[\n ]*/g, "\n").trim();
+    tables.set(table, refs);
+    while (tables.size > KEEP_TABLES) tables.delete(tables.keys().next().value);
+    const words = text.replace(/#\d+/g, "").trim().length;
+    return {
+      url: location.href, title: document.title, text, more, controls: out, secrets, frames,
+      view: [W, H], picture: covered > 0.3 * W * H || (words < 40 && out.length < 3),
+      focus: focused(), hasSecret: secrets.length > 0,
+    };
+  }
+
+  function active() {
+    let el = document.activeElement;
+    for (;;) {
+      let next = el?.shadowRoot?.activeElement;
+      if (!next && el?.localName === "iframe") { try { next = el.contentDocument?.activeElement; } catch {} }
+      if (!next) return el;
+      el = next;
+    }
+  }
+
+  // What Return or Space would press, for the safety check. Never a value.
+  function focused() {
+    const el = active();
+    if (!el || el === el.ownerDocument.body || el === el.ownerDocument.documentElement) return null;
+    if (secret(el)) return { role: "AXSecureTextField", title: "password" };
+    const role = roleOf(el);
+    if (!role) return null;
+    const n = names(el, role), dialog = dialogOf(el);
+    const out = { role, title: [n.title, n.label, n.placeholder, n.help, n.ancestor].filter(Boolean).join(" / ") };
+    if (dialog) out.context = shownText(dialog).slice(0, 200);
+    return out;
+  }
+
+  // The control a line names, checked again: the page may have changed since.
+  function find(table, n) {
+    const ref = tables.get(table)?.[n - 1];
+    if (!ref || !ref.el.isConnected || !visible(ref.el)) return { error: "stale_target" };
+    const now = names(ref.el, ref.role);
+    if (roleOf(ref.el) !== ref.role || (now.title || now.placeholder || "") !== ref.name) return { error: "stale_target" };
+    if (secret(ref.el)) return { error: "secure_field" };
+    if (ref.el.disabled || ref.el.getAttribute("aria-disabled") === "true") return { error: "element_disabled" };
+    return ref;
+  }
+
+  function offset(el) {
+    let x = 0, y = 0;
+    for (let w = el.ownerDocument.defaultView; w !== window && w.frameElement; w = w.parent) {
+      const f = w.frameElement, r = f.getBoundingClientRect();
+      x += r.left + f.clientLeft; y += r.top + f.clientTop;
+    }
+    return [x, y];
+  }
+
+  const TEXTY = ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"];
+
+  // Where to press control n: {at: [x, y]} in the page's view, or {clicked}
+  // when something covers it and it was pressed directly instead.
+  function press(table, n) {
+    const ref = find(table, n);
+    if (ref.error) return ref;
+    const { el, role } = ref;
+    if (TEXTY.includes(role) && el.localName !== "select") {
+      el.focus();
+      return { done: true };
+    }
+    if (el.localName === "select") return { error: "element_choice" };
+    let at = openPoint(el);
+    if (!at) {
+      el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      at = openPoint(el);
+    }
+    if (!at) {
+      el.click();
+      return { done: true };
+    }
+    const [dx, dy] = offset(el);
+    const opens = /^_?(blank|new)$/i.test(el.closest("a[href]")?.target || "");
+    return { at: [at[0] + dx, at[1] + dy], opens };
+  }
+
+  // Gets control n ready for typing: focused, what it holds selected.
+  function prepare(table, n, text) {
+    const ref = find(table, n);
+    if (ref.error) return ref;
+    const { el, role } = ref;
+    if (el.localName === "select") {
+      const want = clean(text).toLowerCase();
+      const all = [...el.options].filter((o) => !o.disabled);
+      const pick = all.find((o) => clean(o.label).toLowerCase() === want) || all.find((o) => clean(o.label).toLowerCase().includes(want));
+      if (!pick) return { error: "element_choice" };
+      el.value = pick.value;
+      pick.selected = true;
+      for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
+      return { done: true };
+    }
+    if (!TEXTY.includes(role)) return { error: "not_a_field" };
+    el.focus();
+    if (active() !== el && !within(active(), el)) return { error: "ax_focus_failed" };
+    if (el.isContentEditable) {
+      const doc = el.ownerDocument, range = doc.createRange();
+      range.selectNodeContents(el);
+      if (el.innerText.trim() && el.innerText.length > 400) range.collapse(false); // a document: add, do not replace
+      const s = doc.defaultView.getSelection();
+      s.removeAllRanges();
+      s.addRange(range);
+    } else {
+      try { el.select(); } catch {}
+    }
+    return { ready: true };
+  }
+
+  function scroll(x, y, dx, dy) {
+    let el = deepest(document, x, y), doc = document, ox = 0, oy = 0;
+    while (el?.localName === "iframe") {
+      let inner = null;
+      try { inner = el.contentDocument; } catch {}
+      if (!inner) return { wheel: true };
+      const r = el.getBoundingClientRect();
+      ox += r.left; oy += r.top; doc = inner;
+      el = deepest(doc, x - ox, y - oy);
+    }
+    for (let n = el; n; n = parentOf(n)) {
+      const root = n === doc.scrollingElement, s = getComputedStyle(n);
+      const canY = dy && n.scrollHeight > n.clientHeight + 1 && (root || /auto|scroll|overlay/.test(s.overflowY));
+      const canX = dx && n.scrollWidth > n.clientWidth + 1 && (root || /auto|scroll|overlay/.test(s.overflowX));
+      if (!canX && !canY) continue;
+      const before = [n.scrollLeft, n.scrollTop];
+      n.scrollBy({ left: dx, top: dy, behavior: "instant" });
+      if (n.scrollLeft !== before[0] || n.scrollTop !== before[1]) return { done: true };
+    }
+    return { wheel: !!el && ["canvas", "embed", "object"].includes(el.localName) };
+  }
+
+  // Counts what changes in the page. background.js does the waiting: browsers
+  // slow down the timers of a tab nobody looks at.
+  let changed = 0;
+  new MutationObserver((list) => { changed += list.length; }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const changes = () => changed;
+
+  // ------------------------------------------------------------- Firefox only
+  // No trusted input there: the same events, sent by the script.
+  function pointer(x, y, { button = 0, count = 1, type = "click" } = {}) {
+    let el = deepest(document, x, y), w = window;
+    while (el?.localName === "iframe") {
+      let inner = null;
+      try { inner = el.contentDocument; } catch {}
+      if (!inner) return { error: "needs_real_input" };
+      const r = el.getBoundingClientRect();
+      x -= r.left + el.clientLeft; y -= r.top + el.clientTop; w = inner.defaultView;
+      el = deepest(inner, x, y);
+    }
+    if (!el) return { error: "stale_target" };
+    if (secret(el)) return { error: "secure_field" };
+    const fire = (name, Kind, detail, buttons) =>
+      el.dispatchEvent(new w[Kind](name, { bubbles: true, cancelable: true, composed: true, view: w, clientX: x, clientY: y, button, buttons, detail, pointerId: 1, isPrimary: true, pointerType: "mouse" }));
+    if (type === "move" || type === "click") { fire("pointermove", "PointerEvent", 0, 0); fire("mouseover", "MouseEvent", 0, 0); fire("mousemove", "MouseEvent", 0, 0); }
+    if (type === "move") return { done: true };
+    for (let i = 1; i <= (type === "click" ? count : 1); i++) {
+      if (type !== "up") {
+        fire("pointerdown", "PointerEvent", 0, 1 << button);
+        if (fire("mousedown", "MouseEvent", i, 1 << button)) el.closest("a[href],button,input,textarea,select,[tabindex],[contenteditable]")?.focus();
+      }
+      if (type !== "down") {
+        fire("pointerup", "PointerEvent", 0, 0);
+        fire("mouseup", "MouseEvent", i, 0);
+        if (button === 2) fire("contextmenu", "MouseEvent", 0, 0);
+        else if (button === 0 && type === "click") fire("click", "MouseEvent", i, 0);
+      }
+    }
+    if (count === 2 && type === "click") fire("dblclick", "MouseEvent", 2, 0);
+    return { done: true };
+  }
+
+  function insert(text) {
+    const el = active();
+    if (!el) return { error: "stale_target" };
+    if (secret(el)) return { error: "secure_field" };
+    const w = el.ownerDocument.defaultView;
+    if (el.ownerDocument.execCommand("insertText", false, text)) return { done: true };
+    if (!("value" in el)) return { error: "not_a_field" };
+    const set = Object.getOwnPropertyDescriptor(w[el.localName === "textarea" ? "HTMLTextAreaElement" : "HTMLInputElement"].prototype, "value").set;
+    set.call(el, el.selectionStart == null ? text : el.value.slice(0, el.selectionStart) + text + el.value.slice(el.selectionEnd));
+    el.dispatchEvent(new w.InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
+    el.dispatchEvent(new w.Event("change", { bubbles: true }));
+    return { done: true };
+  }
+
+  function key(k) { // {key, code, ctrlKey, altKey, shiftKey, metaKey}
+    const el = active() || document.body, w = el.ownerDocument.defaultView;
+    if (secret(el) && k.key.length === 1) return { error: "secure_field" };
+    const init = { ...k, bubbles: true, cancelable: true, composed: true, view: w };
+    const go = el.dispatchEvent(new w.KeyboardEvent("keydown", init));
+    const mods = k.ctrlKey || k.altKey || k.metaKey;
+    if (go && !mods) {
+      if (k.key === "Enter") {
+        if (el.localName === "textarea" || el.isContentEditable) insert("\n");
+        else if (el.localName === "input" && el.form && !["button", "submit", "checkbox", "radio"].includes(el.type)) el.form.requestSubmit(el.form.querySelector("[type=submit],button:not([type])"));
+        else if (el !== el.ownerDocument.body) el.click();
+      } else if (k.key === " " && !TEXTY.includes(roleOf(el) || "")) el.click?.();
+      else if (k.key === "Tab") {
+        const all = [...el.ownerDocument.querySelectorAll("a[href],button,input,select,textarea,[tabindex],[contenteditable]")].filter((e) => e.tabIndex >= 0 && !e.disabled && visible(e));
+        all[(all.indexOf(el) + (k.shiftKey ? -1 : 1) + all.length) % all.length]?.focus();
+      } else if (k.key === "Backspace") el.ownerDocument.execCommand("delete");
+      else if (k.key === "Delete") el.ownerDocument.execCommand("forwardDelete");
+      else if (k.key === "PageDown" || k.key === "PageUp") w.scrollBy({ top: (k.key === "PageDown" ? 0.9 : -0.9) * w.innerHeight, behavior: "instant" });
+      else if (k.key === "Home" || k.key === "End") w.scrollTo({ top: k.key === "Home" ? 0 : 1e9, behavior: "instant" });
+      else if (k.key.length === 1 && TEXTY.includes(roleOf(el) || "")) insert(k.key);
+    } else if (go && k.ctrlKey && k.key === "a") el.ownerDocument.execCommand("selectAll");
+    el.dispatchEvent(new w.KeyboardEvent("keyup", init));
+    return { done: true };
+  }
+
+  const secretFocused = () => { const el = active(); return !!el && secret(el); };
+  const secretAt = (x, y) => { const el = deepest(document, x, y); return !!el && secret(el); };
+  const signature = () => `${location.href}|${document.body?.innerText.length}|${document.getElementsByTagName("*").length}|${scrollY}`;
+  globalThis.__fallingFast = { read, press, prepare, scroll, changes, pointer, insert, key, secretFocused, secretAt, signature,
+    anySecret: () => !!document.querySelector("input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code]") };
+})();
