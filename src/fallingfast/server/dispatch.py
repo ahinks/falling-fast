@@ -439,7 +439,9 @@ def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
     # A browser session retries only a value a field would not hold: a wrong
     # format, which the hint puts right.
-    if not isinstance(error, str) or not (mode in ("background", "dry-run") or (mode, error) == ("browser", "value_not_accepted")):
+    if not isinstance(error, str) or not (
+        mode in ("background", "dry-run") or (mode, error) == ("browser", "value_not_accepted")
+    ):
         return None
     return RECOVERY_HINTS.get(error.split(":")[0].strip())
 
