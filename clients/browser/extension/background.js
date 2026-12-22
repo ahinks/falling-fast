@@ -102,7 +102,7 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
 // yours. (The tab's own `openerTabId` names whichever tab was in front.)
 chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
   const h = ownerOf(sourceTabId);
-  if (!h?.busy() || sourceTabId !== h.s.current) return;
+  if (!h?.busy() || !h.opened(sourceTabId)) return;
   const tab = await chrome.tabs.get(tabId);
   await h.adopt(tab, true);
   const yours = (front.get(tab.windowId) || []).find((id) => id !== undefined && id !== tabId);
@@ -220,7 +220,11 @@ function helper(n) {
   let lastSeen = "", heldButton = null;
   const openTabs = new Map(); // table -> {n: tab id}
   const halts = new Set(); // page calls to let go of when a box opens
+  let acting = false; // a line of its own is at work in the page
   const busy = () => s.tasks.some((t) => t.running);
+  // Is a tab this page opens now its own? In a tab you handed over, only one a
+  // line of its own opened: what you open there stays yours.
+  const opened = (tabId) => tabId === s.current && (acting || !!s.tabs.get(tabId)?.mine);
   const follows = () => settings.follow && chosen === me;
 
   function log(kind, text) {
@@ -484,12 +488,14 @@ function helper(n) {
     const before = Date.now(), was = s.current;
     try {
       if (!parsed) throw new Error("bad_command: this brain is too old for the extension");
+      acting = !["wait", "inspect"].includes(parsed.verb);
       const did = await act(parsed.verb, parsed.args, target, element);
       at = did?.at ?? did ?? now();
       observed = did?.observed;
       ran = cmd_id;
       if (s.current != null && !["inspect", "hold"].includes(parsed.verb)) {
         if (parsed.verb !== "move") await settle(s.current, before, parsed.verb === "el_type" || parsed.verb === "type" ? 50 : 120);
+        acting = false;
         await look();
       }
     } catch (e) {
@@ -497,6 +503,7 @@ function helper(n) {
       if (/No tab with id|Cannot access|Frame with ID|cannot be scripted|error page/i.test(error)) error = "page_failed";
       if (s.current != null && (error === "stale_target" || s.current !== was)) await look().catch(() => {});
     }
+    acting = false;
     if (!error) log("step", raw);
     send("computer.command.results", { results: [{ cmd_id, ok: !error, at, ...(error ? { error } : {}), ...(observed ? { observed } : {}) }] });
   }
@@ -692,7 +699,7 @@ function helper(n) {
   const start = () => { if (!port) connect(); };
   const live = () => !!port;
 
-  const me = { n, s, busy, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, leave, live, pageEvent };
+  const me = { n, s, busy, opened, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, leave, live, pageEvent };
   helpers.push(me);
   helpers.sort((a, b) => a.n - b.n);
   return me;

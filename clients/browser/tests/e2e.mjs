@@ -35,6 +35,7 @@ const PAGES = {
   wrapped: `<body style="margin:0"><div onclick="" style="width:600px;height:300px"><input autocomplete=cc-number value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0"></div>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
+  mine: `<a href="/prices" target=_blank style="font-size:40px">Prices</a><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
   long: `<p>${"Top words. ".repeat(20)}</p><div style="height:3000px"></div><button onclick="document.title='found'">At the end</button>`,
   handbook: `<p>Contents: opening hours</p>${`<p>${"Ordinary words. ".repeat(40)}</p>`.repeat(30)}<h2>Opening <b>hours</b></h2><p>Monday to Friday, nine to five.</p><button onclick="document.title='booked'">Book a visit</button>${`<p>${"More words. ".repeat(40)}</p>`.repeat(30)}<p hidden>opening hours, hidden</p>`,
@@ -129,7 +130,33 @@ const blackAt = async (x, y) => {
   }, [x, y]);
   assert.ok(rgb.every((v) => Math.abs(v - 119) < 8), `not blacked out: ${rgb}`);
 };
+const handOver = async (name) => {
+  await panel.evaluate(() => (document.querySelector("#mine").open = true));
+  const box = await until("your tab in the list", () => panel.$(`#mine li:has-text("${name}") input`));
+  await box.evaluate((b) => b.click());
+  await until("handed over", () => panel.evaluate((n) => document.querySelector("#tabs ul").textContent.includes(n), name));
+};
+
 const tests = {
+  async "leaves a tab you open from a handed one to you"() {
+    await you.goto(at("mine"));
+    await handOver("mine");
+    const before = logged().length;
+    await start(["wait 2500", 'done "waited"']);
+    await until("at work", () => logged().slice(before).some((e) => "context" in e));
+    const [opened] = await Promise.all([ctx.waitForEvent("page"), you.click("a", { modifiers: ["Control"] })]);
+    await finished();
+    const tabs = await panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent));
+    await opened.close();
+    // The one it presses there itself is its own still.
+    await start(["press #1", 'done "opened"']);
+    await finished();
+    const after = await panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent));
+    await clear();
+    await panel.evaluate(() => [...document.querySelectorAll("#tabs button")].find((b) => b.textContent === "Take back")?.click());
+    await you.goto(at("yours"));
+    assert.deepEqual([tabs, after], [["mine"], ["mine", "prices"]]);
+  },
   async "works in a tab behind yours while you type"() {
     await you.focus("#notes");
     await start([`open "${at("form")}"`, 'type #1 "Ada Lovelace"\ntype #2 "Paris"\ntype #3 "Large"\npress #4', 'done "greeted"']);
