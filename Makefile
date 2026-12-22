@@ -247,9 +247,14 @@ ci-secrets: tools-gitleaks
 # Known vulnerabilities: every exact Python pin (pyproject.toml, all platforms
 # and extras; the Windows lock holds the same pins), the CI tools' lock; then RustSec
 # advisories, licenses and sources (crates.io only) with cargo-deny.
+# Each ignore names one advisory and why; any other advisory fails the gate.
+# CVE-2026-137940: a crash in Pillow's ImageMath divide and modulo, with no fixed
+# version yet (2026-12-22). Falling Fast never uses ImageMath
+# (tests/test_audit_ignores.py). Delete it when Pillow ships the fix.
+AUDIT_IGNORE := --ignore-vuln CVE-2026-137940
 ci-deps: tools-python tools-cargo-deny
 	$(TPY)/python scripts/ci/gate.py pins --out .scratch/ci/pins.txt
-	$(TPY)/pip-audit --strict --progress-spinner off --no-deps --disable-pip -r .scratch/ci/pins.txt
+	$(TPY)/pip-audit --strict --progress-spinner off --no-deps --disable-pip $(AUDIT_IGNORE) -r .scratch/ci/pins.txt
 	$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r scripts/ci/requirements-tools.txt
 	PATH="$(TOOLCHAIN_BIN):$$PATH" $(TOOLS_BIN)/cargo-deny --manifest-path $(CLIENTS) --locked check
 	PATH="$(TOOLCHAIN_BIN):$$PATH" $(TOOLS_BIN)/cargo-deny --manifest-path $(TRAY) --locked --config clients/deny.toml check
