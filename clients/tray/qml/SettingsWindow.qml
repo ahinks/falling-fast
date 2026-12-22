@@ -269,6 +269,22 @@ Item {
                 text: settings.backup.same ? "That is the same model. Name a stronger one above, or it does nothing." : settings.backup.provider ? "Your model works first. Only when it gets stuck or cannot answer, " + settings.backup.provider + " gets the screen and finishes the task, once per task." : "Your model works alone. With a stronger one here, a small or local model does most of the work, and the stronger one is only paid for when it is needed."
             }
 
+            GlassToggle {
+                id: codexFast
+                objectName: "codexFast"
+                Layout.fillWidth: true
+                visible: settings.view.provider === "ChatGPT plan" || settings.backup.provider === "ChatGPT plan"
+                theme: settings.theme
+                label: "Fast mode on the ChatGPT plan"
+                checked: settings.view.codex_fast || false
+                onToggled: on => settings.changed("codex_fast", on ? "true" : "false")
+            }
+
+            Note {
+                visible: codexFast.visible
+                text: "Answers sooner and uses more of your plan."
+            }
+
             KeyRow {
                 objectName: "openaiKey"
                 Layout.fillWidth: true

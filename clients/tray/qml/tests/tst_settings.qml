@@ -415,7 +415,14 @@ Item {
             child("hardBlocks").toggled(false);
             compare(changed.signalArguments[2][0], "hard_blocks");
             compare(changed.signalArguments[2][1], "false");
+            verify(!child("codexFast").visible, "only for the ChatGPT plan");
             const view = root.sample();
+            view.provider = "ChatGPT plan";
+            show(view);
+            verify(child("codexFast").visible && !child("codexFast").checked);
+            child("codexFast").toggled(true);
+            compare(changed.signalArguments[3][0], "codex_fast");
+            compare(changed.signalArguments[3][1], "true");
             view.hard_blocks = false;
             show(view);
             verify(child("hardBlocksNote").text.indexOf("ask first") >= 0);

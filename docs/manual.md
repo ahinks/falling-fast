@@ -302,7 +302,7 @@ Run `fallingfast serve` with the app connected and the MCP server drives the app
 | `openrouter:<model id>` | any model on OpenRouter, e.g. `openrouter:anthropic/claude-haiku-5.5` |
 | `deepseek:<model>` | DeepSeek Chat Completions, streamed with thinking off, e.g. `deepseek:deepseek-flash` (`deepseek-v4-pro` cannot read images) |
 | `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | local or self-hosted servers |
-| `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. For faster replies set `codex_fast = true` (or `FALLINGFAST_CODEX_FAST=1`): Codex's own Fast mode, 1.5 to 2 times the speed by its model list. It uses up your plan sooner. |
+| `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. For faster replies turn on **Fast mode on the ChatGPT plan** in the tray's Settings, or set `codex_fast = true` (or `FALLINGFAST_CODEX_FAST=1`): Codex's own Fast mode, 1.5 to 2 times the speed by its model list. It uses up your plan sooner. |
 
 ### Valid commands from local models
 

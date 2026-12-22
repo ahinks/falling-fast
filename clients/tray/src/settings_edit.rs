@@ -227,6 +227,7 @@ impl SettingsController {
             "speak_replies": s.speak_replies,
             "confirmations": s.confirmations,
             "hard_blocks": s.hard_blocks,
+            "codex_fast": s.codex_fast,
             "offline_check": s.offline_check,
             "daily_cap_usd": s.daily_cap(),
             "ptt_key": s.ptt_key,
@@ -393,6 +394,7 @@ impl SettingsController {
             "shake_to_open" => s.shake_to_open = on(),
             "confirmations" => s.confirmations = on(),
             "hard_blocks" => s.hard_blocks = on(),
+            "codex_fast" => s.codex_fast = on(),
             "offline_check" => s.offline_check = on(),
             "daily_cap_usd" => {
                 let text = value.trim().trim_start_matches('$').trim();
@@ -783,6 +785,7 @@ pub fn brain_differs(a: &Settings, b: &Settings) -> bool {
         || a.auto_pointer != b.auto_pointer
         || a.confirmations != b.confirmations
         || a.hard_blocks != b.hard_blocks
+        || a.codex_fast != b.codex_fast
         || a.offline_check != b.offline_check
         || a.daily_cap() != b.daily_cap()
 }
@@ -1114,6 +1117,9 @@ mod tests {
         );
         c.apply(&mut s, "hard_blocks", "false").unwrap();
         assert_eq!(c.view(&s, true)["hard_blocks"], json!(false));
+        assert_eq!(c.view(&s, true)["codex_fast"], json!(false));
+        c.apply(&mut s, "codex_fast", "true").unwrap();
+        assert_eq!(c.view(&s, true)["codex_fast"], json!(true));
         c.apply(&mut s, "offline_check", "true").unwrap();
         let v = c.view(&s, true);
         assert_eq!(
@@ -1149,6 +1155,7 @@ mod tests {
         assert!(!with(&|s| s.speak_replies = false));
         assert!(with(&|s| s.confirmations = false));
         assert!(with(&|s| s.hard_blocks = false));
+        assert!(with(&|s| s.codex_fast = true));
         assert!(with(&|s| s.offline_check = true));
         assert!(with(&|s| s.daily_cap_usd = 2.0));
         assert!(with(&|s| s.provider = "OpenAI".into()));

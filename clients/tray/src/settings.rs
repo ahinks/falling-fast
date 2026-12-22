@@ -81,6 +81,9 @@ pub struct Settings {
     /// Refuse dangerous terminal commands. Off: they ask like any risky step,
     /// and run unasked when `confirmations` is off too. Never off for other AIs.
     pub hard_blocks: bool,
+    /// ChatGPT plan: ask Codex for its Fast mode, which answers sooner and
+    /// uses more of the plan.
+    pub codex_fast: bool,
     /// The safety check runs in the brain (words, no screenshot, no tokens)
     /// even with an OpenAI key saved.
     pub offline_check: bool,
@@ -119,6 +122,7 @@ impl Default for Settings {
             confirm_countdown_s: 10.0,
             confirmations: true,
             hard_blocks: true,
+            codex_fast: false,
             offline_check: false,
             daily_cap_usd: 0.0,
             ptt_key: "Ctrl+Space".into(),
@@ -397,6 +401,7 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
     // Settings show something else than what the brain does.
     env.push(("FALLINGFAST_CONFIRMATIONS".into(), s.confirmations.to_string()));
     env.push(("FALLINGFAST_HARD_BLOCKS".into(), s.hard_blocks.to_string()));
+    env.push(("FALLINGFAST_CODEX_FAST".into(), s.codex_fast.to_string()));
     env.push(("FALLINGFAST_BACKUP_PROVIDER".into(), backup_spec(s).unwrap_or_default()));
     env.push(("FALLINGFAST_DAILY_SPEND_CAP_USD".into(), s.daily_cap().to_string()));
     if s.offline_check {
@@ -885,18 +890,21 @@ mod tests {
             "on, whatever a config file says"
         );
         assert_eq!(get(&env, "FALLINGFAST_HARD_BLOCKS"), Some("true"));
+        assert_eq!(get(&env, "FALLINGFAST_CODEX_FAST"), Some("false"));
         assert_eq!(get(&env, "FALLINGFAST_DECIDER"), None);
         assert_eq!(get(&env, "FALLINGFAST_DAILY_SPEND_CAP_USD"), Some("0"), "no limit");
         let s = Settings {
             daily_cap_usd: 2.5,
             confirmations: false,
             hard_blocks: false,
+            codex_fast: true,
             offline_check: true,
             ..Settings::default()
         };
         let env = env_of(&s, &secrets);
         assert_eq!(get(&env, "FALLINGFAST_CONFIRMATIONS"), Some("false"));
         assert_eq!(get(&env, "FALLINGFAST_HARD_BLOCKS"), Some("false"));
+        assert_eq!(get(&env, "FALLINGFAST_CODEX_FAST"), Some("true"));
         assert_eq!(get(&env, "FALLINGFAST_DECIDER"), Some("local"));
         assert_eq!(get(&env, "FALLINGFAST_DAILY_SPEND_CAP_USD"), Some("2.5"));
         for broken in [f64::NAN, f64::INFINITY, -1.0] {
