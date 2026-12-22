@@ -100,16 +100,23 @@ def approved_type_line_with_a_key_after_the_prompt(keycode, delay_s, pace_s=0.03
     timers = []
     holder = {}
 
+    def press():
+        # Pressed delay_s after the prompt closed. The timer thread may run
+        # late on a slow machine, so the event carries that time, as the
+        # monitor stamps a real key when the OS delivers it. It counts from
+        # the close itself: a time worked out while the prompt was still open
+        # falls before the close when a 15.6 ms Windows clock ticks between.
+        end = time.perf_counter() + 5
+        while brain._answered_t == float("-inf") and time.perf_counter() < end:
+            time.sleep(0.001)
+        holder["monitor"].handle("key_down", keycode, False, brain._answered_t + delay_s)
+
     async def confirm(cmd, verdict):
         # terminal_confirm waits on input() in a thread: the loop handles the
         # "y" while the prompt is still open.
         holder["monitor"].handle("key_down", 16, tagged=False)
         await asyncio.sleep(0.005)
-        # The key is pressed delay_s from now. The timer thread may run late on
-        # a slow machine, so the event carries its intended press time, as the
-        # monitor stamps a real key when the OS delivers it.
-        pressed = time.monotonic() + delay_s
-        timer = threading.Timer(delay_s, holder["monitor"].handle, ("key_down", keycode, False, pressed))
+        timer = threading.Timer(delay_s, press)
         timers.append(timer)
         timer.start()
         return True
