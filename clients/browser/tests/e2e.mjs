@@ -509,6 +509,13 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     await blackAt(250, 120);
   },
+  async "goes on after a page that would not load"() {
+    await start([`open "http://127.0.0.1:1/x"`, 'done "it is down"']);
+    await finished();
+    await start([`open "${at("prices")}"`, 'done "next"'], "the next request");
+    await finished();
+    assert.match((await said()).at(-1), /^done: next/);
+  },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());
     await start([`open "${at("form")}"`, "wait 8000", 'done "late"']);

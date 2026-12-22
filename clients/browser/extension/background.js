@@ -396,7 +396,9 @@ function helper(n) {
     else {
       await input.attach(tabId);
       const id = `t${table + 1}`;
-      [page, image] = await Promise.all([onPage(tabId, "read", id), Promise.race([input.picture(tabId), sleep(4000).then(() => null)])]);
+      // The browser's own error page, or one it lets no script into: say so, so the task can go on.
+      const read = onPage(tabId, "read", id).catch(() => ({ url: tab.url, title: tab.title, text: "(this page did not load or cannot be read: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null }));
+      [page, image] = await Promise.all([read, Promise.race([input.picture(tabId).catch(() => null), sleep(4000).then(() => null)])]);
       if (dialog()) [page, image] = [dialogPage(dialog(), tab), null]; // it opened while the page was read
       // A frame of another site may hold a password box this script cannot place: hide all of them.
       if (page.frames?.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
