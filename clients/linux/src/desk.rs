@@ -252,6 +252,10 @@ impl Desk {
         }
         let before: HashSet<u32> = windows().map(|w| w.id).collect();
         let mut cmd = Command::new(&app.command[0]);
+        // Chromium lists no controls without it, whatever the variables say.
+        if installed::chromium(&app.command[0], &std::env::var_os("PATH").unwrap_or_default()) {
+            cmd.arg("--force-renderer-accessibility");
+        }
         cmd.args(&app.command[1..]);
         dress(&mut cmd, &server, &bus);
         if let Some(home) = std::env::var_os("HOME") {

@@ -297,6 +297,33 @@ pub fn list(folders: &[PathBuf], langs: &[String]) -> Vec<App> {
     out
 }
 
+/// The file Chromium ships beside its binary.
+const CHROMIUM_FILE: &str = "chrome_100_percent.pak";
+
+/// Whether `program` (a path, or a name on `path`) is Chromium or an Electron
+/// app. A launcher script for the system's Electron is not recognised.
+pub fn chromium(program: &str, path: &std::ffi::OsStr) -> bool {
+    let found = if program.contains('/') {
+        Some(PathBuf::from(program))
+    } else {
+        std::env::split_paths(path)
+            .map(|d| d.join(program))
+            .find(|p| p.is_file())
+    };
+    let Some(real) = found.and_then(|p| p.canonicalize().ok()) else {
+        return false;
+    };
+    let beside = |d: &Path| d.join(CHROMIUM_FILE).exists();
+    // Next to the binary (or one up from its bin folder), or in the library
+    // folder its launcher script starts it from.
+    real.ancestors().skip(1).take(2).any(beside)
+        || real
+            .parent()
+            .and_then(Path::parent)
+            .zip(real.file_name())
+            .is_some_and(|(usr, name)| beside(&usr.join("lib").join(name)))
+}
+
 /// A program that runs now: its executable, its command line and the X
 /// display it was started for.
 #[derive(Debug, Clone, Default)]
@@ -362,7 +389,7 @@ pub fn running() -> Vec<Running> {
                 .find_map(|v| v.strip_prefix(b"DISPLAY="))
                 .map(|v| String::from_utf8_lossy(v).into_owned());
             Some(Running {
-                chromium: exe.parent().is_some_and(|d| d.join("chrome_100_percent.pak").exists()),
+                chromium: exe.parent().is_some_and(|d| d.join(CHROMIUM_FILE).exists()),
                 exe: exe.to_string_lossy().into_owned(),
                 cmdline: String::from_utf8_lossy(&std::fs::read(dir.join("cmdline")).ok()?).into_owned(),
                 display,
@@ -528,6 +555,32 @@ mod tests {
             "/b/applications",
         ];
         assert_eq!(folders(&env), want.map(PathBuf::from));
+    }
+
+    #[test]
+    fn chromium_and_electron_apps_are_told_from_the_rest() {
+        let root = std::env::temp_dir().join(format!("fallingfast-chromium-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for file in [
+            "opt/chrome/google-chrome",
+            "opt/chrome/chrome_100_percent.pak",
+            "share/code/bin/code",
+            "share/code/chrome_100_percent.pak",
+            "bin/chromium",
+            "lib/chromium/chrome_100_percent.pak",
+            "bin/kate",
+        ] {
+            let file = root.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let path = root.join("bin").into_os_string();
+        let is = |p: &str| chromium(p, &path);
+        assert!(is(root.join("opt/chrome/google-chrome").to_str().unwrap()));
+        assert!(is(root.join("share/code/bin/code").to_str().unwrap()));
+        assert!(is("chromium"), "found on the path, started by a script");
+        assert!(!is("kate") && !is("flatpak") && !is(""));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
