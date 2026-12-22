@@ -13,7 +13,7 @@ pub mod tray;
 
 use fallingfast_client_core::backend::Backends;
 use fallingfast_client_core::privacy::TargetBinding;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoIncrementMTAUsage, CoInitializeEx};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 
 use crate::winlist;
@@ -25,6 +25,11 @@ pub fn init() -> Result<(), String> {
     unsafe {
         // Fails when already set (by a manifest): fine either way.
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        // Kept for the life of the process. Without it COM shuts down and unloads
+        // its libraries when this thread ends, while Windows' own capture threads
+        // may still run in them: 7 of 300 captures ended in an access violation,
+        // with it none of 300.
+        CoIncrementMTAUsage().map_err(|e| format!("COM: {e}"))?;
         let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
         if hr.is_err() {
             return Err(format!("COM: {}", windows::core::Error::from(hr)));
