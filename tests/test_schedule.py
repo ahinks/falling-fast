@@ -630,3 +630,22 @@ def test_the_file_is_listed_and_a_damaged_one_is_not_overwritten(tmp_path):
             later.scheduler.store.load()
 
     run(test)
+
+
+@pytest.mark.parametrize(
+    "text, due",
+    [
+        ("remind me at midnight tonight to sleep", at(2026, 12, 23, 0)),
+        ("tonight at 12 remind me to sleep", at(2026, 12, 23, 0)),
+        ("remind me at 12 at night to sleep", at(2026, 12, 23, 0)),
+        ("remind me at 1 tonight to sleep", at(2026, 12, 23, 1)),
+        ("at 2 at night remind me", at(2026, 12, 23, 2)),
+    ],
+)
+def test_the_small_hours_of_the_night_are_the_coming_night(text, due):
+    p = parse(text, at(*NOON))
+    assert (p.kind, p.due) == ("remind", due)
+
+
+def test_after_midnight_tonight_is_still_this_night():
+    assert parse("tonight at 2 remind me", at(2026, 12, 23, 0, 30)).due == at(2026, 12, 23, 2)
