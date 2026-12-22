@@ -164,9 +164,29 @@ pub enum Said {
     Scheduled(u64),
 }
 
+impl Said {
+    /// What says so beside the words.
+    fn how(self) -> serde_json::Value {
+        match self {
+            Said::Typed | Said::Scheduled(_) => serde_json::json!({}),
+            Said::Transcript(id) => serde_json::json!({ "transcript_id": id }),
+            Said::Spoken => serde_json::json!({ "modality": "voice" }),
+        }
+    }
+}
+
+/// A part of the screen: [x, y, width, height] in global points.
+pub type Part = [f64; 4];
+
+/// How long the app's own windows get to leave the screen before the picture
+/// of a marked part. Windows keeps them out of every picture anyway.
+const CLEAR_VIEW: Duration = Duration::from_millis(if cfg!(windows) { 0 } else { 350 });
+
 enum Command {
     /// A request (and how it was said); it starts a task in this generation.
     Text(String, Said, u64),
+    /// The same about a part of the screen the user marked.
+    About(String, Part, Said, u64),
     /// Words for the task that runs, in its generation.
     Add(String, Said),
     Audio(Vec<u8>),
@@ -309,6 +329,12 @@ impl AssistantHandle {
     pub fn send_said(&self, text: &str, said: Said) {
         let generation = self.new_generation();
         self.send(Command::Text(text.to_string(), said, generation));
+    }
+
+    /// A request about a part of the screen.
+    pub fn send_about(&self, text: &str, part: Part, said: Said) {
+        let generation = self.new_generation();
+        self.send(Command::About(text.to_string(), part, said, generation));
     }
 
     /// Words for the running task, which reads them before its next step.
@@ -611,7 +637,7 @@ impl Worker {
                     | Command::Schedule(_)
                     | Command::Audio(_),
                 ) => {}
-                Msg::Command(Command::Text(_, _, g)) => {
+                Msg::Command(Command::Text(_, _, g) | Command::About(_, _, _, g)) => {
                     generation.set(g);
                     self.disconnected(generation);
                 }
@@ -752,17 +778,13 @@ impl Worker {
                 }
                 .map_err(lost)
             }
-            Command::Add(text, said) => s
-                .client
-                .add_words(
-                    &text,
-                    match said {
-                        Said::Typed | Said::Scheduled(_) => serde_json::json!({}),
-                        Said::Transcript(id) => serde_json::json!({ "transcript_id": id }),
-                        Said::Spoken => serde_json::json!({ "modality": "voice" }),
-                    },
-                )
-                .map_err(lost),
+            Command::About(text, part, said, g) => {
+                generation.set(g);
+                std::thread::sleep(CLEAR_VIEW);
+                self.start_task(s, generation);
+                s.client.send_about(&text, part, said.how()).map_err(lost)
+            }
+            Command::Add(text, said) => s.client.add_words(&text, said.how()).map_err(lost),
             Command::Audio(pcm) => s.client.send_audio(&pcm).map_err(lost),
             Command::EndAudio {
                 transcribe_only,

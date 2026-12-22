@@ -405,6 +405,17 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// A request about a part of the screen the user marked: `region` is
+    /// [x, y, width, height] in global points, `how` as for [`Self::add_words`].
+    pub fn send_about(&mut self, text: &str, region: [f64; 4], how: serde_json::Value) -> Result<(), String> {
+        let [x, y, w, h] = region;
+        let mut data = json!({ "text": text, "region": { "x": x, "y": y, "w": w, "h": h } });
+        if let (Some(data), serde_json::Value::Object(how)) = (data.as_object_mut(), how) {
+            data.extend(how);
+        }
+        self.send(ev::INPUT_TEXT_APPEND, &data)
+    }
+
     /// Words for the running task, which reads them before its next step.
     /// `how`: `transcript_id` or `modality`, as for a request.
     pub fn add_words(&mut self, text: &str, how: serde_json::Value) -> Result<(), String> {

@@ -75,6 +75,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 
 **Talk or type**
 - **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#decision-and-speech-models). Replies can be read aloud by your desktop's own voice.
+- **Ask about one part of the screen.** Press the corner button in the ask field, drag a box, then type or say your question. The model gets only that part, not the whole screen.
 - **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use your mouse and keyboard at a time.
 - **Change your mind while it works.** Say "actually, the blue one" or "use Firefox instead". It reads that before its next step and drops what it had planned. In the browser panel, type it and press **Add**.
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model. "Open" takes any app in your menu, by its name.
@@ -184,6 +185,7 @@ What keeps it low:
 - **Claude models read the standing instructions from the cache**, and skip the hidden thinking step where the model allows it.
 - **Waiting is free.** For a download, a build or a slow page, the model says what to wait for once. Falling Fast watches for it by itself, up to ten minutes, with no model calls in between.
 - **Later, or when something happens.** "remind me in 20 minutes to call Ana" and "every weekday at 9 run workflow report" wait without a model. The tray lists them with a cancel button and shows a notification. [How it works](docs/manual.md#later-or-when-something-happens)
+- **A marked part costs a fraction of the screen.** A box of 420 by 140 pixels is about 180 tokens. The whole screen at 1280 by 800 is 1,334, plus the list of its controls. Both by Anthropic's published rule for pictures.
 - **No repeat checks.** When the screen has not changed since the last "is it done?" check, that answer is used again. In Linux browsers and GTK apps, clicking into or typing one line in an ordinary text field is checked on your computer, without a model. KDE and Windows apps do not say which fields hold one line, so those still ask.
 
 <p align="center">
@@ -286,6 +288,8 @@ There are many projects like this. These are the closest ones, read in December 
 | **Usage shown per request** | Yes, voice and text apart | Yes | Not found | Yes | Cost table in its docs | Not found |
 | **Published tests** | Speed and call counts. **No task success scores yet** ([the tool to measure them](docs/manual.md#task-scores) is here) | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
 
+**Also read, for ideas:** [localdive](https://github.com/EschatiaLabs/localdive), [Wingsuit](https://github.com/dalton-hq/wingsuit), [icode-dive](https://github.com/icodehq/icode-dive), [Actilo](https://github.com/HosniBelfeki/actilo), [Chute](https://github.com/RJ-14/chute), [SkydiveKit](https://github.com/weishuyue/SkydiveKit), [plonk](https://github.com/ppmpreetham/plonk), [another Freefall for Linux](https://github.com/colonelpanic8/freefall), [FastWinCUA](https://github.com/Bliggs1984/FastWinCUA), [agent-desktop](https://github.com/vercel-labs/agent-desktop) and [Magic Cursor](https://github.com/its-jani/magic-cursor).
+
 **Where the others are ahead of us:**
 
 - **Proof on real desktops.** OpenSky, OpenDive and Paraglide publish results from real runs. We have not yet.
@@ -325,7 +329,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - **[Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B)** by Steelman Labs (Apache 2.0). Optional, downloaded only when you ask.
 - **[Paraglide](https://github.com/priyanshusaini105/paraglide)** showed that repeating what worked before is worth it. Our version is written from scratch.
 - **OpenDive, OpenSky** and the other projects above, for ideas and for publishing how they measure.
-- **[openSkydive](https://github.com/ThinkFlowLab/openSkydive), [Kelpie](https://github.com/HenriGrimm/Kelpie), [Hush](https://github.com/OgnjenAdzic28/hush)** and other projects from a wider search in December 2026, for ideas such as changing course while a task runs and a separate desktop for the assistant. No code of theirs is in here.
+- **[openSkydive](https://github.com/ThinkFlowLab/openSkydive), [Kelpie](https://github.com/HenriGrimm/Kelpie), [Hush](https://github.com/OgnjenAdzic28/hush)** and other projects from a wider search in December 2026, for ideas such as changing course while a task runs and a separate desktop for the assistant. [Magic Cursor](https://github.com/its-jani/magic-cursor) for asking about a box you drag. No code of theirs is in here.
 
 ## License
 

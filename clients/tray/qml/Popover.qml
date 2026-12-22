@@ -57,7 +57,13 @@ Item {
     // Its rows start open (renders).
     property bool activityExpanded: false
 
+    // A part of the screen can be marked for a request, and one is.
+    property bool canMark: false
+    property bool partMarked: false
+
     signal submitted(string text)
+    signal markRequested
+    signal markForgotten
     signal modePicked(string mode)
     // Drive is locked here, or the person declined: say why.
     signal driveLockedPicked
@@ -430,10 +436,56 @@ Item {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             visible: field.text === "" && !field.inputMethodComposing
-                            text: popover.listening ? "Listening" : "Ask Falling Fast anything"
+                            text: popover.listening ? "Listening" : popover.partMarked ? "Ask about the marked part" : "Ask Falling Fast anything"
                             color: popover.theme.placeholder
                             font.pixelSize: 15
                             elide: Text.ElideRight
+                        }
+                    }
+
+                    // Mark a part of the screen; marked, it lets go of it.
+                    Rectangle {
+                        id: mark
+                        objectName: "mark"
+                        visible: popover.canMark
+                        implicitWidth: 30
+                        implicitHeight: 30
+                        radius: 15
+                        color: popover.partMarked ? popover.theme.accent : "transparent"
+                        border.width: activeFocus ? 2 : 0
+                        border.color: popover.theme.focus
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: popover.partMarked ? "Forget the marked part" : "Ask about a part of the screen"
+                        Accessible.onPressAction: toggle()
+                        Keys.onReturnPressed: toggle()
+                        Keys.onSpacePressed: toggle()
+
+                        function toggle() {
+                            if (popover.partMarked)
+                                popover.markForgotten();
+                            else
+                                popover.markRequested();
+                        }
+
+                        Shape {
+                            anchors.centerIn: parent
+                            width: 24
+                            height: 24
+                            scale: 0.72
+                            ShapePath {
+                                strokeColor: popover.partMarked ? "#ffffff" : popover.theme.textSecondary
+                                strokeWidth: 2
+                                fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+                                PathSvg {
+                                    path: popover.partMarked ? "M6 6 18 18M18 6 6 18" : "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"
+                                }
+                            }
+                        }
+
+                        TapHandler {
+                            onTapped: mark.toggle()
                         }
                     }
 

@@ -76,10 +76,23 @@ pub struct SessionCreate {
     pub owner_proof: Option<String>,
 }
 
+/// A part of the screen in global points.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Region {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct InputTextAppend {
     pub text: String,
+    /// The part of the screen the user marked: the first turn shows it alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<Region>,
     /// A History replay: the task starts with origin model, never remembered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay: Option<bool>,

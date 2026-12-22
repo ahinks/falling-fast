@@ -594,6 +594,40 @@ fn a_scheduled_request_waits_for_the_task_and_runs_by_its_id() {
 }
 
 #[test]
+fn a_marked_part_goes_with_the_next_request_only() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.until("connected", connected);
+    let screen = |id, x, scale| DisplayInfo {
+        id,
+        width_pt: 1000.0,
+        height_pt: 800.0,
+        scale,
+        origin: [x, 0.0],
+    };
+    h.ui.set_screens(vec![screen(1, 0.0, 1.0), screen(2, 1000.0, 2.0)], 0);
+    h.ui.mark_part(1, [10.0, 20.0, 300.0, 100.0]);
+    assert!(h.ui.has_part() && !h.ui.take_asked_part());
+    h.submit("finish plain");
+    assert!(!h.ui.has_part() && h.ui.take_asked_part() && !h.ui.take_asked_part());
+    h.until("done", |c| c[0].status == "Done");
+    h.submit("finish plain");
+    h.until("done again", |c| c[0].status == "Done");
+    let sent = brain.got("input.text.append");
+    assert_eq!(
+        sent[0]["data"],
+        json!({"text": "finish plain", "region": {"x": 1020.0, "y": 40.0, "w": 600.0, "h": 200.0}})
+    );
+    assert_eq!(sent[1]["data"], json!({"text": "finish plain"}));
+    // A click is no box, and the browser's tabs are not on this screen.
+    h.ui.mark_part(0, [10.0, 20.0, 2.0, 100.0]);
+    assert!(!h.ui.has_part());
+    h.ui.mark_part(0, [10.0, 20.0, 50.0, 50.0]);
+    h.ui.forget_part();
+    assert!(!h.ui.has_part());
+}
+
+#[test]
 fn a_card_says_done_only_when_the_brain_saw_it_happen() {
     let brain = Brain::start();
     let mut h = Harness::new(&brain.url, Mode::DryRun);

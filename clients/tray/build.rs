@@ -17,6 +17,7 @@ const QML: &[&str] = &[
     "qml/AssistantCard.qml",
     "qml/CardButton.qml",
     "qml/Overlay.qml",
+    "qml/PartPicker.qml",
     "qml/Drop.qml",
     "qml/ConfirmPill.qml",
     "qml/SayBubble.qml",

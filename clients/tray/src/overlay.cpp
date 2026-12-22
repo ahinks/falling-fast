@@ -122,7 +122,9 @@ bool overlayPrepare(QObject* object, int kind)
   }
   layer->setLayer(Layer::LayerOverlay);
   layer->setScope(QStringLiteral("fallingfast-overlay"));
-  layer->setKeyboardInteractivity(Layer::KeyboardInteractivityNone);
+  // Marking a part of the screen (3) reads Esc; the others never take keys.
+  layer->setKeyboardInteractivity(kind == 3 ? Layer::KeyboardInteractivityExclusive
+                                            : Layer::KeyboardInteractivityNone);
   layer->setActivateOnShow(false);
   if (kind == 1) {
     layer->setAnchors(Layer::Anchors(Layer::AnchorTop | Layer::AnchorLeft));

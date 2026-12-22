@@ -30,7 +30,7 @@ use fallingfast_client_core::protocol::{
 use serde::Serialize;
 
 use crate::activity::{self, Activity, Source};
-use crate::assistant::{AssistantEvent, AssistantHandle, Notify, Outcome, Said, on_event, stop_everything};
+use crate::assistant::{AssistantEvent, AssistantHandle, Notify, Outcome, Part, Said, on_event, stop_everything};
 use crate::capture::{KnownDisplays, SharedCapture};
 use crate::coordinator::{AssistantId, AssistantState, Coordinator, ModeChange, Route};
 use crate::cue;
@@ -249,6 +249,8 @@ struct Slot {
     waiting: Option<String>,
     /// How the waiting request was said.
     waiting_said: Said,
+    /// The part of the screen the waiting request is about.
+    waiting_part: Option<Part>,
     /// Where its last command acted, in global points.
     point: Option<Spot>,
     marks: Vec<Mark>,
@@ -333,8 +335,11 @@ impl Slot {
     }
 
     /// A request to the brain, saying how it was said.
-    fn send(&self, request: &str, said: Said) {
-        self.handle.send_said(request, said);
+    fn send(&self, request: &str, said: Said, part: Option<Part>) {
+        match part {
+            Some(part) => self.handle.send_about(request, part, said),
+            None => self.handle.send_said(request, said),
+        }
     }
 
     fn clear_ink(&mut self) {
@@ -398,6 +403,12 @@ pub struct Assistants {
     /// Spoken requests not started yet, with their transcript: the task
     /// that runs them counts that speech when it runs in the same session.
     spoken: Vec<Spoken>,
+    /// The part of the screen marked for the next request.
+    part: Option<Part>,
+    /// Requests that have not started yet and are about a part.
+    parts: Vec<(String, Part)>,
+    /// One was sent since [`Self::take_asked_part`].
+    asked_part: bool,
 }
 
 /// A spoken request on its way to a task.
@@ -438,6 +449,9 @@ impl Assistants {
             due: VecDeque::new(),
             due_now: None,
             spoken: Vec::new(),
+            part: None,
+            parts: Vec::new(),
+            asked_part: false,
         };
         let first = ui.coordinator.selected();
         let spec = ui.spec_for(first);
@@ -480,6 +494,9 @@ impl Assistants {
     /// close), or all of them.
     fn forget_spoken(&mut self, id: Option<AssistantId>) {
         self.spoken.retain(|p| id.is_some_and(|id| p.runner != Some(id)));
+        if id.is_none() {
+            self.parts.clear();
+        }
     }
 
     /// `spoken`: the person said it, so a refusal is said back to them
@@ -491,7 +508,7 @@ impl Assistants {
             return None;
         }
         self.refusal = None;
-        if self.open_by_name(text, aloud) {
+        if self.part.is_none() && self.open_by_name(text, aloud) {
             return None;
         }
         if self.needs_app(self.mode) {
@@ -499,6 +516,13 @@ impl Assistants {
             self.refuse_aloud(NO_APP_CHOSEN, aloud);
             return None;
         }
+        // The words the task gets: without a "meanwhile" cue.
+        let words = crate::cue::split(text).1.trim().to_owned();
+        // An older request in the same words is not what this one is about.
+        self.parts.retain(|(of, _)| *of != words);
+        let part = self.part.take().filter(|_| self.sees_screen());
+        self.asked_part |= part.is_some();
+        self.parts.extend(part.map(|p| (words, p)));
         let taken = match self.coordinator.route(text, None, now) {
             Route::Run(id, request) => {
                 self.start(id, request, now);
@@ -528,6 +552,42 @@ impl Assistants {
         };
         self.settle();
         taken
+    }
+
+    /// The part of the screen `request`, about to run, is about.
+    fn part_of(&mut self, request: &str) -> Option<Part> {
+        let text = request.trim();
+        let at = self.parts.iter().position(|(of, _)| of == text)?;
+        Some(self.parts.remove(at).1)
+    }
+
+    /// The mode works from the person's own screen, so a part can be marked.
+    pub fn sees_screen(&self) -> bool {
+        self.mode != Mode::Browser && !(self.mode == Mode::Background && self.own_desktop)
+    }
+
+    /// The person dragged a box on `screen` (Qt's list), in its logical
+    /// pixels: the next request is about that part.
+    pub fn mark_part(&mut self, screen: usize, [x, y, w, h]: [f64; 4]) {
+        let Some(d) = self.screens.get(screen) else { return };
+        let scale = overlay::scale_of(d);
+        self.part = (w >= 4.0 && h >= 4.0 && self.sees_screen())
+            .then(|| [d.origin[0] + x * scale, d.origin[1] + y * scale, w * scale, h * scale]);
+    }
+
+    /// The next request is about the whole screen again.
+    pub fn forget_part(&mut self) {
+        self.part = None;
+    }
+
+    pub fn has_part(&self) -> bool {
+        self.part.is_some()
+    }
+
+    /// Once after a request about a part was sent: the app's windows are to
+    /// leave the screen for its picture.
+    pub fn take_asked_part(&mut self) -> bool {
+        std::mem::take(&mut self.asked_part)
     }
 
     /// "open Kate", said by the person while the selected assistant is free,
@@ -1259,6 +1319,7 @@ impl Assistants {
             verdict: None,
             learned: None,
             waiting_said: Said::Typed,
+            waiting_part: None,
             handle,
             capture,
             spec,
@@ -1322,6 +1383,7 @@ impl Assistants {
             return;
         }
         let said = self.said(id, &request);
+        let part = self.part_of(&request);
         let Some(slot) = self.slots.get_mut(&id) else { return };
         slot.title = request.clone();
         slot.detail.clear();
@@ -1338,10 +1400,11 @@ impl Assistants {
                 slot.detail = copy.to_string();
                 slot.waiting = Some(request);
                 slot.waiting_said = said;
+                slot.waiting_part = part;
             }
             LeaseDecision::Granted | LeaseDecision::NotNeeded => {
                 slot.waiting = None;
-                slot.send(&request, said);
+                slot.send(&request, said, part);
             }
         }
     }
@@ -1390,7 +1453,8 @@ impl Assistants {
                 self.coordinator.set_state(id, AssistantState::Running);
                 slot.detail.clear();
                 let said = std::mem::replace(&mut slot.waiting_said, Said::Typed);
-                slot.send(&request, said);
+                let part = slot.waiting_part.take();
+                slot.send(&request, said, part);
             }
         }
         if !self.own_desktop {
@@ -1682,6 +1746,10 @@ pub mod qobject {
         /// The Activity view's rows as JSON (activity.rs `Row`), newest first.
         #[qproperty(QString, activity, READ, NOTIFY)]
         #[qproperty(QString, scheduled, READ, NOTIFY)]
+        // A part of the screen is marked for the next request.
+        #[qproperty(bool, part_marked, READ, NOTIFY)]
+        // This mode works from the screen, so a part can be marked.
+        #[qproperty(bool, sees_screen, READ, NOTIFY)]
         type AssistantsModel = super::AssistantsModelRust;
 
         /// Start the brain and the first assistant (once).
@@ -1778,6 +1846,20 @@ pub mod qobject {
         /// A reminder, or what became of something scheduled: a notification.
         #[qsignal]
         fn noticed(self: Pin<&mut AssistantsModel>, text: &QString);
+
+        /// A request about a marked part was sent: Falling Fast's windows are
+        /// to be off the screen while its picture is taken.
+        #[qsignal]
+        fn part_asked(self: Pin<&mut AssistantsModel>);
+
+        /// A box was dragged on a screen (its index in Qt's list), in that
+        /// screen's logical pixels: the next request is about it.
+        #[qinvokable]
+        fn mark_part(self: Pin<&mut AssistantsModel>, screen: i32, x: f64, y: f64, w: f64, h: f64);
+
+        /// The × on the marked part.
+        #[qinvokable]
+        fn forget_part(self: Pin<&mut AssistantsModel>);
 
         /// The Activity view's Clear: the list is forgotten.
         #[qinvokable]
@@ -1909,6 +1991,8 @@ pub struct AssistantsModelRust {
     listening: bool,
     activity: QString,
     scheduled: QString,
+    part_marked: bool,
+    sees_screen: bool,
     ui: Option<Assistants>,
     /// From the start: applies changed Settings, lists apps.
     settings_changed: Option<SettingsChanged>,
@@ -1969,6 +2053,8 @@ impl Default for AssistantsModelRust {
             listening: false,
             activity: QString::from("[]"),
             scheduled: QString::from("[]"),
+            part_marked: false,
+            sees_screen: false,
             ui: None,
             settings_changed: None,
             brain_changed: None,
@@ -2140,6 +2226,20 @@ impl qobject::AssistantsModel {
         match self.as_mut().rust_mut().ui.as_mut() {
             Some(ui) => ui.submit(&text.to_string(), now),
             None => self.as_mut().rust_mut().offline = BRAIN_DISCONNECTED.into(),
+        }
+        self.publish();
+    }
+
+    fn mark_part(mut self: Pin<&mut Self>, screen: i32, x: f64, y: f64, w: f64, h: f64) {
+        if let (Some(ui), Ok(screen)) = (self.as_mut().rust_mut().ui.as_mut(), usize::try_from(screen)) {
+            ui.mark_part(screen, [x, y, w, h]);
+        }
+        self.publish();
+    }
+
+    fn forget_part(mut self: Pin<&mut Self>) {
+        if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
+            ui.forget_part();
         }
         self.publish();
     }
@@ -3041,6 +3141,27 @@ impl qobject::AssistantsModel {
         if self.activity != activity {
             self.as_mut().rust_mut().activity = activity;
             self.as_mut().activity_changed();
+        }
+        let (marked, sees) = self
+            .ui
+            .as_ref()
+            .map_or((false, false), |u| (u.has_part(), u.sees_screen()));
+        if self.part_marked != marked {
+            self.as_mut().rust_mut().part_marked = marked;
+            self.as_mut().part_marked_changed();
+        }
+        if self.sees_screen != sees {
+            self.as_mut().rust_mut().sees_screen = sees;
+            self.as_mut().sees_screen_changed();
+        }
+        if self
+            .as_mut()
+            .rust_mut()
+            .ui
+            .as_mut()
+            .is_some_and(Assistants::take_asked_part)
+        {
+            self.as_mut().part_asked();
         }
         let rows = self.ui.as_ref().map(Assistants::scheduled).unwrap_or_default();
         let scheduled = QString::from(serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into()).as_str());

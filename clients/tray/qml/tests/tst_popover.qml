@@ -20,6 +20,18 @@ Item {
     }
 
     SignalSpy {
+        id: marks
+        target: popover
+        signalName: "markRequested"
+    }
+
+    SignalSpy {
+        id: forgets
+        target: popover
+        signalName: "markForgotten"
+    }
+
+    SignalSpy {
         id: deskToggled
         target: popover
         signalName: "ownDesktopToggled"
@@ -163,6 +175,24 @@ Item {
             verify(findChild(popover, "instant-0").visible);
         }
 
+        function test_a_part_of_the_screen_can_be_marked_and_let_go() {
+            const mark = findChild(popover, "mark");
+            verify(!mark.visible, "not where nothing works from the screen");
+            popover.canMark = true;
+            tryVerify(() => mark.x > 0);
+            marks.clear();
+            forgets.clear();
+            mouseClick(mark);
+            compare([marks.count, forgets.count], [1, 0]);
+            popover.partMarked = true;
+            compare(findChild(popover, "placeholder").text, "Ask about the marked part");
+            compare(mark.Accessible.name, "Forget the marked part");
+            mouseClick(mark);
+            compare([marks.count, forgets.count], [1, 1]);
+            popover.partMarked = false;
+            popover.canMark = false;
+        }
+
         function test_what_waits_for_its_time_is_listed_and_can_be_cancelled() {
             verify(!findChild(popover, "scheduled").visible);
             const rows = [];
@@ -177,7 +207,7 @@ Item {
             verify(findChild(popover, "scheduled-4"));
             verify(!findChild(popover, "scheduled-5"), "four rows, and how many more");
             verify(findChild(popover, "scheduledMore").visible);
-            wait(0);
+            tryVerify(() => findChild(popover, "scheduled-2").y > findChild(popover, "scheduled-1").y);
             cancelled.clear();
             mouseClick(findChild(popover, "cancel-2"));
             compare(cancelled.count, 1);

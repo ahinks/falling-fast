@@ -143,6 +143,21 @@ Window {
         onScreensJsonChanged: backend.setScreens(screensJson, Qt.platform.pluginName)
     }
 
+    PartPicker {
+        id: picker
+        theme: overlayTheme
+        onWindowCreated: window => host.prepare(window, 3)
+        onKeysWanted: window => host.focus(window, "")
+        onPicked: (screen, x, y, w, h) => backend.markPart(screen, x, y, w, h)
+        onClosed: popoverWindow.open("")
+    }
+
+    Timer {
+        id: backAfterPicture
+        interval: 900
+        onTriggered: popoverWindow.open("")
+    }
+
     Theme {
         id: popoverTheme
         look: backend.look
@@ -208,6 +223,13 @@ Window {
         onActivityCleared: backend.clearActivity()
         scheduled: JSON.parse(backend.scheduled || "[]")
         onScheduledCancelled: id => backend.cancelScheduled(id)
+        canMark: backend.seesScreen && overlay.available
+        partMarked: backend.partMarked
+        onMarkRequested: {
+            popoverWindow.hide();
+            picker.open = true;
+        }
+        onMarkForgotten: backend.forgetPart()
         onSubmitted: text => backend.submit(text)
         onModePicked: mode => backend.setMode(mode)
         onDriveLockedPicked: backend.driveLocked()
@@ -380,6 +402,14 @@ Window {
 
     Connections {
         target: backend
+        // Falling Fast is not to be in the picture of the marked part
+        // (Windows keeps it out by itself). It comes back after it.
+        function onPartAsked() {
+            if (Qt.platform.os === "windows" || !popoverWindow.visible)
+                return;
+            popoverWindow.hide();
+            backAfterPicture.start();
+        }
         function onNoticed(text) {
             trayIcon.showMessage("Falling Fast", text);
         }

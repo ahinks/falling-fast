@@ -225,7 +225,8 @@ pub mod qobject {
 
         /// `kind`: 0 a screen's overlay (click-through, every edge), 1 a
         /// confirm pill (takes input, placed with `place`), 2 the popover
-        /// (only kept out of screenshots). False when this desktop has no
+        /// (only kept out of screenshots), 3 a screen's layer for marking a
+        /// part (every edge, takes the pointer and Esc). False when this desktop has no
         /// overlay layer for it (Wayland without LayerShellQt).
         ///
         /// # Safety

@@ -88,6 +88,16 @@ Limits:
 - A checkbox is pressed again only when it is in the same state as last time. If not, the model looks. In desktop apps the model always does that step, because they do not tell us the state yet.
 - Recording stops at the first step with no named control. The model does the rest, and at least 2 steps are needed for that.
 
+## Ask about a part of the screen
+
+In the tray, press the button with four corners in the ask field and drag a box around the part. Then type or say what you want to know, for example "what does this error mean". The × on the button lets go of the part, and Esc closes the layer with nothing marked.
+
+- **The model first gets that part alone**, with no screenshot and no list of controls. Small parts are enlarged so their text can be read.
+- **It can look at the rest.** If the part is not enough, or it has to click something, it asks for the whole screen, and that costs a turn. A click it plans from the part alone does not run.
+- **The words always go to your model**, even if they name an instant command or a learned request.
+- **The popover closes for a moment** when you send, so that it is not in the picture. On Windows it never is.
+- **Not in Browser mode or on a desktop of its own**: those do not work from your screen. On Wayland it needs a desktop with the layer shell, such as KDE Plasma. GNOME has none.
+
 ## Later, or when something happens
 
 You can ask for something at a time, or ask to be told about something on screen. No model is called while it waits, and Falling Fast has to be running.
