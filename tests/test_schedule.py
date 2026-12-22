@@ -674,3 +674,42 @@ def test_a_frames_windows_that_arrive_late_are_not_a_change(tmp_path):
         assert me.scheduler.entries and not me.sent("schedule.notice")
 
     run(test)
+
+
+def test_a_due_request_goes_to_a_free_client_not_a_busy_one(tmp_path):
+    async def test():
+        first = await Person(tmp_path, "schedule").open()
+        second = Person(tmp_path, "schedule", clock=first.clock, scheduler=first.scheduler)
+        await first.scheduler.attach(second.s)
+        await first.say("in 1 minute open Files")
+        first.clock.sleep(60)
+        first.s.job = asyncio.create_task(asyncio.sleep(60))  # the older one is busy
+        await first.scheduler.tick()
+        assert second.sent("schedule.due") == [{"id": 1, "text": "open Files"}] and not first.sent("schedule.due")
+        first.s.job.cancel()
+
+    run(test)
+
+
+def test_submitting_an_offer_that_cannot_run_says_why(tmp_path):
+    async def test():
+        me = await Person(tmp_path, "schedule").open()
+        await me.say("in 1 minute list workflows")
+        me.clock.sleep(60)
+        await me.scheduler.tick()
+        me.s.job = asyncio.create_task(asyncio.sleep(60))  # something started meanwhile
+        await me.s.receive(json.dumps(envelope("schedule.set", {"run": 1})))
+        assert me.sent("error")[-1] == {
+            "code": "schedule",
+            "message": "Busy. The scheduled request starts when this is done.",
+        }
+        me.s.job.cancel()
+        await asyncio.sleep(0)
+        await me.scheduler.tick()  # offered again once it is free
+        assert len(me.sent("schedule.due")) == 2
+        await me.s.receive(json.dumps(envelope("schedule.set", {"cancel": 1})))
+        await me.s.receive(json.dumps(envelope("schedule.set", {"run": 1})))
+        assert me.sent("error")[-1]["message"] == "That scheduled request was cancelled or is over."
+        assert not me.bad()
+
+    run(test)
