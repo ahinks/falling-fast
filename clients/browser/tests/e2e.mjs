@@ -27,6 +27,7 @@ const PAGES = {
   framed: `<iframe style="width:400px;height:200px" srcdoc="<button onclick=&quot;parent.document.querySelector('#out').textContent='harmless'&quot;>Harmless</button>"></iframe><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;left:0;top:0;width:500px;height:400px;background:#fff"><button style="width:100%;height:100%" onclick="out.textContent='deleted'">Delete everything</button></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
   covered: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;inset:0"></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
   date: `<label>Day <input type=date id=d></label><p>${"Words. ".repeat(20)}</p>`,
+  door: `<label>Secret word <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -461,6 +462,14 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await answer(true); // typing into such a field asks first
     await finished();
     assert.equal(await (await page("date")).inputValue("#d"), "2027-03-05");
+  },
+  async "never pastes into a password field"() {
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await you.bringToFront();
+    await you.evaluate(() => navigator.clipboard.writeText("from the clipboard"));
+    await start([`open "${at("door")}"`, "press tab\npress control+a\npress control+v", 'say "Please sign in yourself."']);
+    await finished();
+    assert.equal(await (await page("door")).inputValue("#pw"), "hunter2");
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());

@@ -568,7 +568,9 @@ function helper(n) {
         if (keys === "f5" || keys === "control+r" || keys === "cmd+r") { await chrome.tabs.reload(tabId); await sleep(80); return now(); }
         const k = chord(a.keys);
         if (!k) throw new Error("bad_command: that key does nothing in a page");
-        if (k.text && (await onPage(tabId, "secretFocused"))) throw new Error("secure_field");
+        // Keys that write, and those that change what is there: delete, cut, paste, undo.
+        const writes = k.text || /^(Backspace|Delete)$/.test(k.code) || (k.modifiers & 6 && /^Key[VXZ]$/.test(k.code));
+        if (writes && (await onPage(tabId, "secretFocused"))) throw new Error("secure_field");
         return posted(() => input.key(tabId, k));
       }
     }
