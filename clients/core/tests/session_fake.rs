@@ -249,8 +249,8 @@ fn private_background_session_acts_on_the_target_without_the_pointer() {
     assert_eq!(h.acted.borrow().len(), 2);
     assert!(h.posted.borrow().iter().all(|(m, _)| *m == Mode::Background));
 
-    // The element moved: the old table no longer holds.
-    h.tree.borrow_mut()[0].rect = [10, 10, 80, 30];
+    // Another name where the element was: the old table no longer holds.
+    h.tree.borrow_mut()[0].title = Some("Delete".into());
     let r = command(
         &mut brain,
         &mut c,
@@ -317,6 +317,46 @@ fn background_refuses_focus_stealing_element_lines_and_says_why() {
     let acted = h.acted.borrow();
     assert_eq!(acted.len(), 2, "the refused lines never reached the backend: {acted:?}");
     assert!(acted.iter().all(|(_, a)| *a != AxAction::Focus));
+}
+
+#[test]
+fn a_shifted_element_is_pressed_only_while_it_is_the_only_one_of_its_name() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    let window = |title: &str, buttons: Vec<AxNode>| AxNode {
+        role: "window".into(),
+        title: Some(title.into()),
+        owner: Some(APP),
+        rect: [0, 0, 816, 516],
+        children: buttons,
+        ..Default::default()
+    };
+    let save = |y| button("Save", [100, y, 80, 30], true);
+    let mail = button("Send", [300, 100, 80, 30], true);
+    h.tree.borrow_mut().push(window("Notes", vec![save(100), mail]));
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let press = |c: &mut Client<MemTransport>, brain: &mut Brain, tree: AxNode| {
+        *h.tree.borrow_mut() = vec![tree];
+        let line = json!([{"cmd_id": "c", "line": "press #1", "frame_seq": 1, "mode": "background",
+            "element": {"table": "t1", "n": 1}}]);
+        command(brain, c, line)[0].clone()
+    };
+    let moved = press(&mut c, &mut brain, window("Notes", vec![save(200)]));
+    assert_eq!(moved["observed"]["via"], json!("ax-press"), "{moved}");
+    let mut disabled = save(200);
+    disabled.enabled = false;
+    let mut in_dialog = window("Notes", vec![save(200)]);
+    in_dialog.dialog = true;
+    for (why, tree) in [
+        ("two of them now", window("Notes", vec![save(200), save(300)])),
+        ("another window", window("Accounts", vec![save(200)])),
+        ("a dialog around it", in_dialog),
+        ("it is another state", window("Notes", vec![disabled])),
+    ] {
+        let r = press(&mut c, &mut brain, tree);
+        assert_eq!(r["error"], json!("stale_target"), "{why}: {r}");
+    }
+    assert_eq!(h.acted.borrow().len(), 1);
 }
 
 #[test]
