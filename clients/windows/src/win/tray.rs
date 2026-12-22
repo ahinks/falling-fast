@@ -4,8 +4,8 @@
 //! thread of its own and UI Automation on each assistant's thread; both
 //! call [`super::init`] first on that thread.
 
-use freefall_client_core::backend::{Accessibility, Capture, Input};
-use freefall_client_core::privacy::{ProcessProbe, TargetBinding};
+use fallingfast_client_core::backend::{Accessibility, Capture, Input};
+use fallingfast_client_core::privacy::{ProcessProbe, TargetBinding};
 
 use super::{ax, capture, input, probe};
 use crate::winlist;

@@ -1,15 +1,15 @@
 //! Windows: Acrylic behind the glass (Windows 11 22H2 and later), the
 //! global keys (RegisterHotKey, and a keyboard hook only while push to talk
 //! is held or Esc twice is watched), "Show animations", and
-//! freefall-windows' capture, UI Automation and input.
+//! fallingfast-windows' capture, UI Automation and input.
 
 use std::sync::mpsc::channel;
 use std::thread;
 
-use freefall_client_core::backend::{Accessibility, Capture, Input};
-use freefall_client_core::privacy::{ProcessProbe, TargetBinding};
-use freefall_windows::hotkey::HotkeyEvent;
-use freefall_windows::win::{glass, hotkey, tray};
+use fallingfast_client_core::backend::{Accessibility, Capture, Input};
+use fallingfast_client_core::privacy::{ProcessProbe, TargetBinding};
+use fallingfast_windows::hotkey::HotkeyEvent;
+use fallingfast_windows::win::{glass, hotkey, tray};
 
 use super::{App, ByMode, Key, OnKey};
 use crate::desktop::qobject;
@@ -35,7 +35,7 @@ pub fn hotkeys(on_key: OnKey) -> Result<Hotkeys, String> {
     let (tx, rx) = channel::<HotkeyEvent>();
     let keys = hotkey::Hotkeys::start(tx)?;
     thread::Builder::new()
-        .name("freefall-keys".into())
+        .name("fallingfast-keys".into())
         .spawn(move || {
             for event in rx {
                 on_key(to_key(event));

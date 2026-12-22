@@ -18,7 +18,7 @@
 //! Element lines always arrive in the form above.
 //!
 //! TODO(draw): the full draw vocabulary (box, step, label, card, pen, marker,
-//! erase, answer; `x-draw` in protocol/freefall-protocol.v1.json and
+//! erase, answer; `x-draw` in protocol/fallingfast-protocol.v1.json and
 //! docs/draw.md) is not implemented on Windows and Linux yet. These clients do
 //! not send the `draw` capability, so the brain sends them only `point` and the
 //! four v1 ink lines (circle, arrow, highlight, clear).

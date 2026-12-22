@@ -8,11 +8,11 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from freefall.config import Config
-from freefall.providers.base import StreamTiming
-from freefall.providers.fake import FakeProvider
-from freefall.providers.openrouter import OpenRouterProvider
-from freefall.server import Hub
+from fallingfast.config import Config
+from fallingfast.providers.base import StreamTiming
+from fallingfast.providers.fake import FakeProvider
+from fallingfast.providers.openrouter import OpenRouterProvider
+from fallingfast.server import Hub
 from test_instant import frame, send, until
 from ws_test_server import socket_dir, ws_connection
 
@@ -37,7 +37,7 @@ class ReportingFake(FakeProvider):
 @asynccontextmanager
 async def session(monkeypatch, provider=None, stt="fake:search"):
     if provider is not None:
-        monkeypatch.setattr("freefall.server.session.get_provider", lambda *a, **k: provider)
+        monkeypatch.setattr("fallingfast.server.session.get_provider", lambda *a, **k: provider)
     hub = Hub(Config(provider="fake:usage", decider="local", stt=stt))
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
@@ -205,7 +205,7 @@ def test_stopping_a_task_freezes_its_elapsed_time(monkeypatch):
 def test_pointer_calls_add_pointer_to_scope_and_mark_missing_tokens_partial():
     from types import SimpleNamespace
 
-    from freefall.usage import TaskUsage
+    from fallingfast.usage import TaskUsage
 
     u = TaskUsage()
     u.add_call(SimpleNamespace(input_tokens=10, output_tokens=5, cost_usd=None))
@@ -223,14 +223,14 @@ from types import SimpleNamespace  # noqa: E402
 
 import httpx  # noqa: E402
 
-from freefall.commands import parse_line  # noqa: E402
-from freefall.decide.base import step_done  # noqa: E402
-from freefall.decide.fake import FakeDecider  # noqa: E402
-from freefall.decide.openai_decisions import OpenAIDecisions  # noqa: E402
-from freefall.decide.structured import StructuredDecider  # noqa: E402
-from freefall.providers import _http  # noqa: E402
-from freefall.safety.gate import SafetyGate  # noqa: E402
-from freefall.usage import UsageSink  # noqa: E402
+from fallingfast.commands import parse_line  # noqa: E402
+from fallingfast.decide.base import step_done  # noqa: E402
+from fallingfast.decide.fake import FakeDecider  # noqa: E402
+from fallingfast.decide.openai_decisions import OpenAIDecisions  # noqa: E402
+from fallingfast.decide.structured import StructuredDecider  # noqa: E402
+from fallingfast.providers import _http  # noqa: E402
+from fallingfast.safety.gate import SafetyGate  # noqa: E402
+from fallingfast.usage import UsageSink  # noqa: E402
 
 from test_brain import make as make_brain  # noqa: E402
 
@@ -263,7 +263,7 @@ def test_decider_calls_are_counted_with_their_kind(monkeypatch):
     for usage, expect in (({"input_tokens": 30, "output_tokens": 2}, 30), (None, None)):
         http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r, u=usage: reply(u)))
         monkeypatch.setattr(_http, "client", lambda base_url="", http=http: http)
-        monkeypatch.setattr("freefall.decide.openai_decisions.client", lambda base_url="", http=http: http)
+        monkeypatch.setattr("fallingfast.decide.openai_decisions.client", lambda base_url="", http=http: http)
         sink = UsageSink()
         asyncio.run(OpenAIDecisions(api_key="k").decide([step_done()], usage=sink))
         assert sink.by_kind["decider"].calls == 1 and sink.by_kind["decider"].input_tokens == expect
@@ -290,8 +290,8 @@ def test_safety_gate_checks_count_as_decider():
 
 
 def test_grounder_calls_are_counted():
-    from freefall.live.resolve import ProviderGrounder, Resolver
-    from freefall.types import Frame
+    from fallingfast.live.resolve import ProviderGrounder, Resolver
+    from fallingfast.types import Frame
 
     class Stub(AnswerProvider):
         coordinate_space = "pixels"
@@ -317,7 +317,7 @@ def test_grounder_calls_are_counted():
 
 
 def test_speech_to_text_is_counted_in_audio_seconds():
-    from freefall.audio.stt import FakeSTT, OpenAITranscription
+    from fallingfast.audio.stt import FakeSTT, OpenAITranscription
 
     sink = UsageSink()
     pcm = b"\x01\x00" * 24000  # 1 s at 24 kHz
@@ -334,7 +334,7 @@ def test_speech_to_text_is_counted_in_audio_seconds():
     )
     old = _http.client
     try:
-        import freefall.audio.stt as stt_mod
+        import fallingfast.audio.stt as stt_mod
 
         stt_mod.client = lambda base_url="": http
         asyncio.run(OpenAITranscription("whisper-1", "k", "http://x").transcribe(pcm, 24000, usage=sink))
@@ -349,7 +349,7 @@ def test_voice_request_is_marked_voice(monkeypatch):
     import array
     import math
 
-    from freefall.server.session import HEADER
+    from fallingfast.server.session import HEADER
 
     pcm = array.array("h", (int(8000 * math.sin(2 * math.pi * 220 * i / 24000)) for i in range(24000))).tobytes()
 
@@ -392,7 +392,7 @@ def test_by_kind_sums_to_the_totals():
 
 
 def test_cached_input_tokens_are_read_from_each_providers_spelling():
-    from freefall.usage import cached_tokens
+    from fallingfast.usage import cached_tokens
 
     assert cached_tokens({"prompt_tokens": 9, "prompt_tokens_details": {"cached_tokens": 6}}) == 6  # OpenAI, OpenRouter
     assert cached_tokens({"input_tokens": 9, "input_tokens_details": {"cached_tokens": 5}}) == 5  # Responses API
@@ -405,7 +405,7 @@ def test_cached_input_tokens_are_read_from_each_providers_spelling():
 
 
 def test_providers_carry_the_cache_numbers_they_report():
-    from freefall.providers.openai_compatible import OpenAICompatibleProvider
+    from fallingfast.providers.openai_compatible import OpenAICompatibleProvider
 
     p = OpenRouterProvider("some/model", "key", "http://x")
     p.timing = StreamTiming()
@@ -418,8 +418,8 @@ def test_providers_carry_the_cache_numbers_they_report():
 
 
 def test_cached_tokens_and_images_are_counted_per_kind_and_in_the_totals():
-    from freefall.types import Frame
-    from freefall.usage import image_stats
+    from fallingfast.types import Frame
+    from fallingfast.usage import image_stats
 
     u = UsageSink()
     shots = [Frame(b"x", 1280, 800, 0.0), Frame(b"x", 640, 400, 0.0)]
@@ -445,7 +445,7 @@ def test_cached_tokens_and_images_are_counted_per_kind_and_in_the_totals():
 
 
 def test_decider_and_grounder_calls_report_the_images_they_were_sent(monkeypatch):
-    from freefall.types import Frame
+    from fallingfast.types import Frame
 
     frame = Frame(b"\xff\xd8jpeg", 100, 50, 0.0)
     sink = UsageSink()
@@ -476,7 +476,7 @@ def speech(seconds=1.0):
 
 async def transcribe(ws, seconds=1.0):
     """Push-to-talk the way the tray does it: audio, then a transcribe_only end."""
-    from freefall.server.session import HEADER
+    from fallingfast.server.session import HEADER
 
     await ws.send(HEADER.pack(2, 0.1, 1) + speech(seconds))
     await send(ws, "input.audio.end", transcribe_only=True)
@@ -540,7 +540,7 @@ def test_modality_on_text_must_be_voice(monkeypatch):
 
 
 def test_a_stop_utterance_reports_its_usage_on_the_transcript(monkeypatch):
-    from freefall.server.session import HEADER
+    from fallingfast.server.session import HEADER
 
     async def run():
         async with session(monkeypatch, stt="fake:stop") as ws:
@@ -558,7 +558,7 @@ def test_a_stop_utterance_reports_its_usage_on_the_transcript(monkeypatch):
 
 
 def test_cache_writes_are_counted_apart_from_cache_reads():
-    from freefall.usage import cache_written_tokens
+    from fallingfast.usage import cache_written_tokens
 
     assert cache_written_tokens({"cache_creation_input_tokens": 120}) == 120
     assert cache_written_tokens({"cache_read_input_tokens": 5}) is None
@@ -589,13 +589,13 @@ def serve(monkeypatch, handler):
 
 
 async def drain(provider, **kw):
-    from freefall.providers.base import Message
+    from fallingfast.providers.base import Message
 
     return [c async for c in provider.stream([Message("user", "hi")], **kw)]
 
 
 def test_anthropic_input_tokens_include_the_cache_and_cache_parts_are_reported(monkeypatch):
-    from freefall.providers.anthropic import AnthropicProvider
+    from fallingfast.providers.anthropic import AnthropicProvider
 
     body = sse(
         {
@@ -626,7 +626,7 @@ def test_anthropic_input_tokens_include_the_cache_and_cache_parts_are_reported(m
 
 
 def test_gemini_counts_thinking_tokens_and_cache_and_records_a_retried_request(monkeypatch):
-    from freefall.providers.gemini import GeminiProvider
+    from fallingfast.providers.gemini import GeminiProvider
 
     reply = sse(
         {
@@ -660,7 +660,7 @@ def test_gemini_counts_thinking_tokens_and_cache_and_records_a_retried_request(m
 
 
 def test_the_responses_api_populates_cached_input_tokens(monkeypatch):
-    from freefall.providers.openai_responses import OpenAIResponses
+    from fallingfast.providers.openai_responses import OpenAIResponses
 
     body = sse(
         {"type": "response.output_text.delta", "delta": "ok"},
@@ -673,7 +673,7 @@ def test_the_responses_api_populates_cached_input_tokens(monkeypatch):
     )
     real = httpx.AsyncClient
     monkeypatch.setattr(
-        "freefall.providers.openai_responses.httpx.AsyncClient",
+        "fallingfast.providers.openai_responses.httpx.AsyncClient",
         lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=body)), **kw),
     )
     p = OpenAIResponses(api_key="k", base_url="https://x")
@@ -707,7 +707,7 @@ def test_codex_populates_cached_input_tokens():
 
 def test_a_failed_decider_request_is_still_a_counted_call(monkeypatch):
     http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500, json={})))
-    monkeypatch.setattr("freefall.decide.openai_decisions.client", lambda base_url="": http)
+    monkeypatch.setattr("fallingfast.decide.openai_decisions.client", lambda base_url="": http)
     sink = UsageSink()
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(OpenAIDecisions(api_key="k").decide([step_done()], usage=sink))
@@ -729,7 +729,7 @@ def test_image_px_is_dropped_once_any_counted_image_lacks_it():
 
 
 def test_the_fake_decider_tolerates_image_numbers_in_its_reported_dict():
-    from freefall.types import Frame
+    from fallingfast.types import Frame
 
     d = FakeDecider({"step_done": 0.9})
     d.reported = dict(input_tokens=1, output_tokens=1, images=5, image_px=7)
@@ -740,14 +740,14 @@ def test_the_fake_decider_tolerates_image_numbers_in_its_reported_dict():
 
 @pytest.mark.parametrize("status", [200, 500])
 def test_nemotron_and_gemini_decisions_count_their_calls(monkeypatch, status):
-    from freefall.decide.base import MalformedDecision
-    from freefall.decide.gemini_decisions import GeminiDecider
-    from freefall.decide.nemotron import NemotronDecider
+    from fallingfast.decide.base import MalformedDecision
+    from fallingfast.decide.gemini_decisions import GeminiDecider
+    from fallingfast.decide.nemotron import NemotronDecider
 
     body = {"usage": {"total_input_tokens": 321, "total_output_tokens": 0}}
     http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(status, json=body)))
-    monkeypatch.setattr("freefall.decide.gemini_decisions.client", lambda base_url="": http)
-    monkeypatch.setattr("freefall.decide.nemotron.client", lambda base_url="": http)
+    monkeypatch.setattr("fallingfast.decide.gemini_decisions.client", lambda base_url="": http)
+    monkeypatch.setattr("fallingfast.decide.nemotron.client", lambda base_url="": http)
     for decider, tokens in ((GeminiDecider(api_key="k"), 321), (NemotronDecider(), None)):
         sink = UsageSink()
         with pytest.raises(
@@ -759,8 +759,8 @@ def test_nemotron_and_gemini_decisions_count_their_calls(monkeypatch, status):
 
 
 def test_an_early_transcription_is_counted_even_when_it_is_discarded():
-    from freefall.audio.early import EarlyTranscriber
-    from freefall.audio.stt import FakeSTT
+    from fallingfast.audio.early import EarlyTranscriber
+    from fallingfast.audio.stt import FakeSTT
 
     async def run():
         sink = UsageSink()

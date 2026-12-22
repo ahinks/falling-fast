@@ -9,7 +9,7 @@
 <p align="center"><b>Talk, it clicks. A voice and screen assistant in your system tray, for KDE Plasma and Windows, with any AI model.</b></p>
 
 <p align="center">
-  <a href="https://github.com/ahinks/falliingfast/actions/workflows/ci.yml"><img src="https://github.com/ahinks/falliingfast/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ahinks/falling-fast/actions/workflows/ci.yml"><img src="https://github.com/ahinks/falling-fast/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6d28d9" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Arch%20%2F%20CachyOS-preview-6d28d9" alt="Arch Linux and CachyOS: preview">
   <img src="https://img.shields.io/badge/Windows-preview-6d28d9" alt="Windows: preview">
@@ -25,7 +25,7 @@
 
 Hold **Ctrl+Space**, say what you want, let go. Falling Fast looks at your screen, does the steps in your apps, and asks before anything you cannot undo.
 
-It is a fork of [Freefall](https://github.com/walidboulanouar/freefall), an open source agent made for the Mac first. Falling Fast adds a real tray app for Linux and Windows, up to three assistants at once, and a count of what every request used.
+It runs up to three assistants at once, works with the AI you pick, and shows what every request used. Its brain started from [Freefall](https://github.com/walidboulanouar/freefall), an open source agent for the Mac. [Credits](#credits)
 
 > [!IMPORTANT]
 > **This is a preview.** The automatic tests pass, but nobody has finished the [real desktop checklist](clients/tray/CHECKLIST.md) yet, on KDE or on Windows. Drive mode, which moves your real mouse, stays locked until that is done.
@@ -39,13 +39,13 @@ It is a fork of [Freefall](https://github.com/walidboulanouar/freefall), an open
 | **Arch Linux, CachyOS** | The tray app, the command line and the brain, in one package | The three commands below |
 | **Windows 10 and 11** | The tray app, built from source. The installer (MSI) has only the terminal version so far | [Tray app](clients/tray/README.md#build-and-test), [installer](clients/windows/README.md#packaging) |
 | **Other Linux** | The tray app, built from source with Qt 6.8 or newer | [Tray app](clients/tray/README.md#build-and-test) |
-| **Mac** | Nothing new here: use the original | [Freefall](https://github.com/walidboulanouar/freefall) |
+| **Mac** | Not supported. Freefall, the project we started from, has a Mac app | [Freefall](https://github.com/walidboulanouar/freefall) |
 
 On Arch Linux or CachyOS:
 
 ```bash
-git clone https://github.com/ahinks/falliingfast
-cd falliingfast/clients/linux/packaging/arch
+git clone https://github.com/ahinks/falling-fast
+cd falling-fast/clients/linux/packaging/arch
 makepkg -si
 ```
 
@@ -74,7 +74,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 ## Features
 
 **Talk or type**
-- **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/freefall-manual.md#use-any-model). Replies can be read aloud by your desktop's own voice.
+- **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#use-any-model). Replies can be read aloud by your desktop's own voice.
 - **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use the mouse and keyboard at a time.
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model.
 - **Saved workflows.** Save steps you repeat and run them by name, again without the main model.
@@ -216,11 +216,11 @@ There are many projects like this. These are the closest ones, read in December 
 | Want | Go to |
 |---|---|
 | Build and test the tray app | [clients/tray](clients/tray/README.md) |
-| All commands, models, MCP setup, the brain | [The Freefall manual](docs/freefall-manual.md) |
+| All commands, models, MCP setup, the brain | [The manual](docs/manual.md) |
 | How to contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Report a security problem | [SECURITY.md](SECURITY.md) |
 
-The programs are still called `freefall`, `freefall-brain` and `freefall-tray`, and data stays in the `freefall` folders. That keeps it easy to bring in fixes from the original project.
+The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfast-tray`, and data stays in the `fallingfast` folders. That keeps it easy to bring in fixes from the original project.
 
 ## Next
 

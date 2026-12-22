@@ -11,8 +11,8 @@ pub mod monitor;
 pub mod probe;
 pub mod tray;
 
-use freefall_client_core::backend::Backends;
-use freefall_client_core::privacy::TargetBinding;
+use fallingfast_client_core::backend::Backends;
+use fallingfast_client_core::privacy::TargetBinding;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 

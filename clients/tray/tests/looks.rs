@@ -11,7 +11,7 @@ use std::process::Command;
 /// Runs a script in `scripts/` with the tests' Python; panics with its
 /// output when it fails.
 fn script(name: &str, args: &[&str]) {
-    let python = std::env::var("FREEFALL_PYTHON").unwrap_or_else(|_| "python3".into());
+    let python = std::env::var("FALLINGFAST_PYTHON").unwrap_or_else(|_| "python3".into());
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join(name);
     let out = Command::new(&python)
         .arg("-B")
@@ -29,12 +29,15 @@ fn script(name: &str, args: &[&str]) {
 
 #[test]
 fn text_over_the_glass_passes_aa_in_both_looks() {
-    script("contrast.py", &["--bin", env!("CARGO_BIN_EXE_freefall-tray")]);
+    script("contrast.py", &["--bin", env!("CARGO_BIN_EXE_fallingfast-tray")]);
 }
 
 #[test]
 fn text_over_the_clearer_glass_passes_aa_with_blur_behind() {
-    script("contrast.py", &["--bin", env!("CARGO_BIN_EXE_freefall-tray"), "--blur"]);
+    script(
+        "contrast.py",
+        &["--bin", env!("CARGO_BIN_EXE_fallingfast-tray"), "--blur"],
+    );
 }
 
 #[test]

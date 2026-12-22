@@ -41,7 +41,7 @@ pub fn ends_talk(wparam: u32, vk: u32) -> bool {
     matches!(wparam, WM_KEYUP | WM_SYSKEYUP) && matches!(vk, VK_SPACE | VK_CONTROL | VK_LCONTROL | VK_RCONTROL)
 }
 
-/// The user pressed Esc (not Freefall's own SendInput, which carries its tag).
+/// The user pressed Esc (not Falling Fast's own SendInput, which carries its tag).
 pub fn user_escape(wparam: u32, vk: u32, extra: usize) -> bool {
     matches!(wparam, WM_KEYDOWN | WM_SYSKEYDOWN) && vk == VK_ESCAPE && extra != EXTRA_INFO
 }
@@ -67,7 +67,10 @@ mod tests {
     fn only_the_users_escape_counts() {
         assert!(user_escape(WM_KEYDOWN, VK_ESCAPE, 0));
         assert!(!user_escape(WM_KEYUP, VK_ESCAPE, 0));
-        assert!(!user_escape(WM_KEYDOWN, VK_ESCAPE, EXTRA_INFO), "Freefall's own Esc");
+        assert!(
+            !user_escape(WM_KEYDOWN, VK_ESCAPE, EXTRA_INFO),
+            "Falling Fast's own Esc"
+        );
         assert!(!user_escape(WM_KEYDOWN, VK_SPACE, 0));
     }
 }

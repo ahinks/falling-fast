@@ -8,14 +8,14 @@ use cxx_qt as _;
 use cxx_qt_lib as _;
 
 fn tray() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_freefall-tray"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_fallingfast-tray"));
     cmd.env("QT_QPA_PLATFORM", "offscreen");
     cmd
 }
 
 #[test]
 fn self_test_loads_the_ui() {
-    let out = tray().arg("--self-test").output().expect("run freefall-tray");
+    let out = tray().arg("--self-test").output().expect("run fallingfast-tray");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -28,10 +28,10 @@ fn self_test_loads_the_ui() {
 
 #[test]
 fn version_prints_the_crate_version() {
-    let out = tray().arg("--version").output().expect("run freefall-tray");
+    let out = tray().arg("--version").output().expect("run fallingfast-tray");
     assert!(out.status.success());
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
-        format!("freefall-tray {}", env!("CARGO_PKG_VERSION"))
+        format!("fallingfast-tray {}", env!("CARGO_PKG_VERSION"))
     );
 }

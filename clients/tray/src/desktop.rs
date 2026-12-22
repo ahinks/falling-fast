@@ -22,20 +22,20 @@ pub mod qobject {
         include!("cxx-qt-lib/qrectf.h");
         type QRectF = cxx_qt_lib::QRectF;
 
-        include!("freefall-tray/src/desktop.h");
+        include!("fallingfast-tray/src/desktop.h");
         /// Qt's platform plugin: "wayland", "xcb", "windows", "offscreen".
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "desktopPlatformName"]
         fn desktop_platform_name() -> QString;
         /// KWin's blur effect is on (KWindowEffects).
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "desktopKWinBlur"]
         fn desktop_kwin_blur() -> bool;
         /// Blur behind a rounded rectangle of the window (logical pixels).
         ///
         /// # Safety
         /// `window` is a live QWindow.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "desktopBlurBehind"]
         unsafe fn desktop_blur_behind(window: *mut QObject, x: f64, y: f64, w: f64, h: f64, radius: f64) -> bool;
         /// The native window handle (HWND on Windows) and its device pixel
@@ -43,12 +43,12 @@ pub mod qobject {
         ///
         /// # Safety
         /// `window` is a live QWindow.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "desktopWindowHandle"]
         unsafe fn desktop_window_handle(window: *mut QObject) -> usize;
         /// # Safety
         /// `window` is a live QWindow.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "desktopPixelRatio"]
         unsafe fn desktop_pixel_ratio(window: *mut QObject) -> f64;
         /// Show and focus the window, with the compositor's activation
@@ -56,7 +56,7 @@ pub mod qobject {
         ///
         /// # Safety
         /// `window` is a live QWindow.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "desktopActivate"]
         unsafe fn desktop_activate(window: *mut QObject, token: &QString);
     }
@@ -250,7 +250,7 @@ impl qobject::Desktop {
                     });
                 }
                 Err(e) => {
-                    eprintln!("freefall-tray: no global keys: {e}");
+                    eprintln!("fallingfast-tray: no global keys: {e}");
                     let _ = ready.queue(|mut desktop| {
                         desktop.as_mut().rust_mut().keys_problem = QString::from(KEYS_UNAVAILABLE);
                         desktop.as_mut().keys_problem_changed();

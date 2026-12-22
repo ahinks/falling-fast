@@ -1,0 +1,8 @@
+{
+  "about": "Models that passed the Falling Fast benchmark. fallingfast models marks them 'tested with Falling Fast'. Add an id only after it passes the benchmark.",
+  "updated": "2026-12-15",
+  "models": {
+    "openrouter": [],
+    "vercel": []
+  }
+}

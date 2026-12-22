@@ -1,4 +1,4 @@
-//! `freefall-tray --fake --bench`: the app as `scripts/bench.py` drives it.
+//! `fallingfast-tray --fake --bench`: the app as `scripts/bench.py` drives it.
 //!
 //! Off unless asked for, and only with core's fake desktop (`--fake`: a
 //! fixture frame, no input reaches any app), so a benchmark never acts on
@@ -149,7 +149,7 @@ fn read_commands() {
                 let on = rest == "1";
                 to_model(move |mut model| {
                     if on {
-                        let app = freefall_client_core::runner::FAKE_TARGET;
+                        let app = fallingfast_client_core::runner::FAKE_TARGET;
                         let start = QString::from(app.start_time.to_string().as_str());
                         model
                             .as_mut()

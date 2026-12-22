@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
-use freefall_client_core::safety::KillSwitch;
+use fallingfast_client_core::safety::KillSwitch;
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -127,7 +127,7 @@ impl Hotkeys {
     pub fn start(tx: Sender<HotkeyEvent>) -> Result<Hotkeys, String> {
         let (ready_tx, ready_rx) = channel::<Result<u32, String>>();
         std::thread::Builder::new()
-            .name("freefall-hotkeys".into())
+            .name("fallingfast-hotkeys".into())
             .spawn(move || {
                 let mut msg = MSG::default();
                 // SAFETY: creates this thread's message queue, so messages

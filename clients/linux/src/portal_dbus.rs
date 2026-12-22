@@ -11,9 +11,9 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{Capture, Frame};
-use freefall_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::DisplayInfo;
+use fallingfast_client_core::backend::{Capture, Frame};
+use fallingfast_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::DisplayInfo;
 use zbus::blocking::Connection;
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
@@ -76,7 +76,7 @@ impl Portal {
 
     fn token(&mut self) -> String {
         self.tokens += 1;
-        format!("freefall_{}_{}", std::process::id(), self.tokens)
+        format!("fallingfast_{}_{}", std::process::id(), self.tokens)
     }
 
     /// Call a portal method that answers through a Request object, and wait
@@ -112,7 +112,7 @@ impl Portal {
         let mut responses = proxy.receive_signal("Response").map_err(e)?;
         let (answer, answered) = std::sync::mpsc::channel();
         std::thread::Builder::new()
-            .name("freefall-portal-response".into())
+            .name("fallingfast-portal-response".into())
             .spawn(move || {
                 let _ = answer.send(responses.next());
             })
@@ -619,7 +619,7 @@ fn watch_shortcuts(
     // The connection stays open (and the session with it) while a thread listens.
     let (conn, session) = (s.portal.conn.clone(), s.session.clone());
     std::thread::Builder::new()
-        .name(format!("freefall-shortcut-{}", signal.to_lowercase()))
+        .name(format!("fallingfast-shortcut-{}", signal.to_lowercase()))
         .spawn(move || {
             let _keep = conn;
             for msg in signals {
@@ -641,7 +641,7 @@ fn watch_shortcuts(
 /// Bind the stop shortcut through the GlobalShortcuts portal and report its
 /// activations from a thread. Fails when the portal backend lacks it.
 pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
-    let app_id = monitor::app_id(std::env::var("FREEFALL_APP_ID").ok());
+    let app_id = monitor::app_id(std::env::var("FALLINGFAST_APP_ID").ok());
     let s = bind_shortcuts(
         &app_id,
         &[(
@@ -663,7 +663,7 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
 /// compositor's activation token when it sends one. Returns the keys bound;
 /// fails when the portal lacks GlobalShortcuts or the user bound neither.
 pub fn start_tray_shortcuts(tx: Sender<monitor::ShortcutEvent>) -> Result<monitor::Bound, String> {
-    let app_id = monitor::tray_app_id(std::env::var("FREEFALL_APP_ID").ok());
+    let app_id = monitor::tray_app_id(std::env::var("FALLINGFAST_APP_ID").ok());
     let s = bind_shortcuts(
         &app_id,
         &[
@@ -681,7 +681,7 @@ pub fn start_tray_shortcuts(tx: Sender<monitor::ShortcutEvent>) -> Result<monito
     )?;
     let bound = monitor::bound_triggers(&s.bound);
     if bound.talk.is_none() && bound.stop.is_none() {
-        return Err(s.unbound("the compositor bound no keys to Freefall's shortcuts".into()));
+        return Err(s.unbound("the compositor bound no keys to Falling Fast's shortcuts".into()));
     }
     for (signal, pressed) in [("Activated", true), ("Deactivated", false)] {
         let tx = tx.clone();

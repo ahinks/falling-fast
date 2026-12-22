@@ -3,7 +3,7 @@
   Build the Falling Fast MSI for Windows x64: the client and the bundled brain.
 
 .DESCRIPTION
-  1. cargo build --locked --release of freefall-windows.
+  1. cargo build --locked --release of fallingfast-windows.
   2. The python.org Windows embeddable Python (pinned version and SHA-256
      below). Its python.exe, DLLs and .pyd files are signed by the Python
      Software Foundation, so Windows Smart App Control (signed or reputable
@@ -58,14 +58,14 @@ Write-Host "1/4 client (release)"
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS
 try {
-  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
-  cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") -p freefall-windows --bin freefall-windows
+  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=fallingfast --remap-path-prefix=$CargoHome=cargo"
+  cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") -p fallingfast-windows --bin fallingfast-windows
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 } finally {
   $env:RUSTFLAGS = $PreviousRustFlags
 }
-Copy-Item -LiteralPath (Join-Path $Root "clients\target\release\freefall-windows.exe") -Destination (Join-Path $Stage "bin")
-& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Stage "bin\freefall-windows.exe")
+Copy-Item -LiteralPath (Join-Path $Root "clients\target\release\fallingfast-windows.exe") -Destination (Join-Path $Stage "bin")
+& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Stage "bin\fallingfast-windows.exe")
 if ($LASTEXITCODE -ne 0) { throw "the client needs a Visual C++ runtime DLL (see above)" }
 
 Write-Host "2/4 python.org embeddable Python $PythonVersion, checked and signed"
@@ -148,7 +148,7 @@ $Want = ($PythonVersion -split '\.')[0..1] -join '.'
 $HostMinor = (& $HostPython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 if ($LASTEXITCODE -ne 0) { throw "cannot run the host Python '$HostPython'" }
 if ($HostMinor -ne $Want) { throw "the host Python is $HostMinor; it must be $Want, like the embeddable Python" }
-# As the macOS DMG build does (scripts/dmg_brain.py): every dependency is an
+# As scripts/brain_lock.py checks: every dependency is an
 # exact pin in pyproject.toml, installed from scripts/brain-lock-windows.txt
 # with --require-hashes --no-deps from PyPI only, with no pip config file and
 # no PIP_* variable from this machine. The lock must match the pins, and pip's
@@ -156,11 +156,11 @@ if ($HostMinor -ne $Want) { throw "the host Python is $HostMinor; it must be $Wa
 # with the setuptools the lock installed into a throwaway build venv
 # (--no-build-isolation --no-index), so nothing unhashed is downloaded.
 $Lock = Join-Path $Root "scripts\brain-lock-windows.txt"
-$LockTool = Join-Path $Root "scripts\dmg_brain.py"
+$LockTool = Join-Path $Root "scripts\brain_lock.py"
 Get-ChildItem env: | Where-Object { $_.Name -like "PIP_*" } | ForEach-Object { Remove-Item -LiteralPath "env:$($_.Name)" }
 $env:PIP_CONFIG_FILE = "nul"  # os.devnull on Windows: pip reads no config file
 $env:PIP_NO_INPUT = "1"
-& $HostPython -I $LockTool check-lock --target windows
+& $HostPython -I $LockTool check-lock
 if ($LASTEXITCODE -ne 0) { throw "scripts\brain-lock-windows.txt does not match pyproject.toml" }
 $BuildVenv = Join-Path $Out "build-venv"
 if (Test-Path -LiteralPath $BuildVenv) { Remove-Item -LiteralPath $BuildVenv -Recurse -Force }
@@ -178,23 +178,22 @@ if ($LASTEXITCODE -ne 0) { throw "the locked wheels do not satisfy each other's 
 $Report = Join-Path $Out "pip-report.json"
 & $Pip @Common @Locked --target $SitePackages --report $Report
 if ($LASTEXITCODE -ne 0) { throw "pip could not install the locked wheels" }
-& $HostPython -I $LockTool check-report --target windows --report $Report
+& $HostPython -I $LockTool check-report --report $Report
 if ($LASTEXITCODE -ne 0) { throw "pip installed something that is not an exact pin" }
 & $Pip @Common --target $SitePackages --no-build-isolation --no-index $Root
 if ($LASTEXITCODE -ne 0) { throw "pip install of the brain failed" }
 Remove-Item -LiteralPath $BuildVenv -Recurse -Force
-# Strip this machine's paths, as the macOS DMG build does:
+# Strip this machine's paths:
 # - direct_url.json records the checkout this was installed from (file:///...);
 # - console-script launchers (site-packages\bin) embed the build-time python.exe path
-#   (the brain runs as `python.exe -m freefall.cli`, pip as `python -m pip`);
+#   (the brain runs as `python.exe -m fallingfast.cli`, pip as `python -m pip`);
 # - byte-code is compiled once here with the stage folder stripped (-s) and a
 #   neutral prefix (-p), and unchecked-hash so it stays valid wherever it lands.
-#   -B and -f, as the macOS DMG build does: -I ignores PYTHONDONTWRITEBYTECODE,
+#   -B and -f: -I ignores PYTHONDONTWRITEBYTECODE,
 #   so the modules compileall and its workers import would be cached with full
 #   paths first and then skipped as up to date.
 Get-ChildItem -LiteralPath $SitePackages -Recurse -Filter "direct_url.json" | Remove-Item -Force
-# Leave out what the brain never runs, as PRUNE_SITE in scripts\dmg_brain.py
-# does for the DMG. setuptools only builds the brain above: its unsigned cli
+# Leave out what the brain never runs. setuptools only builds the brain above: its unsigned cli
 # and gui launchers would ship, and distutils-precedence.pth would run at every
 # brain start, even under -I. Of pywin32 the brain uses only what mcp imports
 # (mcp\os\win32\utilities.py: pywintypes, win32api, win32con, win32job), so
@@ -228,25 +227,25 @@ foreach ($Scripts in @((Join-Path $SitePackages "bin"), (Join-Path $PyDir "Scrip
 Get-ChildItem -LiteralPath $PyDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 & $Python -I -B -m compileall -f -q -j 0 --invalidation-mode unchecked-hash -s $PyDir -p "brain\python" (Join-Path $PyDir "Lib")
 if ($LASTEXITCODE -ne 0) { throw "compileall failed" }
-& $Python -I -B -c "import freefall, sys; print('brain', freefall.__name__, sys.version)"
+& $Python -I -B -c "import fallingfast, sys; print('brain', fallingfast.__name__, sys.version)"
 if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 # What mcp needs of the pruned pywin32 (Job Objects for stdio child processes).
 & $Python -I -B -c "import pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('pywin32 ok')"
 if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
-# The launchers: freefall.cmd (the Start menu entry) starts the brain through
-# freefall-brain.cmd and asks for tasks; bin\freefall-brain.cmd runs that one
-# from PATH, which holds only bin\ (public #1105); bin\freefall.cmd runs
-# brain\launch.py, the `freefall` command for a terminal. cmd.exe runs them, so no
+# The launchers: fallingfast.cmd (the Start menu entry) starts the brain through
+# fallingfast-brain.cmd and asks for tasks; bin\fallingfast-brain.cmd runs that one
+# from PATH, which holds only bin\ (public #1105); bin\fallingfast.cmd runs
+# brain\launch.py, the `fallingfast` command for a terminal. cmd.exe runs them, so no
 # new program ships. Written with CRLF line ends: cmd can miss a `goto` label
 # in a file with LF only, whatever the checkout's line ends are.
 function Test-Ascii([string] $Text) { -not @($Text.ToCharArray() | Where-Object { [int] $_ -gt 127 }) }
-foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd", "bin\freefall.cmd")) {
+foreach ($Launcher in @("fallingfast.cmd", "fallingfast-brain.cmd", "bin\fallingfast-brain.cmd", "bin\fallingfast.cmd")) {
   $Text = [IO.File]::ReadAllText((Join-Path $Here $Launcher))
   if (-not (Test-Ascii $Text)) { throw "$Launcher must be ASCII" }
   [IO.File]::WriteAllText((Join-Path $Stage $Launcher), ($Text -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
 }
 Copy-Item -LiteralPath (Join-Path $Here "launch.py") -Destination (Join-Path $Stage "brain")
-Copy-Item -LiteralPath (Join-Path $Here "freefall.ico") -Destination $Stage
+Copy-Item -LiteralPath (Join-Path $Here "fallingfast.ico") -Destination $Stage
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Stage "LICENSE.txt")
 # The installer's license page needs RTF: the LICENSE text, escaped, one
 # paragraph per line.
@@ -267,9 +266,9 @@ $Body = $LicenseText.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}') -r
 $Needles = @($Root, $Stage) | ForEach-Object { $_; $_.Replace('\', '/') } | Select-Object -Unique
 $CargoNeedles = @($CargoHome) | ForEach-Object { $_; $_.Replace('\', '/') } | Select-Object -Unique
 $Own = @(Get-ChildItem -LiteralPath (Join-Path $Stage "bin") -Recurse -File) +
-  @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "freefall" -or $_.Name -like "freefall-*.dist-info" } |
+  @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "fallingfast" -or $_.Name -like "fallingfast-*.dist-info" } |
     Get-ChildItem -Recurse -File) +
-  @(Get-Item -LiteralPath (Join-Path $Stage "freefall-brain.cmd"), (Join-Path $Stage "freefall.cmd"), (Join-Path $Stage "brain\launch.py"))
+  @(Get-Item -LiteralPath (Join-Path $Stage "fallingfast-brain.cmd"), (Join-Path $Stage "fallingfast.cmd"), (Join-Path $Stage "brain\launch.py"))
 if ($Own.Count -lt 3) { throw "the files to check for the cargo home were not found" }
 $Hits = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Select-String -SimpleMatch -Pattern $Needles -List) +
   @($Own | Select-String -SimpleMatch -Pattern $CargoNeedles -List)
@@ -304,7 +303,7 @@ Push-Location -LiteralPath $Out
 try {
   & $Wix extension add $UiExt
   if ($LASTEXITCODE -ne 0) { throw "cannot add $UiExt" }
-  & $Wix build (Join-Path $Here "Freefall.wxs") -arch x64 -ext $UiExt `
+  & $Wix build (Join-Path $Here "FallingFast.wxs") -arch x64 -ext $UiExt `
     -d "Version=$Version" -d "StageDir=$Stage" -d "LicenseRtf=$LicenseRtf" -o $Msi
   if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 } finally {

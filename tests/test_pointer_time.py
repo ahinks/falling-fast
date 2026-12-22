@@ -1,4 +1,4 @@
-"""`freefall pointer-time --url URL` for a Dexter server: one blank frame, one step, the time."""
+"""`fallingfast pointer-time --url URL` for a Dexter server: one blank frame, one step, the time."""
 
 import asyncio
 import json
@@ -9,7 +9,7 @@ import pytest
 from test_pointer import FakeDexter, rows
 from websockets.asyncio.server import serve
 
-from freefall.cli import main
+from fallingfast.cli import main
 
 URL = "ws://127.0.0.1:{port}/ws"
 
@@ -44,7 +44,7 @@ def server(steps=None, headers=None):
 
 
 def test_pointer_time_sends_one_blank_frame_and_reports_ms(capsys, monkeypatch):
-    monkeypatch.delenv("FREEFALL_DEXTER_KEY", raising=False)
+    monkeypatch.delenv("FALLINGFAST_DEXTER_KEY", raising=False)
     with server() as (fake, url):
         assert main(["pointer-time", "--url", url]) == 0
     out = json.loads(capsys.readouterr().out)
@@ -73,7 +73,7 @@ def test_pointer_time_unreachable_exits_1(capsys):
 
 
 def test_pointer_time_reads_the_key_from_env_only(capsys, monkeypatch):
-    monkeypatch.setenv("FREEFALL_DEXTER_KEY", "dx-secret-0123456789")
+    monkeypatch.setenv("FALLINGFAST_DEXTER_KEY", "dx-secret-0123456789")
     seen = []
     with server(headers=seen) as (_, url):
         assert main(["pointer-time", "--url", url]) == 0
@@ -85,18 +85,18 @@ def test_pointer_time_reads_the_key_from_env_only(capsys, monkeypatch):
         main(["pointer-time", "--url", "ws://127.0.0.1:1/ws", "--key", "x"])
 
 
-# ---- `freefall mcp --http` leaves with the tray (it holds stdin open)
+# ---- `fallingfast mcp --http` leaves with the tray (it holds stdin open)
 def test_mcp_http_watches_stdin_only_with_the_app_switch(monkeypatch):
-    import freefall.cli as cli
+    import fallingfast.cli as cli
 
     watched = []
     monkeypatch.setattr(cli, "exit_with_app", lambda: watched.append(True))
-    monkeypatch.setattr("freefall.mcp.run", lambda http: None)
+    monkeypatch.setattr("fallingfast.mcp.run", lambda http: None)
     args = cli.build_parser().parse_args(["mcp", "--http", "127.0.0.1:8766"])
-    monkeypatch.delenv("FREEFALL_EXIT_WITH_APP", raising=False)
+    monkeypatch.delenv("FALLINGFAST_EXIT_WITH_APP", raising=False)
     args.func(args)
     assert watched == []
-    monkeypatch.setenv("FREEFALL_EXIT_WITH_APP", "1")
+    monkeypatch.setenv("FALLINGFAST_EXIT_WITH_APP", "1")
     args.func(args)
     assert watched == [True]
     # Over stdio stdin is the protocol: never watched.
@@ -114,11 +114,11 @@ def test_mcp_http_exits_when_its_stdin_closes(tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = dict(os.environ, FREEFALL_EXIT_WITH_APP="1", FREEFALL_MCP_TOKEN="t" * 40)
+    env = dict(os.environ, FALLINGFAST_EXIT_WITH_APP="1", FALLINGFAST_MCP_TOKEN="t" * 40)
     src = os.path.join(os.path.dirname(__file__), "..", "src")
     env["PYTHONPATH"] = os.pathsep.join([src, env.get("PYTHONPATH", "")])
     child = subprocess.Popen(
-        [sys.executable, "-m", "freefall.cli", "mcp", "--http", f"127.0.0.1:{port}"],
+        [sys.executable, "-m", "fallingfast.cli", "mcp", "--http", f"127.0.0.1:{port}"],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

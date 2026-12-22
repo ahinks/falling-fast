@@ -8,11 +8,11 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from freefall import instant, workflows
-from freefall.commands import parse_line
-from freefall.config import Config
-from freefall.server import Hub
-from freefall.workflows import WorkflowError, Workflows
+from fallingfast import instant, workflows
+from fallingfast.commands import parse_line
+from fallingfast.config import Config
+from fallingfast.server import Hub
+from fallingfast.workflows import WorkflowError, Workflows
 from test_instant import NoNetwork, frame, send, until
 from ws_test_server import socket_dir, ws_connection
 

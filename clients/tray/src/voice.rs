@@ -31,34 +31,34 @@ mod ffi {
         include!("cxx-qt-lib/qbytearray.h");
         type QByteArray = cxx_qt_lib::QByteArray;
 
-        include!("freefall-tray/src/voice.h");
-        #[namespace = "freefall"]
+        include!("fallingfast-tray/src/voice.h");
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceMicOpen"]
         fn voice_mic_open() -> QString;
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceMicClose"]
         fn voice_mic_close() -> QByteArray;
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceMicRate"]
         fn voice_mic_rate() -> i32;
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceMicChannels"]
         fn voice_mic_channels() -> i32;
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceMicKind"]
         fn voice_mic_kind() -> i32;
         /// `callback` runs on the GUI thread when a recording reaches its
         /// longest (the microphone is closed by then).
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceOnMicFull"]
         fn voice_on_mic_full(callback: fn());
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceSay"]
         fn voice_say(text: &QString) -> bool;
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceStopSpeaking"]
         fn voice_stop_speaking();
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "voiceIdleMs"]
         fn voice_idle_ms() -> i64;
     }
@@ -276,7 +276,7 @@ impl Voicebox for QtVoicebox {
         let spoke = ffi::voice_say(&QString::from(text));
         if !spoke && !self.warned {
             self.warned = true;
-            eprintln!("freefall-tray: no speech engine to speak with");
+            eprintln!("fallingfast-tray: no speech engine to speak with");
         }
         self.said_at = spoke.then(Instant::now);
         spoke

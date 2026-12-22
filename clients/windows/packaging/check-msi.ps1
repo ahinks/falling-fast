@@ -7,12 +7,12 @@
   installs the MSI silently and checks:
   - Apps and features lists Falling Fast (an uninstall entry named Falling Fast, with
     its version and the uninstall command);
-  - the Start menu entry "Falling Fast" points at freefall.cmd in the install folder;
+  - the Start menu entry "Falling Fast" points at fallingfast.cmd in the install folder;
   - the installed files are there, and the installed brain imports, with the
     parts of pywin32 that mcp uses;
-  - bin\ is on the machine PATH, and freefall-brain.cmd and freefall-windows.exe
+  - bin\ is on the machine PATH, and fallingfast-brain.cmd and fallingfast-windows.exe
     found by name there are the installed ones;
-  - `freefall` by name runs a dry run with the scripted fake model and a fake
+  - `fallingfast` by name runs a dry run with the scripted fake model and a fake
     screen (no key, loopback only), and its brain stops with it;
   - removing it takes away the entry, the Start menu entry, the folder and the
     PATH entry.
@@ -67,12 +67,12 @@ if ($Entry.Publisher -ne "Falling Fast") { throw "Apps and features: publisher '
 if (-not ($Entry.UninstallString -match "MsiExec\.exe")) { throw "Apps and features: no uninstall command ($($Entry.UninstallString))" }
 Write-Host "Apps and features: $($Entry.DisplayName) $($Entry.DisplayVersion)"
 
-foreach ($f in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd", "bin\freefall.cmd", "bin\freefall-windows.exe", "brain\launch.py", "brain\python\python.exe", "LICENSE.txt")) {
+foreach ($f in @("fallingfast.cmd", "fallingfast-brain.cmd", "bin\fallingfast-brain.cmd", "bin\fallingfast.cmd", "bin\fallingfast-windows.exe", "brain\launch.py", "brain\python\python.exe", "LICENSE.txt")) {
   if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $f))) { throw "missing after install: $f" }
 }
 
 # What a user types in a new CMD window finds both commands on PATH (public
-# #1105: freefall-brain.cmd was only in the install folder, not on PATH). A new
+# #1105: fallingfast-brain.cmd was only in the install folder, not on PATH). A new
 # terminal reads PATH from the registry; this process still has the old one.
 # The installer adds bin\ to the machine PATH (System="yes"), and the
 # uninstall takes it away again (public #1131).
@@ -88,7 +88,7 @@ Push-Location -LiteralPath $env:TEMP
 $OldPath = $env:Path
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
 try {
-  foreach ($Name in @("freefall-brain.cmd", "freefall-windows.exe")) {
+  foreach ($Name in @("fallingfast-brain.cmd", "fallingfast-windows.exe")) {
     $Found = @(& where.exe $Name 2>$null)
     if ($LASTEXITCODE -ne 0 -or -not $Found) { throw "$Name is not on PATH after install" }
     $Want = Join-Path $BinDir $Name
@@ -96,11 +96,11 @@ try {
     Write-Host "on PATH: $Name -> $($Found[0])"
   }
   # By name, through the bin\ launcher, to the brain: it answers --help.
-  $Help = & cmd.exe /d /c "freefall-brain.cmd --help" | Out-String
-  if ($LASTEXITCODE -ne 0 -or $Help -notmatch "usage") { throw "freefall-brain.cmd --help by name failed: $Help" }
-  Write-Host "freefall-brain.cmd by name: starts the brain"
+  $Help = & cmd.exe /d /c "fallingfast-brain.cmd --help" | Out-String
+  if ($LASTEXITCODE -ne 0 -or $Help -notmatch "usage") { throw "fallingfast-brain.cmd --help by name failed: $Help" }
+  Write-Host "fallingfast-brain.cmd by name: starts the brain"
   # The whole chain by name: launcher, brain, client. Fake model, fake screen.
-  $Fake = @{ FREEFALL_PROVIDER = "fake:demo"; FREEFALL_DECIDER = "fake"; FREEFALL_STT = "fake:search" }
+  $Fake = @{ FALLINGFAST_PROVIDER = "fake:demo"; FALLINGFAST_DECIDER = "fake"; FALLINGFAST_STT = "fake:search" }
   $OldFake = @{}
   foreach ($Key in $Fake.Keys) {
     $OldFake[$Key] = [Environment]::GetEnvironmentVariable($Key)
@@ -108,33 +108,33 @@ try {
   }
   try {
     # Results go to stdout; the brain's log (stderr) stays in the job log.
-    $Run = & cmd.exe /d /c 'freefall.cmd --fake --text "show me a dry run" --seconds 30' | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "freefall by name exited $LASTEXITCODE`: $Run" }
-    if ($Run -notmatch "say: This is a dry run") { throw "freefall by name did not finish the dry run: $Run" }
+    $Run = & cmd.exe /d /c 'fallingfast.cmd --fake --text "show me a dry run" --seconds 30' | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "fallingfast by name exited $LASTEXITCODE`: $Run" }
+    if ($Run -notmatch "say: This is a dry run") { throw "fallingfast by name did not finish the dry run: $Run" }
   } finally {
     foreach ($Key in $OldFake.Keys) { [Environment]::SetEnvironmentVariable($Key, $OldFake[$Key]) }
   }
   Start-Sleep -Seconds 1
   $Tcp = New-Object System.Net.Sockets.TcpClient
   $Open = try { $Tcp.Connect("127.0.0.1", 8765); $true } catch { $false } finally { $Tcp.Dispose() }
-  if ($Open) { throw "the brain is still running after freefall exited" }
-  Write-Host "freefall by name: a dry run with the fake model, and its brain stopped"
+  if ($Open) { throw "the brain is still running after fallingfast exited" }
+  Write-Host "fallingfast by name: a dry run with the fake model, and its brain stopped"
 } finally {
   $env:Path = $OldPath
   Pop-Location
 }
 # The launchers keep CRLF line ends (cmd can miss a goto label in LF-only files).
-$Launcher = [IO.File]::ReadAllText((Join-Path $InstallDir "freefall.cmd"))
-if ($Launcher -match "[^\r]`n") { throw "freefall.cmd was installed with LF-only line ends" }
+$Launcher = [IO.File]::ReadAllText((Join-Path $InstallDir "fallingfast.cmd"))
+if ($Launcher -match "[^\r]`n") { throw "fallingfast.cmd was installed with LF-only line ends" }
 
 if (-not (Test-Path -LiteralPath $Shortcut)) { throw "no Start menu entry at $Shortcut" }
 $Link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
-$Want = Join-Path $InstallDir "freefall.cmd"
+$Want = Join-Path $InstallDir "fallingfast.cmd"
 if ($Link.TargetPath -ne $Want) { throw "the Start menu entry points at '$($Link.TargetPath)', expected '$Want'" }
 Write-Host "Start menu: Falling Fast -> $($Link.TargetPath)"
 
 $Python = Join-Path $InstallDir "brain\python\python.exe"
-& $Python -I -B -c "import freefall.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('installed brain imports')"
+& $Python -I -B -c "import fallingfast.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('installed brain imports')"
 if ($LASTEXITCODE -ne 0) { throw "the installed brain does not import" }
 
 Write-Host "uninstall"

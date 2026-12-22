@@ -4,12 +4,12 @@ whose model calls count where (review of the upstream merge)."""
 import asyncio
 import json
 
-import freefall.server.session as session
+import fallingfast.server.session as session
 import pytest
-from freefall.config import Config, load_config
-from freefall.providers.fake import FakeProvider
-from freefall.safety.acting import AgentActing, acting
-from freefall.server import Hub
+from fallingfast.config import Config, load_config
+from fallingfast.providers.fake import FakeProvider
+from fallingfast.safety.acting import AgentActing, acting
+from fallingfast.server import Hub
 from test_routines import BUTTON, FakeDecider
 from test_routines import app as routines_app
 from test_server import ack, frame, send, until
@@ -58,7 +58,7 @@ def test_mcp_does_not_act_while_another_assistant_does():
                 await second.ring.wait_first()
                 with second.brain(from_app=True).acting():  # the second assistant is mid task
                     answer = await asyncio.wait_for(control(h, op="act", lines=["click 5 5"]), 5)
-                    assert "Another Freefall agent is acting" in json.dumps(answer)
+                    assert "Another Falling Fast agent is acting" in json.dumps(answer)
                     with first.brain(from_app=True).acting():  # the app's own work still shares
                         pass
                 act = asyncio.create_task(control(h, op="act", lines=["click 5 5"]))  # nobody acts now
@@ -167,9 +167,9 @@ def test_a_workflow_holds_the_acting_lock_through_its_waits(tmp_path, monkeypatc
 def test_other_ais_still_ask_when_the_app_turned_its_prompts_off(monkeypatch):
     """The tray's switch covers what the person asks for in the app, not what
     another AI asks for through it."""
-    monkeypatch.setenv("FREEFALL_CONFIRMATIONS", "false")
-    monkeypatch.setenv("FREEFALL_HARD_BLOCKS", "false")
-    monkeypatch.setenv("FREEFALL_DECIDER", "local")
+    monkeypatch.setenv("FALLINGFAST_CONFIRMATIONS", "false")
+    monkeypatch.setenv("FALLINGFAST_HARD_BLOCKS", "false")
+    monkeypatch.setenv("FALLINGFAST_DECIDER", "local")
     cfg = load_config()
     assert (cfg.confirmations, cfg.decider) == (False, "local"), "what the tray gives its brain"
     cfg.provider = "fake"

@@ -22,8 +22,8 @@ use std::time::Instant;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use freefall_client_core::privacy::TargetBinding;
-use freefall_client_core::protocol::{ConfirmRequest, DisplayInfo, Mode, Target as Spot, Verdict};
+use fallingfast_client_core::privacy::TargetBinding;
+use fallingfast_client_core::protocol::{ConfirmRequest, DisplayInfo, Mode, Target as Spot, Verdict};
 use serde::Serialize;
 
 use crate::activity::{self, Activity, Source};
@@ -1163,7 +1163,7 @@ fn busy(state: AssistantState) -> bool {
     )
 }
 
-/// How a drop moves (Airglide's motion states, on Freefall's drop).
+/// How a drop moves (Airglide's motion states, on Falling Fast's drop).
 fn motion(state: AssistantState, retrying: bool) -> &'static str {
     if retrying {
         return "retrying";
@@ -1759,7 +1759,7 @@ impl qobject::AssistantsModel {
                         }
                     }
                     Err(offline) => {
-                        eprintln!("freefall-tray: not started: {}", offline.message);
+                        eprintln!("fallingfast-tray: not started: {}", offline.message);
                         model.as_mut().rust_mut().starting = false;
                         // A missing key is said for whichever provider is chosen
                         // (and goes once its key is saved); anything else as it is.
@@ -2511,7 +2511,7 @@ impl qobject::AssistantsModel {
         thread::spawn(move || {
             let list = match apps {
                 Some(apps) => (apps.lock().unwrap_or_else(PoisonError::into_inner))().unwrap_or_else(|e| {
-                    eprintln!("freefall-tray: no apps to choose from: {e}");
+                    eprintln!("fallingfast-tray: no apps to choose from: {e}");
                     Vec::new()
                 }),
                 None => Vec::new(),

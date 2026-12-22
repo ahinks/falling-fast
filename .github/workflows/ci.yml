@@ -1,7 +1,7 @@
 # The merge gate. Every pull request and every push to main runs the same
 # checks as `make ci` (CONTRIBUTING.md), one job per part, so each job name is
 # a short, stable required check: lint, schema, python-*, rust-*, linux-e2e,
-# tray-linux, tray-windows, swift, install, gitleaks, audit, workflows,
+# tray-linux, tray-windows, gitleaks, audit, workflows,
 # leak-scan, dependency-review, msi.
 # Read-only token, no secrets, no pull_request_target, actions pinned by commit.
 name: CI
@@ -63,7 +63,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos, os: macos-latest }
           - { name: ubuntu, os: ubuntu-latest }
           - { name: windows, os: windows-latest }
     steps:
@@ -73,7 +72,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - name: Tests with coverage (floor on macOS)
+      - name: Tests with coverage
         if: runner.os != 'Windows'
         run: make ci-python
       # The Makefile uses .venv/bin; Windows runs the same install and tests.
@@ -92,7 +91,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos, os: macos-latest }
           - { name: ubuntu, os: ubuntu-latest }
           - { name: windows, os: windows-latest }
     defaults:
@@ -116,21 +114,21 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           python -m pip install --disable-pip-version-check -e ".[dev]"
-          FREEFALL_PYTHON="$(python -c 'import sys; print(sys.executable)')"
-          export FREEFALL_PYTHON
+          FALLINGFAST_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          export FALLINGFAST_PYTHON
           # The end to end step below needs it too.
-          echo "FREEFALL_PYTHON=$FREEFALL_PYTHON" >> "$GITHUB_ENV"
+          echo "FALLINGFAST_PYTHON=$FALLINGFAST_PYTHON" >> "$GITHUB_ENV"
           rustup run "$RUST_TOOLCHAIN" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets -- -D warnings
           rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml
       - name: Windows end to end on the runner's desktop (fixture app, UI Automation, capture, hooks)
         if: runner.os == 'Windows'
         env:
-          FREEFALL_WINDOWS_E2E: "1"
+          FALLINGFAST_WINDOWS_E2E: "1"
         # One process per test, as the client runs: win::init and win::backends
         # once per process (src/lib.rs). Building them a second time in one
         # process is not supported yet.
         run: |
-          e2e() { rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- "$@"; }
+          e2e() { rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml -p fallingfast-windows --test e2e_windows -- "$@"; }
           tests=$(e2e --list --format terse | sed -n 's/: test$//p')
           [ -n "$tests" ] || { echo "no e2e tests listed"; exit 1; }
           for t in $tests; do
@@ -162,7 +160,7 @@ jobs:
       - name: Install the brain for the client run
         run: |
           python -m pip install --disable-pip-version-check -e ".[dev]"
-          echo "FREEFALL_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          echo "FALLINGFAST_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
       - name: Rust toolchain (pinned)
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
@@ -170,7 +168,7 @@ jobs:
       - name: Real X11 and AT-SPI backends against Xvfb and two GTK windows
         run: clients/linux/scripts/e2e.sh
       - name: Wayland capture build (PipeWire)
-        run: cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire
+        run: cargo build --locked --manifest-path clients/Cargo.toml -p fallingfast-linux --features pipewire
       - name: AppImage with the bundled brain (built, never uploaded)
         run: clients/linux/packaging/build-appimage.sh
 
@@ -201,7 +199,7 @@ jobs:
         # The build fails without LayerShellQt or KF6 WindowSystem instead of
         # quietly leaving out the floating companion and the blur.
         env:
-          FREEFALL_REQUIRE_KDE: "1"
+          FALLINGFAST_REQUIRE_KDE: "1"
         run: make test-tray clippy-tray
 
   tray-windows:
@@ -226,40 +224,7 @@ jobs:
       - name: Build the tray app and launch it offscreen
         run: |
           rustup run "$RUST_TOOLCHAIN" cargo build --locked --manifest-path clients/tray/Cargo.toml
-          clients/tray/target/debug/freefall-tray.exe --self-test
-
-  swift:
-    name: swift
-    runs-on: macos-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Toolchain
-        run: |
-          sw_vers
-          swift --version
-      - name: swift build and swift test
-        run: make ci-swift
-
-  # A clean Mac, the way a user starts: one command, then the doctor. CI only:
-  # it writes the app's settings, so `make ci` never runs it on a dev machine.
-  install:
-    name: install
-    runs-on: macos-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: One-command install (brain and Freefall.app, debug build)
-        run: scripts/install.sh --debug
-      - name: Doctor runs
-        run: make doctor
+          clients/tray/target/debug/fallingfast-tray.exe --self-test
 
   gitleaks:
     name: gitleaks

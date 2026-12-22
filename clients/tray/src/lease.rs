@@ -7,10 +7,10 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use freefall_client_core::backend::{Accessibility, AxAction, Input};
-use freefall_client_core::plan::PlannedEvent;
-use freefall_client_core::privacy::{AxNode, TargetBinding};
-use freefall_client_core::protocol::{AxElement, Mode};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
+use fallingfast_client_core::plan::PlannedEvent;
+use fallingfast_client_core::privacy::{AxNode, TargetBinding};
+use fallingfast_client_core::protocol::{AxElement, Mode};
 
 use crate::coordinator::AssistantId;
 
@@ -224,13 +224,13 @@ impl Accessibility for LeasedAccessibility {
 mod tests {
     use std::time::Duration;
 
-    use freefall_client_core::backend::Backends;
-    use freefall_client_core::fakes;
-    use freefall_client_core::lines::Button;
-    use freefall_client_core::plan::Held;
-    use freefall_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
-    use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
-    use freefall_client_core::{Client, ClientConfig};
+    use fallingfast_client_core::backend::Backends;
+    use fallingfast_client_core::fakes;
+    use fallingfast_client_core::lines::Button;
+    use fallingfast_client_core::plan::Held;
+    use fallingfast_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
+    use fallingfast_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
+    use fallingfast_client_core::{Client, ClientConfig};
     use serde_json::{Value, json};
 
     use super::*;
@@ -611,13 +611,13 @@ mod tests {
         };
         let (client_end, brain_end) = mem_pair();
         let mut brain = Brain(brain_end);
-        let mut cfg = ClientConfig::new("freefall-tray/0.1.0");
+        let mut cfg = ClientConfig::new("fallingfast-tray/0.1.0");
         cfg.mode = Mode::Drive;
         cfg.drive_consent = true;
         cfg.confirm = ConfirmPolicy::Ask;
         cfg.platform = Some("linux".into());
         let mut client = Client::new(cfg, client_end, backends);
-        brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+        brain.say("session.created", json!({"session": "s_1", "brain": "fallingfast/0.2"}));
         client.start(Duration::from_secs(1)).expect("session");
         brain.expect("session.create");
         assert!(client.capture_once().expect("frame"));

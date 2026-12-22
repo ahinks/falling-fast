@@ -42,18 +42,18 @@ fn main() {
     let kwindowsystem = kwindowsystem();
     // CI's Linux build must have both, or the app would quietly lose the
     // floating companion (Wayland) and the blur.
-    println!("cargo::rerun-if-env-changed=FREEFALL_REQUIRE_KDE");
-    if env::var_os("FREEFALL_REQUIRE_KDE").is_some_and(|v| v == "1") {
+    println!("cargo::rerun-if-env-changed=FALLINGFAST_REQUIRE_KDE");
+    if env::var_os("FALLINGFAST_REQUIRE_KDE").is_some_and(|v| v == "1") {
         assert!(
             layer_shell.is_some(),
-            "FREEFALL_REQUIRE_KDE=1: LayerShellQt (and wayland-client.h) not found"
+            "FALLINGFAST_REQUIRE_KDE=1: LayerShellQt (and wayland-client.h) not found"
         );
         assert!(
             kwindowsystem.is_some(),
-            "FREEFALL_REQUIRE_KDE=1: KF6 WindowSystem not found"
+            "FALLINGFAST_REQUIRE_KDE=1: KF6 WindowSystem not found"
         );
     }
-    let builder = CxxQtBuilder::new_qml_module(QmlModule::new("org.freefall.tray").qml_files(QML))
+    let builder = CxxQtBuilder::new_qml_module(QmlModule::new("org.fallingfast.tray").qml_files(QML))
         .qrc_resources([
             "qml/icons/tray.svg",
             "qml/icons/tray-listening.svg",
@@ -79,10 +79,10 @@ fn main() {
     let builder = unsafe {
         builder.cc_builder(|cc| {
             if let Some(include) = &layer_shell {
-                cc.include(include).define("FREEFALL_LAYER_SHELL", None);
+                cc.include(include).define("FALLINGFAST_LAYER_SHELL", None);
             }
             if let Some(include) = &kwindowsystem {
-                cc.include(include).define("FREEFALL_KWINDOWSYSTEM", None);
+                cc.include(include).define("FALLINGFAST_KWINDOWSYSTEM", None);
             }
         })
     };
@@ -145,7 +145,7 @@ fn layer_shell_qt() -> Option<PathBuf> {
 
 /// Compiles the glass's shaders with `qsb` (Qt Shader Tools) for every
 /// graphics API Qt Quick may use, and lists them in a resource file next to
-/// the QML (`qrc:/qt/qml/org/freefall/tray/qml/shaders/`).
+/// the QML (`qrc:/qt/qml/org/fallingfast/tray/qml/shaders/`).
 fn compile_shaders(out: &Path) -> PathBuf {
     let qsb = qt_host_bins().join(if cfg!(windows) { "qsb.exe" } else { "qsb" });
     let mut entries = String::new();
@@ -164,7 +164,7 @@ fn compile_shaders(out: &Path) -> PathBuf {
     }
     let qrc = out.join("shaders.qrc");
     let text = format!(
-        "<RCC>\n  <qresource prefix=\"/qt/qml/org/freefall/tray/qml/shaders\">\n{entries}  </qresource>\n</RCC>\n"
+        "<RCC>\n  <qresource prefix=\"/qt/qml/org/fallingfast/tray/qml/shaders\">\n{entries}  </qresource>\n</RCC>\n"
     );
     fs::write(&qrc, text).expect("write shaders.qrc");
     qrc

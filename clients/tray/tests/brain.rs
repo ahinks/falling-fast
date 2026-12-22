@@ -1,8 +1,8 @@
 //! The brain supervisor against a fake brain (a small Python script that
 //! listens on the port it is given, records its environment and exits when its
-//! stdin closes, like the real one with FREEFALL_EXIT_WITH_APP=1).
+//! stdin closes, like the real one with FALLINGFAST_EXIT_WITH_APP=1).
 
-use freefall_tray::{brain, secrets, settings};
+use fallingfast_tray::{brain, secrets, settings};
 
 // The build script links cxx-qt's initializers into every target of this
 // package, tests included; these crates hold the symbols they call.
@@ -28,7 +28,7 @@ with open(out, "w") as f:
     json.dump({"pid": os.getpid(), "argv": sys.argv[2:], "env": dict(os.environ)}, f)
 # A careless brain that prints its key: the log must still never hold it.
 sys.stderr.write("starting with key=" + os.environ.get("OPENROUTER_API_KEY", "none") + "\n")
-sys.stderr.write("and token=" + os.environ.get("FREEFALL_OWNER_TOKEN", "none") + "\n")
+sys.stderr.write("and token=" + os.environ.get("FALLINGFAST_OWNER_TOKEN", "none") + "\n")
 sys.stderr.flush()
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -67,7 +67,7 @@ fn listening(port: u16) -> bool {
 }
 
 fn rig(name: &str) -> Rig {
-    let dir = std::env::temp_dir().join(format!("freefall-brain-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fallingfast-brain-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("fake_brain.py"), FAKE_BRAIN).unwrap();
@@ -148,8 +148,8 @@ fn starts_and_stops_its_own_brain() {
     assert!(url.as_str().ends_with(&format!(":{}/v1/session", r.port)));
     let seen = r.seen();
     assert_eq!(seen["env"]["OPENROUTER_API_KEY"], KEY);
-    assert_eq!(seen["env"]["FREEFALL_EXIT_WITH_APP"], "1");
-    assert_eq!(seen["env"]["FREEFALL_APP_KEYS"], "OPENROUTER_API_KEY");
+    assert_eq!(seen["env"]["FALLINGFAST_EXIT_WITH_APP"], "1");
+    assert_eq!(seen["env"]["FALLINGFAST_APP_KEYS"], "OPENROUTER_API_KEY");
     let argv: Vec<String> = serde_json::from_value(seen["argv"].clone()).unwrap();
     assert_eq!(argv[0], "serve");
     assert!(
@@ -177,7 +177,7 @@ fn each_brain_it_starts_gets_a_new_owner_token_and_nobody_else_takes_its_place()
     let url = r.sup.ensure(&demo).unwrap();
     let first = url.owner_token().expect("our own brain is proven");
     assert_eq!(first.len(), 64);
-    assert_eq!(r.seen()["env"]["FREEFALL_OWNER_TOKEN"], first.as_str());
+    assert_eq!(r.seen()["env"]["FALLINGFAST_OWNER_TOKEN"], first.as_str());
     assert!(
         !r.seen()["argv"].to_string().contains(&first),
         "never in arguments, which others can read"
@@ -193,7 +193,7 @@ fn each_brain_it_starts_gets_a_new_owner_token_and_nobody_else_takes_its_place()
     r.sup.restart(&demo).unwrap();
     let second = url.owner_token().expect("the next brain's token");
     assert_ne!(second, first);
-    assert_eq!(r.seen()["env"]["FREEFALL_OWNER_TOKEN"], second.as_str());
+    assert_eq!(r.seen()["env"]["FALLINGFAST_OWNER_TOKEN"], second.as_str());
 
     // Once it is gone, whatever takes the port has to prove it: no assistant
     // falls back to an unverified connection by itself.
@@ -264,7 +264,7 @@ fn changing_the_pointer_restarts_only_its_own_brain() {
         ..Settings::default()
     };
     r.sup.ensure(&s).unwrap();
-    assert!(r.seen()["env"].get("FREEFALL_POINTER").is_none());
+    assert!(r.seen()["env"].get("FALLINGFAST_POINTER").is_none());
     let first = r.pid();
     r.sup.ensure(&s).unwrap();
     assert_eq!(r.pid(), first);
@@ -272,8 +272,8 @@ fn changing_the_pointer_restarts_only_its_own_brain() {
     s.pointer = PointerMode::Fixed(0);
     r.sup.ensure(&s).unwrap();
     assert_ne!(r.pid(), first);
-    assert_eq!(r.seen()["env"]["FREEFALL_POINTER"], "dexter");
-    assert_eq!(r.seen()["env"]["FREEFALL_DEXTER_URL"], "ws://127.0.0.1:8770/ws");
+    assert_eq!(r.seen()["env"]["FALLINGFAST_POINTER"], "dexter");
+    assert_eq!(r.seen()["env"]["FALLINGFAST_DEXTER_URL"], "ws://127.0.0.1:8770/ws");
 
     // Someone else's brain is never restarted for a pointer change.
     let listener = TcpListener::bind(("127.0.0.1", free_port())).unwrap();
@@ -329,7 +329,7 @@ fn missing_key_opens_settings_and_nothing_hits_disk() {
     // fake brain's own dump of its environment may hold it.
     let written = all_files_text(&r.dir, "seen.json");
     assert!(!written.contains(KEY) && !written.contains(DEXTER_KEY));
-    assert_eq!(r.seen()["env"]["FREEFALL_DEXTER_KEY"], DEXTER_KEY);
+    assert_eq!(r.seen()["env"]["FALLINGFAST_DEXTER_KEY"], DEXTER_KEY);
     assert!(!err.to_string().contains(KEY));
 }
 
@@ -359,7 +359,7 @@ fn a_brain_that_dies_at_start_says_why() {
         .with_command(vec![
             "python3".into(),
             "-c".into(),
-            "import sys; sys.exit('No module named freefall')".into(),
+            "import sys; sys.exit('No module named fallingfast')".into(),
         ])
         .with_port(r.port)
         .with_log_path(r.dir.join("brain.log"))

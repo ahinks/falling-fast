@@ -1,4 +1,4 @@
-#include "freefall-tray/src/voice.h"
+#include "fallingfast-tray/src/voice.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
@@ -13,7 +13,7 @@
 #include <memory>
 #include <optional>
 
-namespace freefall {
+namespace fallingfast {
 
 namespace {
 
@@ -177,4 +177,4 @@ std::int64_t voiceIdleMs()
   return speech->ever ? speech->sinceEnd.elapsed() : never;
 }
 
-} // namespace freefall
+} // namespace fallingfast

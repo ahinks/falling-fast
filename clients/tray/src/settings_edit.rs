@@ -77,7 +77,7 @@ enum McpState {
 pub struct SettingsController {
     secrets: Secrets,
     /// The command line that `mcp` follows.
-    freefall: Vec<String>,
+    fallingfast: Vec<String>,
     mcp_port: u16,
     mcp: Option<McpServer>,
     mcp_state: McpState,
@@ -101,7 +101,7 @@ impl SettingsController {
     pub fn new(secrets: Secrets) -> Self {
         Self {
             secrets,
-            freefall: mcp_server::installed_freefall(),
+            fallingfast: mcp_server::installed_fallingfast(),
             mcp_port: mcp_server::PORT,
             mcp: None,
             mcp_state: McpState::Off,
@@ -117,9 +117,9 @@ impl SettingsController {
         }
     }
 
-    /// Another `freefall` command and port (tests).
-    pub fn with_mcp(mut self, freefall: PathBuf, port: u16) -> Self {
-        self.freefall = vec![freefall.display().to_string()];
+    /// Another `fallingfast` command and port (tests).
+    pub fn with_mcp(mut self, fallingfast: PathBuf, port: u16) -> Self {
+        self.fallingfast = vec![fallingfast.display().to_string()];
         self.mcp_port = port;
         self
     }
@@ -500,7 +500,7 @@ impl SettingsController {
         self.key_wanted = false;
     }
 
-    /// "Add your X key in Settings to start Freefall." for the chosen
+    /// "Add your X key in Settings to start Falling Fast." for the chosen
     /// provider while the app waits for a key and it has none (never for a
     /// provider that needs no key).
     fn banner(&self, s: &Settings) -> String {
@@ -527,9 +527,9 @@ impl SettingsController {
     /// here, for this one copy, and goes to the clipboard and nowhere else.
     pub fn copy_text(&self, kind: &str) -> Result<String, String> {
         match kind {
-            "claude-code" => Ok(mcp_server::snippet(McpClient::ClaudeCode, &self.freefall)),
-            "codex" => Ok(mcp_server::snippet(McpClient::Codex, &self.freefall)),
-            "cursor" => Ok(mcp_server::snippet(McpClient::Cursor, &self.freefall)),
+            "claude-code" => Ok(mcp_server::snippet(McpClient::ClaudeCode, &self.fallingfast)),
+            "codex" => Ok(mcp_server::snippet(McpClient::Codex, &self.fallingfast)),
+            "cursor" => Ok(mcp_server::snippet(McpClient::Cursor, &self.fallingfast)),
             "mcp-url" => Ok(format!("http://127.0.0.1:{}/mcp", self.mcp_port)),
             "mcp-header" => match self.secrets.get(mcp_server::TOKEN_ACCOUNT)? {
                 Some(token) if !token.is_empty() => Ok(format!("Authorization: Bearer {token}")),
@@ -548,7 +548,7 @@ impl SettingsController {
         self.mcp_error.clear();
         McpJob {
             secrets: self.secrets.clone(),
-            freefall: self.freefall.clone(),
+            fallingfast: self.fallingfast.clone(),
             port: self.mcp_port,
             fresh_token,
         }
@@ -615,7 +615,7 @@ impl SettingsController {
 /// What the thread that starts the HTTP server needs.
 pub struct McpJob {
     secrets: Secrets,
-    freefall: Vec<String>,
+    fallingfast: Vec<String>,
     port: u16,
     fresh_token: bool,
 }
@@ -640,7 +640,7 @@ impl McpJob {
                 token
             }
         };
-        McpServer::start_on(&self.freefall, &token, self.port)
+        McpServer::start_on(&self.fallingfast, &token, self.port)
     }
 }
 
@@ -1072,11 +1072,11 @@ mod tests {
         );
     }
 
-    fn fake_freefall(name: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("freefall-edit-{name}-{}", std::process::id()));
+    fn fake_fallingfast(name: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("fallingfast-edit-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("freefall");
+        let script = dir.join("fallingfast");
         std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
@@ -1086,7 +1086,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_busy_port_turns_the_switch_off_with_the_copy() {
-        let (dir, script) = fake_freefall("busy");
+        let (dir, script) = fake_fallingfast("busy");
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = taken.local_addr().unwrap().port();
         let mut c = SettingsController::new(Secrets::in_memory()).with_mcp(script, port);
@@ -1107,7 +1107,7 @@ mod tests {
     #[test]
     fn the_start_makes_a_token_in_the_keyring_and_a_new_one_replaces_it() {
         let secrets = Secrets::in_memory();
-        let mut c = SettingsController::new(secrets.clone()).with_mcp("/nonexistent/freefall".into(), 1);
+        let mut c = SettingsController::new(secrets.clone()).with_mcp("/nonexistent/fallingfast".into(), 1);
         assert!(c.copy_text("mcp-header").is_err(), "no token yet");
         let _ = c.mcp_job(false).run(); // fails to start, after making the token
         let first = secrets.get(mcp_server::TOKEN_ACCOUNT).unwrap().unwrap();
@@ -1124,20 +1124,20 @@ mod tests {
 
     #[test]
     fn copy_texts_name_the_installed_command() {
-        let c = SettingsController::new(Secrets::in_memory()).with_mcp("/usr/bin/freefall".into(), 8766);
+        let c = SettingsController::new(Secrets::in_memory()).with_mcp("/usr/bin/fallingfast".into(), 8766);
         assert_eq!(
             c.copy_text("claude-code").unwrap(),
-            "claude mcp add freefall -- /usr/bin/freefall mcp"
+            "claude mcp add fallingfast -- /usr/bin/fallingfast mcp"
         );
         assert!(
             c.copy_text("codex")
                 .unwrap()
-                .contains("command = \"/usr/bin/freefall\"")
+                .contains("command = \"/usr/bin/fallingfast\"")
         );
         assert!(
             c.copy_text("cursor")
                 .unwrap()
-                .contains("\"command\": \"/usr/bin/freefall\"")
+                .contains("\"command\": \"/usr/bin/fallingfast\"")
         );
         assert_eq!(c.copy_text("mcp-url").unwrap(), "http://127.0.0.1:8766/mcp");
         assert!(c.copy_text("else").is_err());

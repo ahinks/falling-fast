@@ -23,7 +23,7 @@ use crate::transport::{Incoming, Transport};
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
-    /// `client` in session.create, e.g. "freefall-windows/0.2".
+    /// `client` in session.create, e.g. "fallingfast-windows/0.2".
     pub client_name: String,
     pub mode: Mode,
     pub scope: CaptureScope,
@@ -71,8 +71,8 @@ pub const NOT_OURS: &str = "brain not verified: the program at the brain's addre
 /// (in the brain's server/__init__.py).
 const OWNER_ONLY_REASON: &str = "serves only the app that started it";
 
-/// Said instead of a bare close when another Freefall's brain holds the port.
-pub const ANOTHER_FREEFALL: &str = "another Falling Fast is running, and its brain serves only the Falling Fast that started it, \
+/// Said instead of a bare close when another Falling Fast's brain holds the port.
+pub const ANOTHER_FALLINGFAST: &str = "another Falling Fast is running, and its brain serves only the Falling Fast that started it, \
      so this run sent nothing. Close that Falling Fast first (on Windows, the \"Falling Fast brain\" window on the taskbar), \
      then start Falling Fast again";
 
@@ -83,11 +83,11 @@ fn closed(reason: Option<String>) -> String {
     }
 }
 
-/// A session refused because another Freefall started the brain gets the
+/// A session refused because another Falling Fast started the brain gets the
 /// plain words; any other error stays as it is.
-fn another_freefall(error: String) -> String {
+fn another_fallingfast(error: String) -> String {
     if error.contains(OWNER_ONLY_REASON) {
-        ANOTHER_FREEFALL.into()
+        ANOTHER_FALLINGFAST.into()
     } else {
         error
     }
@@ -317,7 +317,7 @@ impl<T: Transport> Client<T> {
         let deadline = Instant::now() + timeout;
         let Some(expected) = expected else {
             while Instant::now() < deadline {
-                let event = self.pump(deadline - Instant::now()).map_err(another_freefall)?;
+                let event = self.pump(deadline - Instant::now()).map_err(another_fallingfast)?;
                 if let Some(BrainEvent::SessionCreated(c)) = event {
                     return Ok(c);
                 }
@@ -335,7 +335,7 @@ impl<T: Transport> Client<T> {
                 Ok(Some(Incoming::Text(t))) => t,
                 Ok(Some(Incoming::Closed)) => {
                     let why = closed(self.t.close_reason());
-                    return Err(another_freefall(format!("{NOT_OURS} ({why})")));
+                    return Err(another_fallingfast(format!("{NOT_OURS} ({why})")));
                 }
                 Err(e) => return Err(format!("{NOT_OURS} ({e})")),
             };

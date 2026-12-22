@@ -1,5 +1,5 @@
-#include "freefall-tray/src/overlay.h"
-#include "freefall-tray/src/desktop.h"
+#include "fallingfast-tray/src/overlay.h"
+#include "fallingfast-tray/src/desktop.h"
 
 #include <QtCore/QMargins>
 #include <QtGui/QAccessible>
@@ -7,7 +7,7 @@
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
 
-#ifdef FREEFALL_LAYER_SHELL
+#ifdef FALLINGFAST_LAYER_SHELL
 #include <LayerShellQt/window.h>
 #include <cstring>
 #include <wayland-client.h>
@@ -26,7 +26,7 @@
 #endif
 #endif
 
-namespace freefall {
+namespace fallingfast {
 
 #ifndef Q_OS_WIN
 namespace {
@@ -36,7 +36,7 @@ bool onWayland()
   return QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
 }
 
-#ifdef FREEFALL_LAYER_SHELL
+#ifdef FALLINGFAST_LAYER_SHELL
 void announced(void* data, wl_registry*, uint32_t, const char* interface, uint32_t)
 {
   if (std::strcmp(interface, "zwlr_layer_shell_v1") == 0) {
@@ -73,7 +73,7 @@ bool compositorHasLayerShell()
 
 bool overlayLayerShell()
 {
-#ifdef FREEFALL_LAYER_SHELL
+#ifdef FALLINGFAST_LAYER_SHELL
   return onWayland() && compositorHasLayerShell();
 #else
   return false;
@@ -99,7 +99,7 @@ bool overlayPrepare(QObject* object, int kind)
   }
 #ifdef Q_OS_WIN
   Q_UNUSED(kind);
-  // Freefall's own screenshots never show its windows (Windows 10 2004+;
+  // Falling Fast's own screenshots never show its windows (Windows 10 2004+;
   // older systems ignore the flag and show them).
   SetWindowDisplayAffinity(reinterpret_cast<HWND>(window->winId()), WDA_EXCLUDEFROMCAPTURE);
   return true;
@@ -108,7 +108,7 @@ bool overlayPrepare(QObject* object, int kind)
     // X11: Qt's override-redirect and input flags do it.
     return true;
   }
-#ifdef FREEFALL_LAYER_SHELL
+#ifdef FALLINGFAST_LAYER_SHELL
   if (!compositorHasLayerShell()) {
     return false;
   }
@@ -121,7 +121,7 @@ bool overlayPrepare(QObject* object, int kind)
     return false;
   }
   layer->setLayer(Layer::LayerOverlay);
-  layer->setScope(QStringLiteral("freefall-overlay"));
+  layer->setScope(QStringLiteral("fallingfast-overlay"));
   layer->setKeyboardInteractivity(Layer::KeyboardInteractivityNone);
   layer->setActivateOnShow(false);
   if (kind == 1) {
@@ -142,7 +142,7 @@ bool overlayPrepare(QObject* object, int kind)
 
 void overlayPlace(QObject* object, int x, int y)
 {
-#ifdef FREEFALL_LAYER_SHELL
+#ifdef FALLINGFAST_LAYER_SHELL
   auto* window = qobject_cast<QWindow*>(object);
   if (window && onWayland()) {
     if (auto* layer = LayerShellQt::Window::get(window)) {
@@ -166,7 +166,7 @@ void overlayFocus(QObject* object, const QString& token)
     return;
   }
   window->setFlag(Qt::WindowDoesNotAcceptFocus, false);
-#ifdef FREEFALL_LAYER_SHELL
+#ifdef FALLINGFAST_LAYER_SHELL
   if (onWayland()) {
     if (auto* layer = LayerShellQt::Window::get(window)) {
       layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
@@ -176,7 +176,7 @@ void overlayFocus(QObject* object, const QString& token)
   desktopActivate(window, token);
 #ifdef Q_OS_WIN
   // Changing a flag can make Qt re-create the native window: keep the pill
-  // out of Freefall's own screenshots all the same.
+  // out of Falling Fast's own screenshots all the same.
   SetWindowDisplayAffinity(reinterpret_cast<HWND>(window->winId()), WDA_EXCLUDEFROMCAPTURE);
 #endif
 }

@@ -128,7 +128,7 @@ Item {
             compare(findChild(popover, "dot-2").color, looks.toneColor("idle"), "no done colour without a reading");
         }
 
-        function test_placeholder_is_ask_freefall_anything() {
+        function test_placeholder_is_ask_fallingfast_anything() {
             const placeholder = findChild(popover, "placeholder");
             compare(placeholder.text, "Ask Falling Fast anything");
             verify(placeholder.visible);

@@ -1,0 +1,160 @@
+# Falling Fast manual
+
+The command line, the models, other AIs and the command grammar. Start with the [README](../README.md) for the tray app. Parts of this manual come from [Freefall](https://github.com/walidboulanouar/freefall) (MIT).
+
+**Jump to:** [Command line](#command-line) · [Voice on your own computer](#voice-that-stays-on-your-computer) · [Other AIs (MCP)](#use-it-from-other-agents-mcp) · [Models](#use-any-model) · [Commands](#command-grammar)
+
+## Command line
+
+`make venv` puts the `fallingfast` command in `.venv/bin`. The Arch package installs it for you.
+
+```bash
+fallingfast doctor                      # what is missing, with fixes in plain words
+fallingfast serve                       # the brain on ws://127.0.0.1:8765 (the tray app starts one by itself)
+fallingfast run --dry-run --text "search for Jev in the browser" \
+  --provider openrouter:anthropic/claude-haiku-5.5
+fallingfast replay runs/                # timing table of the last run
+```
+
+A dry run prints the commands and posts nothing. To let it act, use the tray app.
+
+Notes for one app are instructions the model follows only while that app is the target or in front. They never turn confirmations off. Up to 10 apps, 5 notes each, stored in `~/.fallingfast/app-notes.json`:
+
+```bash
+fallingfast notes add Mail "Sign emails with 'Best, Sam'"
+fallingfast notes                       # list them
+fallingfast notes remove Mail           # or: fallingfast notes clear
+```
+
+Settings can also live in `~/.config/fallingfast/config.toml`, or in environment variables named `FALLINGFAST_<FIELD>`. What you pick in the tray's Settings wins for the tray.
+
+### Voice that stays on your computer
+
+`--stt whisper-local` turns speech into text on a Whisper server on this computer. Falling Fast sends the audio only to a loopback address (127.0.0.1 or ::1), never follows a redirect, and sends no key. The text of your request still goes to the model you picked. No model is bundled. Install the server once (tested with whisper.cpp v1.9.5):
+
+```bash
+git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp
+cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_SERVER=ON -DWHISPER_SDL2=OFF -DWHISPER_CURL=OFF
+cmake --build whisper.cpp/build -j 8 --target whisper-server
+curl -L --fail -o whisper.cpp/models/ggml-base.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin
+sha256sum whisper.cpp/models/ggml-base.bin   # 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+whisper.cpp/build/bin/whisper-server --host 127.0.0.1 --port 8178 \
+  --inference-path /v1/audio/transcriptions -l auto -m whisper.cpp/models/ggml-base.bin
+fallingfast doctor --stt whisper-local --stt-language es   # does the local server answer?
+```
+
+Use a multilingual model (not `.en`) for other languages, and `-l auto` (the server's own default is English). Another port: `FALLINGFAST_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:PORT/v1`. `--stt-language` takes an ISO 639-1 code (`es`, `fr`, `de`, `pt-BR`, `ar`, `hi`, `zh`, `ja`, `ko`, `ru` ...).
+
+## Use it from other agents (MCP)
+
+`fallingfast mcp` serves MCP over stdio. For HTTP, set `FALLINGFAST_MCP_TOKEN` to a random secret generated with `openssl rand -hex 32`, start `fallingfast mcp --http 127.0.0.1:8766`, and send `Authorization: Bearer <token>` on every request to `http://127.0.0.1:8766/mcp`. Put your provider keys in the environment the server starts in. If a client cannot find `fallingfast`, use the full path from `command -v fallingfast`.
+
+Claude Code:
+
+```bash
+claude mcp add fallingfast -- fallingfast mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.fallingfast]
+command = "fallingfast"
+args = ["mcp"]
+```
+
+Cursor (`.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "fallingfast": { "command": "fallingfast", "args": ["mcp"] } } }
+```
+
+Tools:
+
+| Tool | What it does |
+|---|---|
+| `fallingfast_observe` | Latest screen frame plus label, mode and tasks |
+| `fallingfast_run_task` | Start a task (`text`, `mode`, optional `provider` and `decider`); returns a task id |
+| `fallingfast_task_status`, `fallingfast_tasks` | Follow one task or list them |
+| `fallingfast_act` | Send command lines, validated and passed through the safety gate |
+| `fallingfast_decide` | Ask the decision model typed questions about the current frame |
+| `fallingfast_point` | Hand one mouse step (`Click the "Apply" button`) to the optional pointer lane |
+| `fallingfast_stop` | Stop the planner and cancel pending commands |
+| `fallingfast_set_mode` | Switch between `dry-run`, `background`, `drive` and `guide` while idle |
+
+Run `fallingfast serve` with the app connected and the MCP server drives the app through the same brain. With no app connected, it captures the screen itself and runs in dry-run only.
+
+## Use any model
+
+| Provider string | Uses |
+|---|---|
+| `openai:<model>` | OpenAI Responses API, streamed |
+| `openai-realtime:<model>` | OpenAI Realtime over WebSocket |
+| `anthropic:<model>` | Anthropic Messages API, streamed |
+| `gemini:<model>` | Google Gemini, streamed |
+| `gemini-live:<model>` | Gemini Live API (audio and frames in) |
+| `gemini-computer-use:<model>` | Gemini Computer Use, actions converted to commands |
+| `openrouter:<model id>` | any model on OpenRouter, e.g. `openrouter:anthropic/claude-haiku-5.5` |
+| `deepseek:<model>` | DeepSeek Chat Completions, streamed with thinking off, e.g. `deepseek:deepseek-flash` (`deepseek-v4-pro` cannot read images) |
+| `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | local or self-hosted servers |
+| `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. |
+
+Decision models (`--decider`): `openai:gpt-6-luna` (OpenAI Decisions API), `structured:<provider string>` (JSON answers from any provider above), `jev` (TypeSafe), `jev:openrouter:typesafe/jev-1.14` (Jev through OpenRouter's Decisions API, same OpenRouter key as the planner), `nemotron` (NVIDIA Nemotron 3.5 Decision 8B on your own vLLM or SGLang server, no key, text only: frames are not sent, the safety gate keeps its offline check as a floor, a malformed or empty reply asks instead of running, and Live mode's `check` tool and MCP `decide` do not work; `FALLINGFAST_NEMOTRON_BASE_URL`, default `http://127.0.0.1:8000/v1`), `local` (offline heuristics, used when no key is set).
+
+With `run --voice`, Falling Fast keeps listening if speech-to-text fails or the decision model cannot tell whether you were addressing it. While waiting for the first request, it reports each kind of failure once and points you to `--stt` or `--decider`.
+
+With `run --voice-file`, the decision model checks whether you were addressing Falling Fast. If the model gives no answer, Falling Fast skips that utterance and keeps listening. When the file ends without an accepted request, the command exits with code 3 if transcription or a decision failed, or code 1 for silence or background speech alone.
+
+Speech-to-text (`--stt`) for push to talk: `openai:gpt-4o-mini-transcribe` by default, `deepseek:asr`, `gemini:<model>`, or on this computer, with no key (table below). `fallingfast serve` and the app use `deepseek:asr` by themselves when DeepSeek is the model and no OpenAI key is set.
+
+| Model | Download | Notes |
+|---|---|---|
+| `parakeet:v3` | 670 MB | recommended, 25 European languages |
+| `canary:180m-flash` | 580 MB | English, French, German or Spanish, selected with `stt_language` or your system preference |
+| `whisper:small` | 250 MB | 99 languages, weaker on single words |
+| `whisper:turbo` | 1.1 GB | 99 languages, slow on Intel Macs |
+
+Download one and use it: `fallingfast speech-model install parakeet:v3`, then `fallingfast serve --stt parakeet:v3`. The speech engine (ONNX Runtime, about 121 MB) is an extra: `pip install -e '.[local-stt]'` with Python 3.12 or 3.13. While a model here is in use, your voice stays on this computer and Live mode stays off. Files come from Hugging Face, pinned to a revision and checked by SHA-256; a copy already downloaded by Handy is reused. After that, transcription is offline. Parakeet and Canary are by NVIDIA (CC BY 4.0), Whisper by OpenAI; the ONNX files are by istupakov and onnx-community.
+
+To remove a downloaded model, run `fallingfast speech-model remove <model>`, for example `fallingfast speech-model remove parakeet:v3`. If Windows says a file is in use, close the program using the model and retry. The command prints `missing` once the model folder is gone.
+
+Keys are read from environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, ...) at call time and never written to disk. Use another variable name with `--key-env anthropic=MY_CLAUDE_KEY`. See `.env.example`.
+
+Pointer lane (optional): with `FALLINGFAST_POINTER=dexter` and `FALLINGFAST_DEXTER_URL=ws://host:port/ws` pointing at a running Dexter-1 server, the planner can write `point "Click the \"Apply\" button"` and a small pointer model finds the target. The clicks, scrolls and drags it returns go through the same safety gate and modes. It only sees frames of the one app the client targets. On an M1 Pro (MLX) a step takes about 0.95 s; a 4090-class GPU is built for about 0.13 s. `fallingfast doctor` checks the connection. The instruction text and the app's frames go to that server: for a remote one use `wss://` or an SSH tunnel and set `DEXTER_SERVER_KEY` (server) and `FALLINGFAST_DEXTER_KEY` (Falling Fast); `ws://` to another host is refused unless `FALLINGFAST_DEXTER_ALLOW_CLEARTEXT=1`.
+
+## Command grammar
+
+```
+move X Y            click X Y [left|right|middle] [xN]     double X Y
+drag X1 Y1 X2 Y2    scroll X Y DX DY                        type "text"
+press KEY[+KEY]     hold KEY | release KEY                  wait MS
+hold mouse [left|right|middle] | release mouse
+inspect X Y W H     say "short spoken reply"                done "summary"
+task add "..." | task activate ID | task done ID | note "..."
+point "Click the \"Apply\" button"   (pointer lane, when configured)
+press #N            type #N "text"      focus #N             (accessibility element N)
+open "Safari"       open "Downloads"                        (open an app or a folder)
+open "https://example.com"   open "mailto:hello@example.com"  (web page or mail draft)
+point X Y ["label"] | point #N ["label"]                     (Guide mode: show, never act)
+circle X Y R        arrow X1 Y1 X2 Y2   highlight X Y W H    clear   (ink on the overlay)
+```
+
+**Instant commands.** These requests skip the model: the brain matches them first and sends the lines above through the same safety gate and mode.
+
+| Say or type | Runs |
+|---|---|
+| scroll up / down [N], scroll down a bit | `scroll` at the pointer (push to talk) or the screen centre |
+| next tab, previous tab | `press ctrl+tab`, `press ctrl+shift+tab` |
+| zoom in, zoom out | `press ctrl+=`, `press ctrl+-` |
+| press ctrl+t, press return | `press ...` |
+| click, double click, right click | at the pointer when you release the talk shortcut (Ctrl+Space by default) |
+| type hello, type "see you at 5, ok" | `type "..."` (quote text that reads like a task) |
+| open Safari, open the Downloads folder | `open "..."`: Background opens without taking focus, Drive brings it forward, Dry-run only checks the name |
+| open example.com, open github.com/trending | Adds `https://` to a bare domain with a real top-level domain and opens it in the default browser. One spoken full stop is dropped ("Open Amazon.com."); an app name such as "Open Notes." still opens the app. Private mode requires the shared browser. |
+| open mailto:hello@example.com?subject=Hello%20there | Start a draft in the default mail app. Only `subject` and `body` are supported. Private mode refuses mail drafts. |
+| again, a little more | repeats the last scroll (or half of it) within 15 seconds |
+
+Coordinates are screenshot pixels; the executor maps them to screen points. When the app limits itself to one target app, each turn also lists that app's accessibility elements as `#N`, and the model can act on an element by its number instead of guessing pixels. The app checks the element again right before acting and refuses if it changed.
+
+For models that use a 0–1000 grid, Guide scales each point of a pen or marker stroke to the screenshot. It clips the bounds of boxes, highlights, ellipses and eraser marks to the frame. If both ends of a line or arrow land on one pixel, Guide rejects it.

@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from freefall import instant, verdict
-from freefall.types import Frame
+from fallingfast import instant, verdict
+from fallingfast.types import Frame
 from test_brain import _clicks, _live
 from test_instant import NoNetwork, ack, client, page_moved, send, until
 

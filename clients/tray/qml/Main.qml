@@ -6,7 +6,7 @@ import QtQuick
 import Qt.labs.platform as Platform
 // The module's own C++ types (AssistantsModel, OverlayHost, Desktop); qmllint
 // finds them in the build's module folder (make test-tray).
-import org.freefall.tray
+import org.fallingfast.tray
 
 Window {
     id: popoverWindow
@@ -66,7 +66,7 @@ Window {
     onHeightChanged: applyBlur()
     onActingChanged: desktop.watchEscape(acting)
 
-    // The benchmark (freefall-tray --fake --bench) times a tap to the
+    // The benchmark (fallingfast-tray --fake --bench) times a tap to the
     // popover's first frame on screen. Off otherwise: no handler runs.
     property bool benchFirstFrame: false
     readonly property bool benchOn: backend.benchOn()
@@ -326,7 +326,7 @@ Window {
     }
 
     Component.onCompleted: {
-        // Windows: the popover stays out of Freefall's own screenshots too.
+        // Windows: the popover stays out of Falling Fast's own screenshots too.
         host.prepare(popoverWindow, 2);
         host.prepare(settingsWindow, 2);
         backend.setScreens(overlay.screensJson, Qt.platform.pluginName);

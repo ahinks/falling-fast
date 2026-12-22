@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Falling Fast (terminal)
+GenericName=Computer-use agent
+Comment=Tell it what to do on screen; dry-run by default
+Exec=fallingfast
+Icon=fallingfast
+Terminal=true
+Categories=Utility;
+Keywords=agent;assistant;automation;voice;

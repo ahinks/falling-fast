@@ -15,7 +15,7 @@
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Instant;
 
-use freefall_client_core::safety::{EVENT_TAG, UserEvent, UserEventKind};
+use fallingfast_client_core::safety::{EVENT_TAG, UserEvent, UserEventKind};
 
 /// XInput2 raw event types (XI2.h).
 pub const XI_RAW_KEY_PRESS: u16 = 13;
@@ -49,7 +49,7 @@ pub fn is_xtest_device(name: &str) -> bool {
 }
 
 /// Shortcut id bound through the GlobalShortcuts portal.
-pub const STOP_SHORTCUT_ID: &str = "freefall-stop";
+pub const STOP_SHORTCUT_ID: &str = "fallingfast-stop";
 pub const STOP_SHORTCUT_TRIGGER: &str = "LOGO+Escape";
 
 /// What the OS side sends to the session.
@@ -84,7 +84,7 @@ fn trigger_of(shortcuts: &[(String, String)], wanted: &str) -> Option<String> {
 
 /// Push to talk, bound by the tray app in the same GlobalShortcuts session as
 /// the stop shortcut, so the user confirms both in one dialog.
-pub const TALK_SHORTCUT_ID: &str = "freefall-talk";
+pub const TALK_SHORTCUT_ID: &str = "fallingfast-talk";
 pub const TALK_SHORTCUT_TRIGGER: &str = "CTRL+space";
 
 /// The tray app's two global keys.
@@ -141,12 +141,12 @@ pub fn grabbed(keycode: u8, talk: &[u8], stop: &[u8]) -> Option<Shortcut> {
     }
 }
 
-/// The app id Freefall registers with the portal before binding the stop
+/// The app id Falling Fast registers with the portal before binding the stop
 /// shortcut (public #906): GNOME refuses BindShortcuts from an unregistered
 /// host app with "An app id is required". The portal accepts an id only when
-/// a `.desktop` file of that basename is installed, so FREEFALL_APP_ID names
+/// a `.desktop` file of that basename is installed, so FALLINGFAST_APP_ID names
 /// another one (for example the id a package manager gave the AppImage).
-pub const DEFAULT_APP_ID: &str = "ai.freefall.app";
+pub const DEFAULT_APP_ID: &str = "ai.fallingfast.app";
 
 pub fn app_id(env: Option<String>) -> String {
     env.map(|s| s.trim().to_string())
@@ -155,7 +155,7 @@ pub fn app_id(env: Option<String>) -> String {
 }
 
 /// The tray app's `.desktop` file, installed beside it by the package.
-pub const TRAY_APP_ID: &str = "freefall-tray";
+pub const TRAY_APP_ID: &str = "fallingfast-tray";
 
 /// As `app_id`, for the tray app.
 pub fn tray_app_id(env: Option<String>) -> String {
@@ -171,7 +171,7 @@ pub fn bind_error(err: String, app_id: &str, registered: &Result<(), String>) ->
         Ok(()) => err,
         Err(why) => format!(
             "{err}; registering the portal app id {app_id:?} failed ({why}): install {app_id}.desktop \
-             or set FREEFALL_APP_ID to the id of an installed .desktop file"
+             or set FALLINGFAST_APP_ID to the id of an installed .desktop file"
         ),
     }
 }
@@ -256,11 +256,14 @@ mod tests {
     fn the_portal_app_id_defaults_and_can_be_overridden() {
         assert_eq!(app_id(None), DEFAULT_APP_ID);
         assert_eq!(app_id(Some("  ".into())), DEFAULT_APP_ID);
-        assert_eq!(app_id(Some("io.example.Freefall".into())), "io.example.Freefall");
+        assert_eq!(app_id(Some("io.example.FallingFast".into())), "io.example.FallingFast");
         // The tray's shortcut belongs to the tray's own .desktop file.
         assert_eq!(tray_app_id(None), TRAY_APP_ID);
         assert_eq!(tray_app_id(Some(" ".into())), TRAY_APP_ID);
-        assert_eq!(tray_app_id(Some("io.example.Freefall".into())), "io.example.Freefall");
+        assert_eq!(
+            tray_app_id(Some("io.example.FallingFast".into())),
+            "io.example.FallingFast"
+        );
     }
 
     #[test]
@@ -268,14 +271,14 @@ mod tests {
         // public #906: GNOME refuses BindShortcuts with "An app id is required".
         let bind = "An app id is required".to_string();
         assert_eq!(bind_error(bind.clone(), DEFAULT_APP_ID, &Ok(())), bind);
-        let e = bind_error(bind, "ai.freefall.app", &Err("App info not found".into()));
+        let e = bind_error(bind, "ai.fallingfast.app", &Err("App info not found".into()));
         assert!(e.starts_with("An app id is required; registering"), "{e}");
         assert!(
-            e.contains("ai.freefall.app.desktop") && e.contains("FREEFALL_APP_ID"),
+            e.contains("ai.fallingfast.app.desktop") && e.contains("FALLINGFAST_APP_ID"),
             "{e}"
         );
     }
-    use freefall_client_core::safety::{Decision, InputArbiter};
+    use fallingfast_client_core::safety::{Decision, InputArbiter};
 
     #[test]
     fn raw_events_map_and_xtest_is_tagged() {

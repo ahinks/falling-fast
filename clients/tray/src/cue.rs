@@ -37,8 +37,10 @@ pub fn is_hearing_check(input: &str) -> bool {
     let check = words.trim_matches(|c: char| !c.is_alphanumeric());
     [
         "can you hear me",
-        "hey freefall, can you hear me",
-        "hey freefall can you hear me",
+        "hey falling fast, can you hear me",
+        "hey falling fast can you hear me",
+        "hey fallingfast, can you hear me",
+        "hey fallingfast can you hear me",
     ]
     .contains(&check)
 }
@@ -193,7 +195,7 @@ mod tests {
             "can you hear me",
             "Can you hear me?",
             "  can   YOU hear me ... ",
-            "Hey Freefall, can you hear me?",
+            "Hey Falling Fast, can you hear me?",
         ] {
             assert!(is_hearing_check(yes), "{yes}");
         }

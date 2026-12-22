@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use freefall_client_core::backend::{Capture, Frame};
-use freefall_client_core::plan::Held;
-use freefall_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::DisplayInfo;
+use fallingfast_client_core::backend::{Capture, Frame};
+use fallingfast_client_core::plan::Held;
+use fallingfast_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::DisplayInfo;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
 use x11rb::protocol::composite::{self, ConnectionExt as _};
@@ -768,7 +768,7 @@ pub fn start_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
         .check()
         .map_err(e)?;
     std::thread::Builder::new()
-        .name("freefall-xi2-monitor".into())
+        .name("fallingfast-xi2-monitor".into())
         .spawn(move || {
             let start = Instant::now();
             loop {
@@ -853,7 +853,7 @@ pub fn grab_tray_keys(tx: Sender<monitor::ShortcutEvent>) -> Result<(), String> 
     }
     x.conn.flush().map_err(e)?;
     std::thread::Builder::new()
-        .name("freefall-key-grabs".into())
+        .name("fallingfast-key-grabs".into())
         .spawn(move || {
             let mut held: Option<monitor::Shortcut> = None;
             loop {

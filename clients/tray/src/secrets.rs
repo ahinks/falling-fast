@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-const SERVICE: &str = "freefall-tray";
+const SERVICE: &str = "fallingfast-tray";
 
 #[derive(Clone)]
 enum Store {

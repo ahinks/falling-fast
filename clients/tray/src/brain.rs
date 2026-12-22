@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::owner;
+use fallingfast_client_core::owner;
 
 use crate::secrets::Secrets;
 use crate::settings::{self, Settings};
@@ -419,9 +419,9 @@ fn join_briefly(readers: &mut Vec<JoinHandle<()>>) {
 }
 
 /// The program and leading arguments that run the brain's command line
-/// (`freefall.cli`): `FREEFALL_BRAIN_CMD` when set, else the bundled Python.
+/// (`fallingfast.cli`): `FALLINGFAST_BRAIN_CMD` when set, else the bundled Python.
 pub fn brain_command() -> Vec<String> {
-    std::env::var("FREEFALL_BRAIN_CMD")
+    std::env::var("FALLINGFAST_BRAIN_CMD")
         .ok()
         .map(|c| c.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
         .filter(|c| !c.is_empty())
@@ -430,7 +430,7 @@ pub fn brain_command() -> Vec<String> {
 
 const NOT_INSTALLED: &str = "Falling Fast could not find its brain. Reinstall Falling Fast.";
 
-/// Freefall's own Python: `/opt/freefall/python/bin/python3`, or on Windows
+/// Falling Fast's own Python: `/opt/fallingfast/python/bin/python3`, or on Windows
 /// `brain\python\python.exe` in the install folder.
 pub fn bundled_python() -> PathBuf {
     if cfg!(windows) {
@@ -438,7 +438,7 @@ pub fn bundled_python() -> PathBuf {
             .map(|exe| python_for(&exe))
             .unwrap_or_else(|_| PathBuf::from("python.exe"))
     } else {
-        PathBuf::from("/opt/freefall/python/bin/python3")
+        PathBuf::from("/opt/fallingfast/python/bin/python3")
     }
 }
 
@@ -452,7 +452,7 @@ fn bundled_command() -> Vec<String> {
     let python = bundled_python().display().to_string();
     // -I: ignore the user's Python setup (it implies -E, so PYTHONUNBUFFERED is ignored too);
     // -B: no bytecode files; -u: keeps the log lines coming without delay.
-    [python.as_str(), "-I", "-B", "-u", "-m", "freefall.cli"]
+    [python.as_str(), "-I", "-B", "-u", "-m", "fallingfast.cli"]
         .map(str::to_owned)
         .to_vec()
 }
@@ -514,10 +514,10 @@ mod tests {
 
     #[test]
     fn python_is_found_in_the_msi_layout() {
-        // <install>\app\freefall-tray.exe and <install>\brain\python\python.exe (build-msi.ps1).
-        let install = Path::new("Program Files").join("Freefall");
+        // <install>\app\fallingfast-tray.exe and <install>\brain\python\python.exe (build-msi.ps1).
+        let install = Path::new("Program Files").join("FallingFast");
         assert_eq!(
-            python_for(&install.join("app").join("freefall-tray.exe")),
+            python_for(&install.join("app").join("fallingfast-tray.exe")),
             install.join("brain").join("python").join("python.exe")
         );
     }
@@ -536,17 +536,17 @@ mod tests {
 
     #[test]
     fn the_shells_managed_variables_are_removed_unless_the_app_sets_them() {
-        let env = vec![("FREEFALL_POINTER".to_owned(), "dexter".to_owned())];
+        let env = vec![("FALLINGFAST_POINTER".to_owned(), "dexter".to_owned())];
         let cmd = launch_command("x", &[], &[], env);
         let set: std::collections::HashMap<_, _> = cmd.get_envs().collect();
         let value = |n: &str| set.get(std::ffi::OsStr::new(n)).copied();
-        assert_eq!(value("FREEFALL_POINTER"), Some(Some(std::ffi::OsStr::new("dexter"))));
+        assert_eq!(value("FALLINGFAST_POINTER"), Some(Some(std::ffi::OsStr::new("dexter"))));
         for gone in [
-            "FREEFALL_DEXTER_URL",
-            "FREEFALL_OLLAMA_BASE_URL",
-            "FREEFALL_ALLOW_CLEARTEXT_BASE_URL",
-            "FREEFALL_OWNER_TOKEN",
-            "FREEFALL_OWNER_BRAIN",
+            "FALLINGFAST_DEXTER_URL",
+            "FALLINGFAST_OLLAMA_BASE_URL",
+            "FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL",
+            "FALLINGFAST_OWNER_TOKEN",
+            "FALLINGFAST_OWNER_BRAIN",
         ] {
             assert_eq!(value(gone), Some(None), "{gone} must be removed from the child");
         }

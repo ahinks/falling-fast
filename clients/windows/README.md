@@ -1,13 +1,13 @@
 # Falling Fast for Windows
 
 The Windows client: the shared Rust core (`../core`) plus real Windows
-backends. One binary, `freefall-windows`, talks to the brain over the loopback
+backends. One binary, `fallingfast-windows`, talks to the brain over the loopback
 WebSocket like the macOS app does.
 
 ```
-freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
+fallingfast-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
                  [--mode dry-run|background|guide] [--private APP] [--seconds N]
-freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
+fallingfast-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
 
 Dry-run is the default. Full screen is the default capture scope; `--private
@@ -31,7 +31,7 @@ Command results and replies go to stdout. The exit status is 0 when the task
 is done, when you stopped it with Esc twice, or when there was no `--text`
 (a connection check); 1 when the brain stopped the task, `--seconds` ran out
 first or the run failed (no brain, for one), with the reason on stderr; 2 for bad arguments, including a blank
-`--text`. The Linux client (`freefall-linux`) shares this runner.
+`--text`. The Linux client (`fallingfast-linux`) shares this runner.
 
 If every build script fails on Windows with `LNK1104: cannot open file
 ...build_script_build-*.exe`, the checkout path is too long: files under
@@ -65,10 +65,10 @@ batch never runs and held keys are let go.
 Esc twice may not reach Falling Fast while a window running as administrator
 has focus: Windows does not pass input meant for an elevated window to a
 non-elevated process's hooks. Click a normal window first, or close the
-terminal running `freefall-windows`. The client says so before the first frame.
+terminal running `fallingfast-windows`. The client says so before the first frame.
 
 Drive mode needs a consent UI the headless binary does not have, so
-`freefall-windows` refuses `--mode drive` today (TODO in
+`fallingfast-windows` refuses `--mode drive` today (TODO in
 `clients/core/src/runner.rs`). The drive fixes above are tested with fakes on
 any OS and, on the Windows runner, by `tests/e2e_windows.rs`; none has run on
 a real desktop yet.
@@ -94,7 +94,7 @@ make test-clients      # plus the real brain: tests/brain_platform.rs checks ctr
 ```
 
 `tests/e2e_windows.rs` runs on a real Windows desktop only (the
-`windows-latest` CI job sets `FREEFALL_WINDOWS_E2E=1`): it starts the brain
+`windows-latest` CI job sets `FALLINGFAST_WINDOWS_E2E=1`): it starts the brain
 with a scripted fake model and the fixture app (`src/bin/fixture.rs`: a Name
 field, a Password field holding a known secret, a button), binds to the
 fixture in Private mode, types into the field and presses the button through
@@ -118,29 +118,29 @@ particular apps, Windows versions and display configurations.
 `packaging/build-msi.ps1` builds `FallingFast-<version>-x64.msi` (WiX 5, pinned):
 the release client in `bin\` (added to PATH), the python.org Windows
 embeddable Python in `brain\python\` (version and SHA-256 pinned in the
-script), the brain and its dependencies next to it, `freefall-brain.cmd`
-to start it on loopback, and `freefall.cmd`, the Start menu entry. Only
-`bin\` goes on PATH, so `bin\freefall-brain.cmd` runs the brain launcher one
-folder up: `freefall-brain.cmd` (arguments pass through, e.g. `--port 8799`)
-and `freefall-windows` both work by name in a new terminal (public #1105).
-`bin\freefall.cmd` is the `freefall` command for a terminal
+script), the brain and its dependencies next to it, `fallingfast-brain.cmd`
+to start it on loopback, and `fallingfast.cmd`, the Start menu entry. Only
+`bin\` goes on PATH, so `bin\fallingfast-brain.cmd` runs the brain launcher one
+folder up: `fallingfast-brain.cmd` (arguments pass through, e.g. `--port 8799`)
+and `fallingfast-windows` both work by name in a new terminal (public #1105).
+`bin\fallingfast.cmd` is the `fallingfast` command for a terminal
 (`brain\launch.py`, standard library only):
 
 | Command | What it does |
 |---|---|
-| `freefall [client flags]` | starts the brain on loopback unless one runs, asks for tasks until an empty line (or takes `--text`), runs the client, stops the brain it started |
-| `freefall brain`, `freefall client ...` | one half only |
-| `freefall mcp` | the tools for other AIs |
-| `freefall doctor`, `models`, `run ...`, `speech-model ...`, `update ...` | the brain's other commands |
+| `fallingfast [client flags]` | starts the brain on loopback unless one runs, asks for tasks until an empty line (or takes `--text`), runs the client, stops the brain it started |
+| `fallingfast brain`, `fallingfast client ...` | one half only |
+| `fallingfast mcp` | the tools for other AIs |
+| `fallingfast doctor`, `models`, `run ...`, `speech-model ...`, `update ...` | the brain's other commands |
 
-A brain `freefall` starts gets an owner token and `--only-named-hosted`, like
+A brain `fallingfast` starts gets an owner token and `--only-named-hosted`, like
 one the Start menu entry starts (both below).
 
-- **Started by hand.** `freefall-windows` run from a terminal, without
+- **Started by hand.** `fallingfast-windows` run from a terminal, without
   `--fake`, starts the bundled brain itself when nothing listens at `--brain`
   (public #1213: it used to stop at "connection refused"). It finds the brain
   one folder above its own `bin\` (`brain\python\python.exe`), runs it the
-  way `freefall-brain.cmd` does on the `--brain` port, waits up to a minute
+  way `fallingfast-brain.cmd` does on the `--brain` port, waits up to a minute
   for it to listen, prints its notes (a missing model key, for one), and
   stops it when the run ends; the brain also exits when the client's pipe to
   it closes. If the brain exits before it listens, never listens, or dies
@@ -150,63 +150,63 @@ one the Start menu entry starts (both below).
   the brain".
 
 - **The brain proves it is ours.** A brain the client or the Start menu entry
-  starts gets a fresh 32-byte owner token in `FREEFALL_OWNER_TOKEN` (the
+  starts gets a fresh 32-byte owner token in `FALLINGFAST_OWNER_TOKEN` (the
   entry makes it with the bundled Python). Every client run sends a fresh
-  nonce and HMAC-SHA256(token, "freefall owner app\n" + nonce) in
-  `session.create` and needs HMAC-SHA256(token, "freefall owner brain\n" +
+  nonce and HMAC-SHA256(token, "fallingfast owner app\n" + nonce) in
+  `session.create` and needs HMAC-SHA256(token, "fallingfast owner brain\n" +
   nonce) back in `session.created`: the Mac app's handshake. Until then the
   client acts on nothing the brain sends (no command, element table or
   confirmation reply), and without it the run stops with "brain not
   verified" before any frame. The token never crosses the socket. If another
   program (not a Falling Fast brain) holds the asked port, the client starts its
   brain on the next free one, up to 10 ports on. A brain started by hand
-  (`freefall-brain.cmd`, no token) is used as it is, and the run prints
+  (`fallingfast-brain.cmd`, no token) is used as it is, and the run prints
   "brain not verified: this launch did not start the brain".
 
 - **A second launch.** A brain started with a token serves only the
   Falling Fast that started it. A second Start menu launch, or
-  `freefall-windows` in a terminal, while that brain runs is refused by
+  `fallingfast-windows` in a terminal, while that brain runs is refused by
   it: the client says "another Falling Fast is running ... Close that Falling Fast
   first (on Windows, the "Falling Fast brain" window on the taskbar)" and exits
   3, and the Start menu entry prints "Falling Fast is already running" at once
   instead of waiting a minute for a second brain that cannot get the port.
-  If the first launch's brain window was closed, `freefall-windows` starts
+  If the first launch's brain window was closed, `fallingfast-windows` starts
   its own brain with a fresh token.
 
 - **Keys and hosted services.** The brain the client or the Start menu entry
   starts keeps the keys set in the shell (that is where the planner's key
   lives on Windows), but runs with `serve --only-named-hosted`: the safety
   check and speech-to-text use a hosted model only when you named one
-  (`decider` / `stt` in the brain's config file, `FREEFALL_DECIDER` /
-  `FREEFALL_STT`, or `--decider` / `--stt` to `freefall-brain.cmd`).
+  (`decider` / `stt` in the brain's config file, `FALLINGFAST_DECIDER` /
+  `FALLINGFAST_STT`, or `--decider` / `--stt` to `fallingfast-brain.cmd`).
   Otherwise the safety check is the offline `local` checker and push to talk
   is off, even with `OPENAI_API_KEY` set, and the brain prints a `note:`
   saying so (public #1250). Every run then prints which hosted services the
   brain sends the screen, text or audio to, from its `session.created`, for
   example `hosted services the brain sends screen, text or audio to:
   Anthropic (planner)`. A self-hosted server is named when its
-  `FREEFALL_<VENDOR>_BASE_URL` in this shell is not loopback; an
+  `FALLINGFAST_<VENDOR>_BASE_URL` in this shell is not loopback; an
   OpenAI-compatible server without one is named as "set in the brain's
-  config". `freefall-brain.cmd` run by hand does not add the flag.
+  config". `fallingfast-brain.cmd` run by hand does not add the flag.
 
 - **What a user sees.** The installer shows the license, its progress and a
   last page that says where Falling Fast was installed and that it is in the
   Start menu (WiX's UI extension, pinned to the WiX version). The Start menu
-  entry "Falling Fast" (all users) runs `freefall.cmd`. It first says that the
+  entry "Falling Fast" (all users) runs `fallingfast.cmd`. It first says that the
   Windows preview plans each task and shows what it would do, and does not
   click or type yet. It starts the brain in its own minimized window through
-  `freefall-brain.cmd`, unless a brain already answers. It waits up to a
-  minute for the connection check to pass (`freefall-windows --fake` with no
+  `fallingfast-brain.cmd`, unless a brain already answers. It waits up to a
+  minute for the connection check to pass (`fallingfast-windows --fake` with no
   task: fake backends, so the check installs no input hooks and captures no
-  screen), then asks for tasks and runs each one with `freefall-windows` in
+  screen), then asks for tasks and runs each one with `fallingfast-windows` in
   dry-run. `cmd.exe` runs both launchers, so no new program ships for them;
   the build writes them with CRLF line ends. Apps and features lists Falling Fast
   with links to the project and its issues, and removes it.
 - **Package check.** Before installing anything, the `msi` CI job and the
   release job run `scripts/ci/check_msi.py tables` on the built MSI. It reads
-  the MSI's own database and fails unless it ships `freefall.cmd`, both
-  `freefall-brain.cmd` copies, the client, the brain's `python.exe` and
-  `LICENSE.txt`, the Start menu entry running `freefall.cmd`, the PATH entry,
+  the MSI's own database and fails unless it ships `fallingfast.cmd`, both
+  `fallingfast-brain.cmd` copies, the client, the brain's `python.exe` and
+  `LICENSE.txt`, the Start menu entry running `fallingfast.cmd`, the PATH entry,
   the setup pages and the upgrade code. The v0.2.0 MSI had no launchers, no
   Start menu entry and no setup pages (public #1440, #1462). The same script
   runs locally with msitools: `python3 scripts/ci/check_msi.py tables <msi>`.
@@ -219,8 +219,8 @@ one the Start menu entry starts (both below).
   MSI silently and checks the Apps and features entry (name, version,
   publisher, uninstall command), the Start menu entry and its target, the
   installed files, that the installed brain imports, and, with the PATH a
-  new terminal gets, that `freefall-brain.cmd` and `freefall-windows` are
-  found by name, the brain starts by name, and `freefall` finishes a dry run
+  new terminal gets, that `fallingfast-brain.cmd` and `fallingfast-windows` are
+  found by name, the brain starts by name, and `fallingfast` finishes a dry run
   with the scripted fake model and stops its brain. Then it uninstalls
   and checks that the entry, the Start menu entry and the folder are gone.
 
@@ -236,10 +236,10 @@ one the Start menu entry starts (both below).
   ("Microsoft Windows"), which Windows can report instead because it ships the
   same DLLs. The SHA-256 pin on the archive fixes the files themselves. A
   failed check lists every file that did not match.
-- **Hash-locked dependencies,** as the macOS DMG does: every dependency is an
+- **Hash-locked dependencies:** every dependency is an
   exact pin in `pyproject.toml` (with `pywin32`, mcp's Windows-only
   dependency, under a `sys_platform == 'win32'` marker), installed from
-  `scripts/brain-lock-windows.txt` (`python3 scripts/dmg_brain.py lock`
+  `scripts/brain-lock-windows.txt` (`python3 scripts/brain_lock.py lock`
   regenerates it with `uv pip compile --python-platform x86_64-pc-windows-msvc
   --generate-hashes`) with `--require-hashes --no-deps`, wheels only, from
   PyPI only, with `PIP_CONFIG_FILE` set to the null device and no `PIP_*`
@@ -249,8 +249,7 @@ one the Start menu entry starts (both below).
   its `Lib\site-packages` through a throwaway build venv, and the brain itself
   is built offline (`--no-build-isolation --no-index`) with the locked
   setuptools.
-- **Only what the brain runs,** as the macOS DMG does (`PRUNE_SITE` in
-  `scripts/dmg_brain.py`). setuptools is left out after the build: its
+- **Only what the brain runs.** setuptools is left out after the build: its
   unsigned launchers would ship, and its `distutils-precedence.pth` would run
   at every brain start. Of pywin32 only what mcp imports stays: `pywintypes`,
   `win32api`, `win32con` and `win32job` (with `_win32sysloader` and the
@@ -262,7 +261,7 @@ one the Start menu entry starts (both below).
   wheels (cffi, cryptography, msgpack, pillow, pydantic-core, pywin32,
   rpds-py, websockets). The build prints them; Smart App Control judges those
   by reputation.
-- **Isolated brain:** `freefall-brain.cmd` runs `python.exe -I -B`, so user
+- **Isolated brain:** `fallingfast-brain.cmd` runs `python.exe -I -B`, so user
   site-packages, `PYTHONPATH` and `PYTHONUSERBASE` cannot load code into it.
 - **No build-machine paths:** the client is built with `--remap-path-prefix`
   for the checkout and the cargo home, pip installs with `--no-compile`,
@@ -282,7 +281,7 @@ SmartScreen warns on first run (More info, Run anyway).
 pwsh clients/windows/packaging/build-msi.ps1 -HostPython python
 ```
 
-`tests/test_windows_launch.py` tests the `freefall` launcher on any OS.
+`tests/test_windows_launch.py` tests the `fallingfast` launcher on any OS.
 
 Not tested yet: upgrading over an older install (MajorUpgrade), and the
 installed client on a real interactive desktop.

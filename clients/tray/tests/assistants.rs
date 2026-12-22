@@ -1,9 +1,9 @@
 //! Assistants on their own threads, with the shared capture and the input
-//! lease, against a real brain (`freefall serve` with the scripted fake
+//! lease, against a real brain (`fallingfast serve` with the scripted fake
 //! model and the fake decider) and core's fake accessibility and process
 //! probe. Nothing on this machine is captured or touched.
 //!
-//! The real-brain tests run when FREEFALL_PYTHON names a Python with the
+//! The real-brain tests run when FALLINGFAST_PYTHON names a Python with the
 //! brain installed (`make test-tray` passes `.venv/bin/python` when it
 //! exists), and are skipped otherwise, as core's brain_e2e. The stop
 //! tests use a small scripted brain in this file instead, to see exactly
@@ -19,22 +19,22 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::ClientConfig;
-use freefall_client_core::backend::{Accessibility, Backends, Capture, Frame, Input};
-use freefall_client_core::fakes::{FIXTURE_JPEG, FIXTURE_SIZE, FakeAccessibility, FakeProbe};
-use freefall_client_core::plan::{Held, PlannedEvent};
-use freefall_client_core::privacy::{CapturePlan, CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::{DisplayInfo, Mode};
-use freefall_client_core::safety::ConfirmPolicy;
-use freefall_tray::assistant::{
+use fallingfast_client_core::ClientConfig;
+use fallingfast_client_core::backend::{Accessibility, Backends, Capture, Frame, Input};
+use fallingfast_client_core::fakes::{FIXTURE_JPEG, FIXTURE_SIZE, FakeAccessibility, FakeProbe};
+use fallingfast_client_core::plan::{Held, PlannedEvent};
+use fallingfast_client_core::privacy::{CapturePlan, CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::{DisplayInfo, Mode};
+use fallingfast_client_core::safety::ConfirmPolicy;
+use fallingfast_tray::assistant::{
     AssistantEvent, AssistantHandle, Event, MakeBackends, Outcome, leased_backends, on_event, stop_everything,
 };
-use freefall_tray::brain::{BrainSupervisor, BrainUrl};
-use freefall_tray::capture::{Captures, SharedCapture, next_tick};
-use freefall_tray::coordinator::{AssistantId, AssistantState, Coordinator, Route};
-use freefall_tray::lease::{Lease, LeaseDecision, SharedInput, shared_input};
-use freefall_tray::secrets::Secrets;
-use freefall_tray::settings::Settings;
+use fallingfast_tray::brain::{BrainSupervisor, BrainUrl};
+use fallingfast_tray::capture::{Captures, SharedCapture, next_tick};
+use fallingfast_tray::coordinator::{AssistantId, AssistantState, Coordinator, Route};
+use fallingfast_tray::lease::{Lease, LeaseDecision, SharedInput, shared_input};
+use fallingfast_tray::secrets::Secrets;
+use fallingfast_tray::settings::Settings;
 use serde_json::{Value, json};
 
 const FIRST: AssistantId = AssistantId(0);
@@ -50,7 +50,7 @@ const ASKS: &str = "press shift+del\ndone \"deleted\"\n";
 
 // ------------------------------------------------------------------ the brain
 
-/// `freefall serve` on a fixed loopback port, so it can die and come back
+/// `fallingfast serve` on a fixed loopback port, so it can die and come back
 /// where the assistants look for it. HOME is a short folder in /tmp: the
 /// brain's control socket lives under it (Unix socket paths are short).
 struct Brain {
@@ -58,21 +58,21 @@ struct Brain {
     port: u16,
     home: PathBuf,
     script: bool,
-    /// `FREEFALL_OWNER_TOKEN` of the next launch.
+    /// `FALLINGFAST_OWNER_TOKEN` of the next launch.
     token: Option<String>,
     child: Option<Child>,
 }
 
 impl Brain {
-    /// None (the test is skipped) without FREEFALL_PYTHON.
+    /// None (the test is skipped) without FALLINGFAST_PYTHON.
     fn start(script: Option<&str>) -> Option<Brain> {
         Self::start_owned(script, None)
     }
 
     /// As `start`, for the holder of `token` alone.
     fn start_owned(script: Option<&str>, token: Option<&str>) -> Option<Brain> {
-        let Some(python) = std::env::var("FREEFALL_PYTHON").ok().filter(|p| !p.is_empty()) else {
-            eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
+        let Some(python) = std::env::var("FALLINGFAST_PYTHON").ok().filter(|p| !p.is_empty()) else {
+            eprintln!("skipped: set FALLINGFAST_PYTHON to a Python with the brain installed");
             return None;
         };
         let port = free_port();
@@ -101,12 +101,12 @@ impl Brain {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         let log = fs::File::create(self.home.join("brain.log")).expect("brain log");
         let mut cmd = Command::new(&self.python);
-        cmd.args(["-m", "freefall.cli", "serve", "--port", &self.port.to_string()])
+        cmd.args(["-m", "fallingfast.cli", "serve", "--port", &self.port.to_string()])
             .current_dir(root)
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
-            .env("FREEFALL_DECIDER", "fake")
-            .env("FREEFALL_STT", "fake:search")
+            .env("FALLINGFAST_DECIDER", "fake")
+            .env("FALLINGFAST_STT", "fake:search")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log);
@@ -118,15 +118,15 @@ impl Brain {
         ] {
             cmd.env_remove(key);
         }
-        cmd.env_remove("FREEFALL_OWNER_TOKEN");
+        cmd.env_remove("FALLINGFAST_OWNER_TOKEN");
         if let Some(token) = &self.token {
-            cmd.env("FREEFALL_OWNER_TOKEN", token);
+            cmd.env("FALLINGFAST_OWNER_TOKEN", token);
         }
         if self.script {
-            cmd.env("FREEFALL_PROVIDER", "fake:script")
-                .env("FREEFALL_FAKE_SCRIPT_FILE", self.home.join("script.txt"));
+            cmd.env("FALLINGFAST_PROVIDER", "fake:script")
+                .env("FALLINGFAST_FAKE_SCRIPT_FILE", self.home.join("script.txt"));
         } else {
-            cmd.env("FREEFALL_PROVIDER", "fake:demo");
+            cmd.env("FALLINGFAST_PROVIDER", "fake:demo");
         }
         let mut child = cmd.spawn().expect("start the brain");
         let deadline = Instant::now() + WAIT;
@@ -360,7 +360,7 @@ fn own(app: Option<TargetBinding>) -> impl FnMut() -> (Box<dyn Accessibility>, B
 }
 
 fn config(mode: Mode, app: Option<TargetBinding>) -> ClientConfig {
-    let mut cfg = ClientConfig::new(&format!("freefall-tray/{}", env!("CARGO_PKG_VERSION")));
+    let mut cfg = ClientConfig::new(&format!("fallingfast-tray/{}", env!("CARGO_PKG_VERSION")));
     cfg.platform = Some("linux".into());
     cfg.confirm = ConfirmPolicy::Ask;
     cfg.mode = mode;
@@ -777,15 +777,15 @@ fn every_assistant_proves_the_owner_token_and_follows_a_new_one() {
 #[cfg(unix)]
 #[test]
 fn the_supervisors_own_brain_serves_its_assistants_across_a_restart() {
-    let Some(python) = std::env::var("FREEFALL_PYTHON").ok().filter(|p| !p.is_empty()) else {
-        eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
+    let Some(python) = std::env::var("FALLINGFAST_PYTHON").ok().filter(|p| !p.is_empty()) else {
+        eprintln!("skipped: set FALLINGFAST_PYTHON to a Python with the brain installed");
         return;
     };
     let port = free_port();
     let home = PathBuf::from(format!("/tmp/ff-tray-own-{}-{port}", std::process::id()));
     fs::create_dir_all(&home).expect("brain home");
     let home_env = format!("HOME={}", home.display());
-    let command = ["env", &home_env, &python, "-m", "freefall.cli"].map(str::to_string);
+    let command = ["env", &home_env, &python, "-m", "fallingfast.cli"].map(str::to_string);
     let mut brain = BrainSupervisor::new(Secrets::in_memory())
         .with_command(command.to_vec())
         .with_port(port)
@@ -979,7 +979,7 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                 send(&mut ws, "task.updated", task("active"))
                     .and_then(|()| {
                         let refused =
-                            json!({"code": "acting_lock", "message": "Freefall cannot create its acting lock"});
+                            json!({"code": "acting_lock", "message": "Falling Fast cannot create its acting lock"});
                         send(&mut ws, "error", refused)
                     })
                     .and_then(|()| send(&mut ws, "task.updated", task("stopped")))

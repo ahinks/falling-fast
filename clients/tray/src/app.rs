@@ -12,15 +12,15 @@ mod ffi {
         include!("cxx-qt-lib/qguiapplication.h");
         type QGuiApplication = cxx_qt_lib::QGuiApplication;
 
-        include!("freefall-tray/src/app.h");
+        include!("fallingfast-tray/src/app.h");
         /// The application, with the process's own arguments (Qt takes its
         /// own, such as `-platform`).
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "trayApplicationNew"]
         fn new_application(args: &Vec<String>) -> UniquePtr<QGuiApplication>;
         /// Puts `text` on the clipboard, and clears it after `clear_after_ms`
         /// (when above 0) if it still holds that text. GUI thread only.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "copyToClipboard"]
         fn copy_to_clipboard(text: &QString, clear_after_ms: i32);
     }

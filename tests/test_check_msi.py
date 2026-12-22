@@ -48,22 +48,22 @@ def good() -> dict:
         ]
         + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY)],
         "File": [
-            f("fLaunch", "cLaunch", "abcd.cmd|freefall.cmd"),
-            f("fBrain", "cBrain", "efgh.cmd|freefall-brain.cmd"),
+            f("fLaunch", "cLaunch", "abcd.cmd|fallingfast.cmd"),
+            f("fBrain", "cBrain", "efgh.cmd|fallingfast-brain.cmd"),
             f("fLic", "cLic", "LICENSE.txt"),
-            f("fBinBrain", "cBinBrain", "ijkl.cmd|freefall-brain.cmd"),
-            f("fExe", "cExe", "mnop.exe|freefall-windows.exe"),
+            f("fBinBrain", "cBinBrain", "ijkl.cmd|fallingfast-brain.cmd"),
+            f("fExe", "cExe", "mnop.exe|fallingfast-windows.exe"),
             f("fPy", "cPy", "python.exe"),
         ],
         "Shortcut": [
             {
-                "Shortcut": "FreefallStart",
+                "Shortcut": "FallingFastStart",
                 "Directory_": "ProgramMenuFolder",
                 "Name": "Falling Fast",
-                "Target": "[INSTALLFOLDER]freefall.cmd",
+                "Target": "[INSTALLFOLDER]fallingfast.cmd",
             }
         ],
-        "Environment": [{"Environment": "FreefallPath", "Name": "=-*PATH", "Value": "[~];[INSTALLFOLDER]bin"}],
+        "Environment": [{"Environment": "FallingFastPath", "Name": "=-*PATH", "Value": "[~];[INSTALLFOLDER]bin"}],
         "Dialog": [{"Dialog": n} for n in ("WelcomeEulaDlg", "ProgressDlg", "ExitDialog", "FatalError")],
         "InstallUISequence": [{"Action": n} for n in ("CostFinalize", "WelcomeEulaDlg", "ProgressDlg", "ExitDialog")],
         "CustomAction": [
@@ -91,14 +91,14 @@ def v020() -> dict:
 def test_a_complete_package_passes():
     assert check_msi.problems(good()) == []
     paths = check_msi.install_paths(good())
-    assert paths["fPy"] == "brain\\python\\python.exe" and paths["fLaunch"] == "freefall.cmd"
+    assert paths["fPy"] == "brain\\python\\python.exe" and paths["fLaunch"] == "fallingfast.cmd"
 
 
 def test_the_v020_package_fails_on_every_missing_piece():
     found = "\n".join(check_msi.problems(v020()))
     for needle in (
-        "no freefall.cmd",
-        "no bin\\freefall-brain.cmd",
+        "no fallingfast.cmd",
+        "no bin\\fallingfast-brain.cmd",
         "no Shortcut table",
         "ExitDialog",
         "WelcomeEulaDlg",
@@ -111,12 +111,12 @@ def test_the_v020_package_fails_on_every_missing_piece():
 @pytest.mark.parametrize(
     ("change", "needle"),
     [
-        (lambda t: t["File"].pop(0), "no freefall.cmd"),
+        (lambda t: t["File"].pop(0), "no fallingfast.cmd"),
         # The brain launcher in the top folder only: not found by name on PATH.
-        (lambda t: t["File"].pop(3), "no bin\\freefall-brain.cmd"),
+        (lambda t: t["File"].pop(3), "no bin\\fallingfast-brain.cmd"),
         (lambda t: t["File"].pop(5), "brain\\python\\python.exe"),
-        (lambda t: t["Component"][0].update(Directory_=BIN), "no freefall.cmd"),
-        (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]freefall-brain.cmd"), "no Start menu entry"),
+        (lambda t: t["Component"][0].update(Directory_=BIN), "no fallingfast.cmd"),
+        (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]fallingfast-brain.cmd"), "no Start menu entry"),
         (lambda t: t["Shortcut"][0].update(Directory_="DesktopFolder"), "no Start menu entry"),
         (lambda t: t["Environment"][0].update(Value="[INSTALLFOLDER]"), "PATH"),
         (lambda t: t["InstallUISequence"].pop(), "ExitDialog"),
@@ -183,7 +183,7 @@ def test_the_client_must_not_need_the_visual_cpp_runtime():
 
 
 def test_the_command_line_exits_1_and_names_the_dll(tmp_path):
-    exe = tmp_path / "freefall-windows.exe"
+    exe = tmp_path / "fallingfast-windows.exe"
     exe.write_bytes(pe(["kernel32.dll", "VCRUNTIME140.dll"]))
     done = subprocess.run(
         [sys.executable, "-I", str(ROOT / "scripts/ci/check_msi.py"), "imports", str(exe)],
@@ -322,6 +322,6 @@ def test_the_build_links_the_c_runtime_in_and_checks_the_client():
     flags = re.search(r'\$env:RUSTFLAGS = "([^"]*)"', script).group(1)
     assert "-C target-feature=+crt-static" in flags
     copied = script.index('-Destination (Join-Path $Stage "bin")')
-    check = script.index('check_msi.py") imports (Join-Path $Stage "bin\\freefall-windows.exe")')
+    check = script.index('check_msi.py") imports (Join-Path $Stage "bin\\fallingfast-windows.exe")')
     assert copied < check < script.index("4/4 MSI")
     assert 'throw "the client needs a Visual C++ runtime DLL' in script[check:]

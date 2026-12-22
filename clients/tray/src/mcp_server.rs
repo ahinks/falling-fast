@@ -1,5 +1,5 @@
 //! "Other AIs": the copy-paste setup text for MCP clients, and the optional
-//! HTTP server for other apps (`freefall mcp --http 127.0.0.1:8766`), a child
+//! HTTP server for other apps (`fallingfast mcp --http 127.0.0.1:8766`), a child
 //! of the tray that stops with it.
 //!
 //! The server's bearer token is 64 hex characters from the OS random source.
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 /// The HTTP server's port.
 pub const PORT: u16 = 8766;
 /// Keyring account of the token.
-pub const TOKEN_ACCOUNT: &str = "FREEFALL_MCP_TOKEN";
+pub const TOKEN_ACCOUNT: &str = "FALLINGFAST_MCP_TOKEN";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum McpError {
@@ -56,24 +56,26 @@ pub fn new_token() -> String {
     try_new_token().expect("the OS random source")
 }
 
-/// The installed command line that `mcp` follows: `/usr/bin/freefall`. On
-/// Windows it is the bundled Python itself, not `bin\freefall.cmd`: many MCP
+/// The installed command line that `mcp` follows: `/usr/bin/fallingfast`. On
+/// Windows it is the bundled Python itself, not `bin\fallingfast.cmd`: many MCP
 /// clients cannot start a batch file.
-pub fn installed_freefall() -> Vec<String> {
+pub fn installed_fallingfast() -> Vec<String> {
     if cfg!(windows) {
         let python = crate::brain::bundled_python().display().to_string();
-        [python.as_str(), "-I", "-B", "-m", "freefall.cli"]
+        [python.as_str(), "-I", "-B", "-m", "fallingfast.cli"]
             .map(str::to_owned)
             .to_vec()
     } else {
-        vec!["/usr/bin/freefall".into()]
+        vec!["/usr/bin/fallingfast".into()]
     }
 }
 
 /// The manual's block for `client` ("Use it from other agents (MCP)"), with
-/// the installed command line in place of the bare `freefall`.
-pub fn snippet(client: McpClient, freefall: &[String]) -> String {
-    let (program, leading) = freefall.split_first().map_or(("freefall", &[][..]), |(p, l)| (p, l));
+/// the installed command line in place of the bare `fallingfast`.
+pub fn snippet(client: McpClient, fallingfast: &[String]) -> String {
+    let (program, leading) = fallingfast
+        .split_first()
+        .map_or(("fallingfast", &[][..]), |(p, l)| (p, l));
     let command = serde_json::to_string(program).unwrap_or_default();
     let args: Vec<&str> = leading.iter().map(String::as_str).chain(["mcp"]).collect();
     let list = args
@@ -88,16 +90,16 @@ pub fn snippet(client: McpClient, freefall: &[String]) -> String {
             } else {
                 program.to_owned()
             };
-            format!("claude mcp add freefall -- {program} {}", args.join(" "))
+            format!("claude mcp add fallingfast -- {program} {}", args.join(" "))
         }
-        McpClient::Codex => format!("[mcp_servers.freefall]\ncommand = {command}\nargs = [{list}]"),
+        McpClient::Codex => format!("[mcp_servers.fallingfast]\ncommand = {command}\nargs = [{list}]"),
         McpClient::Cursor => {
-            format!("{{ \"mcpServers\": {{ \"freefall\": {{ \"command\": {command}, \"args\": [{list}] }} }} }}")
+            format!("{{ \"mcpServers\": {{ \"fallingfast\": {{ \"command\": {command}, \"args\": [{list}] }} }} }}")
         }
     }
 }
 
-/// The running `freefall mcp --http` child. Dropping it stops it.
+/// The running `fallingfast mcp --http` child. Dropping it stops it.
 pub struct McpServer {
     child: Child,
     /// Held open: the server quits when it closes (we stop, or crash), so a
@@ -109,21 +111,21 @@ pub struct McpServer {
 impl McpServer {
     /// Starts the server on port 8766 and waits (up to 15 s) until it
     /// listens: off the GUI thread.
-    pub fn start(freefall: &[String], token: &str) -> Result<McpServer, McpError> {
-        Self::start_on(freefall, token, PORT)
+    pub fn start(fallingfast: &[String], token: &str) -> Result<McpServer, McpError> {
+        Self::start_on(fallingfast, token, PORT)
     }
 
     /// As `start`, on another port (tests).
-    pub fn start_on(freefall: &[String], token: &str, port: u16) -> Result<McpServer, McpError> {
+    pub fn start_on(fallingfast: &[String], token: &str, port: u16) -> Result<McpServer, McpError> {
         // Loopback only: the address is fixed here, not taken from a setting.
         match TcpListener::bind(("127.0.0.1", port)) {
             Ok(free) => drop(free),
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => return Err(McpError::PortInUse(port)),
             Err(e) => return Err(McpError::Failed(format!("Could not use port {port}: {e}"))),
         }
-        let (program, leading) = freefall
-            .split_first()
-            .ok_or_else(|| McpError::Failed("Could not find the freefall command. Reinstall Falling Fast.".into()))?;
+        let (program, leading) = fallingfast.split_first().ok_or_else(|| {
+            McpError::Failed("Could not find the fallingfast command. Reinstall Falling Fast.".into())
+        })?;
         let mut cmd = Command::new(program);
         // The user's shell must not steer the server the app starts.
         for name in crate::settings::MANAGED_ENV {
@@ -131,8 +133,8 @@ impl McpServer {
         }
         cmd.args(leading)
             .args(["mcp", "--http", &format!("127.0.0.1:{port}")])
-            .env("FREEFALL_MCP_TOKEN", token)
-            .env("FREEFALL_EXIT_WITH_APP", "1")
+            .env("FALLINGFAST_MCP_TOKEN", token)
+            .env("FALLINGFAST_EXIT_WITH_APP", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -208,8 +210,7 @@ mod tests {
     /// The manual's code block that follows `heading`, minus its fences.
     fn manual_block(after: &str) -> String {
         let manual =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/freefall-manual.md"))
-                .unwrap();
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/manual.md")).unwrap();
         let rest = &manual[manual.find("## Use it from other agents (MCP)").unwrap()..];
         let rest = &rest[rest.find(after).unwrap()..];
         let start = rest.find("```").unwrap();
@@ -220,36 +221,36 @@ mod tests {
 
     #[test]
     fn snippets_match_the_manual_with_the_installed_path() {
-        let path = &line(&["/usr/bin/freefall"]);
+        let path = &line(&["/usr/bin/fallingfast"]);
         assert_eq!(
             snippet(McpClient::ClaudeCode, path),
-            manual_block("Claude Code:").replace("-- freefall mcp", "-- /usr/bin/freefall mcp")
+            manual_block("Claude Code:").replace("-- fallingfast mcp", "-- /usr/bin/fallingfast mcp")
         );
         assert_eq!(
             snippet(McpClient::Codex, path),
-            manual_block("Codex (").replace("command = \"freefall\"", "command = \"/usr/bin/freefall\"")
+            manual_block("Codex (").replace("command = \"fallingfast\"", "command = \"/usr/bin/fallingfast\"")
         );
         assert_eq!(
             snippet(McpClient::Cursor, path),
-            manual_block("Cursor (").replace("\"command\": \"freefall\"", "\"command\": \"/usr/bin/freefall\"")
+            manual_block("Cursor (").replace("\"command\": \"fallingfast\"", "\"command\": \"/usr/bin/fallingfast\"")
         );
     }
 
     #[test]
     fn a_windows_path_is_quoted_and_escaped_for_each_client() {
-        let python = r"C:\Program Files\Freefall\brain\python\python.exe";
-        let command = &line(&[python, "-I", "-B", "-m", "freefall.cli"]);
+        let python = r"C:\Program Files\FallingFast\brain\python\python.exe";
+        let command = &line(&[python, "-I", "-B", "-m", "fallingfast.cli"]);
         assert_eq!(
             snippet(McpClient::ClaudeCode, command),
-            format!(r#"claude mcp add freefall -- "{python}" -I -B -m freefall.cli mcp"#)
+            format!(r#"claude mcp add fallingfast -- "{python}" -I -B -m fallingfast.cli mcp"#)
         );
         let codex: toml::Value = toml::from_str(&snippet(McpClient::Codex, command)).unwrap();
         let cursor: serde_json::Value = serde_json::from_str(&snippet(McpClient::Cursor, command)).unwrap();
-        let args = ["-I", "-B", "-m", "freefall.cli", "mcp"];
-        let codex = &codex["mcp_servers"]["freefall"];
+        let args = ["-I", "-B", "-m", "fallingfast.cli", "mcp"];
+        let codex = &codex["mcp_servers"]["fallingfast"];
         assert_eq!(codex["command"].as_str(), Some(python));
         assert_eq!(codex["args"], toml::Value::from(args.to_vec()));
-        let cursor = &cursor["mcpServers"]["freefall"];
+        let cursor = &cursor["mcpServers"]["fallingfast"];
         assert_eq!(cursor["command"], python);
         assert_eq!(cursor["args"], serde_json::json!(args));
     }
@@ -258,15 +259,15 @@ mod tests {
         words.iter().map(|w| (*w).to_owned()).collect()
     }
 
-    /// A stand-in for `freefall mcp --http HOST:PORT`: serves on that address,
+    /// A stand-in for `fallingfast mcp --http HOST:PORT`: serves on that address,
     /// answers 200 to the right bearer token and 401 to anything else, and
     /// records its argument list and the address it bound.
-    const FAKE_FREEFALL: &str = r#"#!/usr/bin/env python3
+    const FAKE_FALLINGFAST: &str = r#"#!/usr/bin/env python3
 import os, socket, sys
 args = sys.argv[1:]
 assert args[:2] == ["mcp", "--http"], args
 host, port = args[2].rsplit(":", 1)
-token = os.environ["FREEFALL_MCP_TOKEN"]
+token = os.environ["FALLINGFAST_MCP_TOKEN"]
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind((host, int(port)))
@@ -274,7 +275,7 @@ s.listen()
 import threading
 threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "seen.txt"), "w") as f:
-    f.write(repr((args, s.getsockname(), os.environ.get("FREEFALL_EXIT_WITH_APP"), os.environ.get("FREEFALL_DEXTER_URL"))))
+    f.write(repr((args, s.getsockname(), os.environ.get("FALLINGFAST_EXIT_WITH_APP"), os.environ.get("FALLINGFAST_DEXTER_URL"))))
 while True:
     c, _ = s.accept()
     data = c.recv(4096).decode("latin-1")
@@ -284,11 +285,11 @@ while True:
 "#;
 
     fn fake(name: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("freefall-mcp-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fallingfast-mcp-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("freefall");
-        std::fs::write(&script, FAKE_FREEFALL).unwrap();
+        let script = dir.join("fallingfast");
+        std::fs::write(&script, FAKE_FALLINGFAST).unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         (dir, script)
@@ -394,7 +395,7 @@ while True:
 
     #[test]
     fn a_missing_command_says_so() {
-        let Err(error) = McpServer::start_on(&line(&["/nonexistent/freefall"]), &new_token(), free_port()) else {
+        let Err(error) = McpServer::start_on(&line(&["/nonexistent/fallingfast"]), &new_token(), free_port()) else {
             panic!("no command, no server");
         };
         assert!(error.to_string().contains("Reinstall Falling Fast"), "{error}");

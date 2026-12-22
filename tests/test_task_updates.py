@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from freefall.config import Config
-from freefall.live.agent import LiveAgent
-from freefall.server.session import Session
+from fallingfast.config import Config
+from fallingfast.live.agent import LiveAgent
+from fallingfast.server.session import Session
 
 
 def app_fields(mcp):

@@ -16,7 +16,7 @@ def test_the_checksums_match_the_files_next_to_the_pkgbuild():
     sources, sums = words("source"), words("sha256sums")
     assert len(sources) == len(sums)
     local = {s: h for s, h in zip(sources, sums, strict=True) if "::" not in s}
-    assert set(local) == {"freefall.sh", "freefall-brain.sh", "freefall.desktop", "freefall-tray.desktop"}
+    assert set(local) == {"fallingfast.sh", "fallingfast-brain.sh", "fallingfast.desktop", "fallingfast-tray.desktop"}
     # A Windows checkout may have CRLF; makepkg runs on Linux and sees LF.
     content = {s: (ARCH / s).read_bytes().replace(b"\r\n", b"\n") for s in local}
     assert local == {s: hashlib.sha256(c).hexdigest() for s, c in content.items()}

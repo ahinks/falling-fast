@@ -18,10 +18,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::desktop::qobject::QObject;
-use freefall_client_core::backend::{Accessibility, AxAction, Capture, Input};
-use freefall_client_core::plan::PlannedEvent;
-use freefall_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
-use freefall_client_core::protocol::{AxElement, Mode};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Capture, Input};
+use fallingfast_client_core::plan::PlannedEvent;
+use fallingfast_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
+use fallingfast_client_core::protocol::{AxElement, Mode};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -81,7 +81,7 @@ pub fn drive_picked() {
 fn wayland() -> bool {
     #[cfg(target_os = "linux")]
     {
-        freefall_linux::tray::display_server() == freefall_linux::display::DisplayServer::Wayland
+        fallingfast_linux::tray::display_server() == fallingfast_linux::display::DisplayServer::Wayland
     }
     #[cfg(not(target_os = "linux"))]
     {

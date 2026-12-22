@@ -31,12 +31,12 @@ screen, so nothing below counts as working until someone has ticked it.
 - [ ] Hold it, switch windows, then let go. Expect: listening still ends.
 - [ ] Hold it for more than two minutes. Expect: it stops at 120 seconds by itself.
 - [ ] Turn spoken replies on and ask something. Expect: the desktop's voice reads the reply; Stop silences it.
-- [ ] Save a key in Settings, quit, start again. Expect: the key is still there (KWallet or Windows Credential Manager) and never appears in `~/.freefall` or the settings file.
+- [ ] Save a key in Settings, quit, start again. Expect: the key is still there (KWallet or Windows Credential Manager) and never appears in `~/.fallingfast` or the settings file.
 
 ## 3. A first request, Dry run and Guide (10 minutes)
 
 - [ ] Wayland: send a request that needs the screen. Expect: Plasma's screen sharing dialog, once.
-- [ ] Quit, start, ask again. Expect: no dialog. Delete `~/.config/freefall/portal-tokens.toml` and the dialog comes back.
+- [ ] Quit, start, ask again. Expect: no dialog. Delete `~/.config/fallingfast/portal-tokens.toml` and the dialog comes back.
 - [ ] Revoke the share in Plasma's settings, ask again. Expect: the dialog, not an error.
 - [ ] Guide: "show me where to change the wallpaper". Expect: the drop flies to the right spot; ink lands where it should on **each** screen, also with mixed scaling.
 - [ ] Click through the drop and the ink. Expect: the window underneath gets the click.

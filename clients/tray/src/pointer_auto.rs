@@ -2,7 +2,7 @@
 //! the fastest one that is quick enough, else none (the planner then aims its
 //! own clicks).
 //!
-//! Each candidate is timed by the brain's own command line, `freefall.cli
+//! Each candidate is timed by the brain's own command line, `fallingfast.cli
 //! pointer-time --url URL`, run in parallel with a time limit; its key comes
 //! from the keyring into the child's environment only.
 //!
@@ -205,10 +205,10 @@ fn time_one(command: &[String], secrets: &Secrets, candidate: &Candidate, timeou
     let key = secrets.get(&dexter_key_account(&candidate.name))?;
     let mut env = Vec::new();
     if candidate.allow_cleartext {
-        env.push(("FREEFALL_DEXTER_ALLOW_CLEARTEXT".to_owned(), "1".to_owned()));
+        env.push(("FALLINGFAST_DEXTER_ALLOW_CLEARTEXT".to_owned(), "1".to_owned()));
     }
     if let Some(key) = key.filter(|k| !k.is_empty()) {
-        env.push(("FREEFALL_DEXTER_KEY".to_owned(), key));
+        env.push(("FALLINGFAST_DEXTER_KEY".to_owned(), key));
     }
     run_timing(command, &["--url", &candidate.url], &env, timeout)
 }
@@ -402,21 +402,21 @@ mod tests {
 
     #[test]
     fn the_local_pointer_is_timed_with_its_spec_and_its_server_address() {
-        let dir = std::env::temp_dir().join(format!("freefall-local-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fallingfast-local-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("fake.py"),
             r#"
 import os, sys
 spec = sys.argv[sys.argv.index("--pointer") + 1]
-ok = spec == "vlm:ollama:qwen3-vl:2b-instruct" and os.environ.get("FREEFALL_OLLAMA_BASE_URL") == "http://box:11434"
-ok = ok and "FREEFALL_POINTER" not in os.environ
+ok = spec == "vlm:ollama:qwen3-vl:2b-instruct" and os.environ.get("FALLINGFAST_OLLAMA_BASE_URL") == "http://box:11434"
+ok = ok and "FALLINGFAST_POINTER" not in os.environ
 print('{"ms": 1100.0}' if ok else '{"ms": 99999}')
 "#,
         )
         .unwrap();
         let command = vec!["python3".to_owned(), dir.join("fake.py").display().to_string()];
-        let env = vec![("FREEFALL_OLLAMA_BASE_URL".to_owned(), "http://box:11434".to_owned())];
+        let env = vec![("FALLINGFAST_OLLAMA_BASE_URL".to_owned(), "http://box:11434".to_owned())];
         let got = time_local(&command, QWEN, &env, Duration::from_secs(5));
         assert_eq!(got, Ok(1100.0));
         let _ = std::fs::remove_dir_all(dir);
@@ -459,9 +459,9 @@ if "fast" in url:
 elif "slow" in url:
     time.sleep(30)
 elif "key" in url:
-    print('{"ms": %d}' % (100 if os.environ.get("FREEFALL_DEXTER_KEY") == "k-0123456789" else 9000))
+    print('{"ms": %d}' % (100 if os.environ.get("FALLINGFAST_DEXTER_KEY") == "k-0123456789" else 9000))
 elif "clear" in url:
-    print('{"ms": %d}' % (100 if os.environ.get("FREEFALL_DEXTER_ALLOW_CLEARTEXT") == "1" else 9000))
+    print('{"ms": %d}' % (100 if os.environ.get("FALLINGFAST_DEXTER_ALLOW_CLEARTEXT") == "1" else 9000))
 else:
     print("error: cannot reach " + url, file=sys.stderr)
     sys.exit(1)
@@ -469,7 +469,7 @@ else:
 
     #[test]
     fn timing_runs_each_candidate_in_parallel_and_reports_failures() {
-        let dir = std::env::temp_dir().join(format!("freefall-auto-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fallingfast-auto-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("fake.py"), FAKE).unwrap();
         let command = vec!["python3".to_owned(), dir.join("fake.py").display().to_string()];

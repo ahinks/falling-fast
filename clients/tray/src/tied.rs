@@ -53,7 +53,7 @@ mod imp {
         SPAWNER.get_or_init(|| {
             let (tx, rx) = channel::<Job>();
             std::thread::Builder::new()
-                .name("freefall-spawner".into())
+                .name("fallingfast-spawner".into())
                 .spawn(move || {
                     for (mut cmd, reply) in rx {
                         let _ = reply.send(cmd.spawn());
@@ -115,7 +115,7 @@ mod imp {
     fn warn_once(why: &str) {
         static WARNED: AtomicBool = AtomicBool::new(false);
         if !WARNED.swap(true, Ordering::SeqCst) {
-            eprintln!("freefall-tray: helpers may outlive a crash of the app: {why}");
+            eprintln!("fallingfast-tray: helpers may outlive a crash of the app: {why}");
         }
     }
 
@@ -204,7 +204,7 @@ mod tests {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
-    const ROLE: &str = "FREEFALL_TIED_TEST_PARENT";
+    const ROLE: &str = "FALLINGFAST_TIED_TEST_PARENT";
 
     fn alive(pid: u32) -> bool {
         // Gone, or a zombie nobody reaped yet: either way it no longer runs.

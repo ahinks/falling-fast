@@ -13,12 +13,12 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from freefall import instant
-from freefall.commands import Command, Rejected, parse_line
-from freefall.config import Config
-from freefall.safety.gate import SafetyGate
-from freefall.server import Hub
-from freefall.server.session import HEADER
+from fallingfast import instant
+from fallingfast.commands import Command, Rejected, parse_line
+from fallingfast.config import Config
+from fallingfast.safety.gate import SafetyGate
+from fallingfast.server import Hub
+from fallingfast.server.session import HEADER
 from brain_host import as_brain_host
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
@@ -34,7 +34,7 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
         ("scroll up a lot", "scroll", dict(dy=-960)),
         ("please scroll down.", "scroll", dict(dy=360)),
         ("Hey Falling Fast, scroll down", "scroll", dict(dy=360)),
-        ("hey freefall, scroll down", "scroll", dict(dy=360)),
+        ("hey fallingfast, scroll down", "scroll", dict(dy=360)),
         ("Scroll down a full page", "scroll", dict(pages=1.0, dy=0)),
         ("scroll down a page", "scroll", dict(pages=1.0)),
         ("scroll up one whole screen", "scroll", dict(pages=-1.0)),
@@ -308,7 +308,7 @@ class NoNetwork:
         monkeypatch.setattr(socket.socket, "connect", connect)
         monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
         monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-        monkeypatch.setattr("freefall.server.session.get_provider", no_model)
+        monkeypatch.setattr("fallingfast.server.session.get_provider", no_model)
 
 
 @asynccontextmanager
@@ -558,7 +558,7 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         built.append(args[0])
         return Planner()
 
-    monkeypatch.setattr("freefall.server.session.get_provider", provider)
+    monkeypatch.setattr("fallingfast.server.session.get_provider", provider)
     monkeypatch.setenv(
         "OPENAI_API_KEY", "test-key"
     )  # stand-in planner: no real key, but a task's start checks that one is set (missing_key)

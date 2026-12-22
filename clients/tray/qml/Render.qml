@@ -1,4 +1,4 @@
-// `freefall-tray --render <popover|activity|settings|overlay> <light|dark> <background.png>
+// `fallingfast-tray --render <popover|activity|settings|overlay> <light|dark> <background.png>
 // <out.png> [peak] [blur]`: the popover, the Settings window (every section
 // open), or the overlay's pieces (drops in
 // three states with labels and bubbles, a confirm pill, ink), over a

@@ -1,4 +1,4 @@
-#include "freefall-tray/src/desktop.h"
+#include "fallingfast-tray/src/desktop.h"
 
 #include <QtCore/QRect>
 #include <QtGui/QGuiApplication>
@@ -8,12 +8,12 @@
 #include <algorithm>
 #include <cmath>
 
-#ifdef FREEFALL_KWINDOWSYSTEM
+#ifdef FALLINGFAST_KWINDOWSYSTEM
 #include <KWindowEffects>
 #include <KWindowSystem>
 #endif
 
-namespace freefall {
+namespace fallingfast {
 
 namespace {
 
@@ -45,7 +45,7 @@ QString desktopPlatformName()
 
 bool desktopKWinBlur()
 {
-#ifdef FREEFALL_KWINDOWSYSTEM
+#ifdef FALLINGFAST_KWINDOWSYSTEM
   const QString platform = QGuiApplication::platformName();
   if (!platform.startsWith(QLatin1String("wayland")) && platform != QLatin1String("xcb")) {
     return false;
@@ -58,7 +58,7 @@ bool desktopKWinBlur()
 
 bool desktopBlurBehind(QObject* object, double x, double y, double w, double h, double radius)
 {
-#ifdef FREEFALL_KWINDOWSYSTEM
+#ifdef FALLINGFAST_KWINDOWSYSTEM
   auto* window = qobject_cast<QWindow*>(object);
   if (!window) {
     return false;
@@ -95,7 +95,7 @@ void desktopActivate(QObject* object, const QString& token)
   if (!window) {
     return;
   }
-#ifdef FREEFALL_KWINDOWSYSTEM
+#ifdef FALLINGFAST_KWINDOWSYSTEM
   if (!token.isEmpty()) {
     KWindowSystem::setCurrentXdgActivationToken(token);
   }
@@ -105,7 +105,7 @@ void desktopActivate(QObject* object, const QString& token)
   window->show();
   window->raise();
   window->requestActivate();
-#ifdef FREEFALL_KWINDOWSYSTEM
+#ifdef FALLINGFAST_KWINDOWSYSTEM
   if (!token.isEmpty()) {
     KWindowSystem::activateWindow(window);
   }

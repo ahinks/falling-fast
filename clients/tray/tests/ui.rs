@@ -10,22 +10,22 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::ClientConfig;
-use freefall_client_core::backend::{Accessibility, Capture, Frame};
-use freefall_client_core::fakes::{FIXTURE_JPEG, FIXTURE_SIZE, FakeAccessibility, FakeProbe};
-use freefall_client_core::privacy::{CapturePlan, CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::{DisplayInfo, Mode};
-use freefall_client_core::safety::ConfirmPolicy;
-use freefall_tray::assistant::{AssistantHandle, leased_backends};
-use freefall_tray::brain::BrainSupervisor;
-use freefall_tray::capture::SharedCapture;
-use freefall_tray::coordinator::{ALL_BUSY, AUTO_CLOSE_S, AssistantId, QUEUE_FULL};
-use freefall_tray::launch::{self, Backends};
-use freefall_tray::lease::{Lease, shared_input};
-use freefall_tray::overlay::{QtScreen, screens};
-use freefall_tray::secrets::Secrets;
-use freefall_tray::settings::Settings;
-use freefall_tray::ui::{
+use fallingfast_client_core::ClientConfig;
+use fallingfast_client_core::backend::{Accessibility, Capture, Frame};
+use fallingfast_client_core::fakes::{FIXTURE_JPEG, FIXTURE_SIZE, FakeAccessibility, FakeProbe};
+use fallingfast_client_core::privacy::{CapturePlan, CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::{DisplayInfo, Mode};
+use fallingfast_client_core::safety::ConfirmPolicy;
+use fallingfast_tray::assistant::{AssistantHandle, leased_backends};
+use fallingfast_tray::brain::BrainSupervisor;
+use fallingfast_tray::capture::SharedCapture;
+use fallingfast_tray::coordinator::{ALL_BUSY, AUTO_CLOSE_S, AssistantId, QUEUE_FULL};
+use fallingfast_tray::launch::{self, Backends};
+use fallingfast_tray::lease::{Lease, shared_input};
+use fallingfast_tray::overlay::{QtScreen, screens};
+use fallingfast_tray::secrets::Secrets;
+use fallingfast_tray::settings::Settings;
+use fallingfast_tray::ui::{
     Assistants, BRAIN_DISCONNECTED, Card, DRIVE_NEEDS_FULL_SCREEN, INK_HOLD_S, NO_APP_CHOSEN, OverlayView, SessionSpec,
     Spawn, Target,
 };
@@ -286,7 +286,7 @@ impl Harness {
         let (url, log, stream, spawn_lease) = (url.to_string(), opened.clone(), screen.clone(), lease.clone());
         let spawn: Spawn = Box::new(move |id, spec| {
             log.lock().expect("log").push((id, spec.clone()));
-            let mut cfg = ClientConfig::new(&format!("freefall-tray/{}", env!("CARGO_PKG_VERSION")));
+            let mut cfg = ClientConfig::new(&format!("fallingfast-tray/{}", env!("CARGO_PKG_VERSION")));
             cfg.platform = Some("linux".into());
             cfg.confirm = ConfirmPolicy::Ask;
             cfg.mode = spec.mode;
@@ -362,13 +362,13 @@ fn own() -> (Box<dyn Accessibility>, Box<dyn ProcessProbe>) {
 /// Core's fake input is not `Send`. Nothing here posts input that matters.
 struct SendInput;
 
-impl freefall_client_core::backend::Input for SendInput {
+impl fallingfast_client_core::backend::Input for SendInput {
     fn name(&self) -> &'static str {
         "test"
     }
     fn post(
         &mut self,
-        _events: &[freefall_client_core::plan::PlannedEvent],
+        _events: &[fallingfast_client_core::plan::PlannedEvent],
         _mode: Mode,
         _target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
@@ -728,7 +728,7 @@ fn extra_assistants_close_after_their_countdown_and_the_x_closes_at_once() {
 // ------------------------------------------------------------------ the overlay
 
 /// One screen the size of the fixture frame, 1:1.
-fn one_screen() -> Vec<freefall_client_core::protocol::DisplayInfo> {
+fn one_screen() -> Vec<fallingfast_client_core::protocol::DisplayInfo> {
     let [w, h] = FIXTURE_SIZE;
     screens(
         &[QtScreen {
@@ -902,7 +902,7 @@ fn a_drop_without_a_place_on_any_screen_rests_on_the_primary_one() {
     };
     // The second screen is primary; the drop has no target yet.
     let qt = [screen(0.0, false), screen(w as f64, true)];
-    h.ui.set_screens(screens(&qt, "xcb"), freefall_tray::overlay::primary(&qt));
+    h.ui.set_screens(screens(&qt, "xcb"), fallingfast_tray::overlay::primary(&qt));
     let drop = h.ui.overlay().drops[0].clone();
     assert_eq!((drop.screen, drop.x), (Some(1), None), "rests on the primary screen");
 
@@ -993,7 +993,10 @@ fn the_app_starts_its_assistants_on_a_running_brain_with_the_fake_backends() {
     assert_eq!(launch::fake_capture_opens(), 1, "the task opened it");
     assert!(!brain.got("media.frame.meta").is_empty(), "a frame went out");
     let create = &brain.got("session.create")[0]["data"];
-    assert_eq!(create["client"], format!("freefall-tray/{}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        create["client"],
+        format!("fallingfast-tray/{}", env!("CARGO_PKG_VERSION"))
+    );
     assert_eq!(create["platform"], launch::PLATFORM);
     assert!(
         woken.load(std::sync::atomic::Ordering::Relaxed) > 0,

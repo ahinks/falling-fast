@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-WORK=${FREEFALL_PKG_WORK:-$(mktemp -d)}
+WORK=${FALLINGFAST_PKG_WORK:-$(mktemp -d)}
 mkdir -p "$WORK"
 startdir="$WORK/start"
 srcdir="$WORK/src"
@@ -85,8 +85,8 @@ echo "pkgver $ver"
 [[ $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+\.r[0-9]+\.g[0-9a-f]+$ ]] || fail "pkgver $ver"
 (set -e; cd "$srcdir"; prepare)
 (set -e; cd "$srcdir"; build)
-BIN="$srcdir/$_pkgname/clients/target/release/freefall-linux"
-TRAY="$srcdir/$_pkgname/clients/tray/target/release/freefall-tray"
+BIN="$srcdir/$_pkgname/clients/target/release/fallingfast-linux"
+TRAY="$srcdir/$_pkgname/clients/tray/target/release/fallingfast-tray"
 before=$(sha256sum "$BIN" "$TRAY")
 (set -e; cd "$srcdir"; check)
 [ "$(sha256sum "$BIN" "$TRAY")" = "$before" ] || fail "check() rebuilt a binary"
@@ -95,11 +95,11 @@ pass "check() left build()'s binaries alone"
 
 echo "== layout"
 P="$pkgdir"
-for f in usr/bin/freefall usr/bin/freefall-brain usr/bin/freefall-linux usr/bin/freefall-tray opt/freefall/python/bin/python3; do
+for f in usr/bin/fallingfast usr/bin/fallingfast-brain usr/bin/fallingfast-linux usr/bin/fallingfast-tray opt/fallingfast/python/bin/python3; do
   [ -x "$P/$f" ] || fail "$f missing or not executable"
 done
-for f in usr/share/applications/freefall.desktop usr/share/applications/freefall-tray.desktop \
-  usr/share/icons/hicolor/scalable/apps/freefall.svg \
+for f in usr/share/applications/fallingfast.desktop usr/share/applications/fallingfast-tray.desktop \
+  usr/share/icons/hicolor/scalable/apps/fallingfast.svg \
   "usr/share/licenses/$pkgname/LICENSE"; do
   [ -f "$P/$f" ] || fail "$f missing"
 done
@@ -110,24 +110,24 @@ pass "desktop files are valid"
 
 # Qt Quick itself is loaded with the QML, so ldd does not list it: the self-test
 # below is what proves it.
-libs=$(ldd "$P/usr/bin/freefall-tray")
+libs=$(ldd "$P/usr/bin/fallingfast-tray")
 for lib in libQt6Qml libQt6Multimedia libQt6TextToSpeech libLayerShellQtInterface libKF6WindowSystem libpipewire; do
   grep -q "$lib" <<<"$libs" || fail "the tray app does not link $lib"
 done
 grep -q 'not found' <<<"$libs" && fail "the tray app misses libraries: $libs"
-[ "$(QT_QPA_PLATFORM=offscreen "$P/usr/bin/freefall-tray" --self-test 2>"$WORK/tray.log")" = ok ] \
-  || { cat "$WORK/tray.log"; fail "freefall-tray --self-test"; }
+[ "$(QT_QPA_PLATFORM=offscreen "$P/usr/bin/fallingfast-tray" --self-test 2>"$WORK/tray.log")" = ok ] \
+  || { cat "$WORK/tray.log"; fail "fallingfast-tray --self-test"; }
 pass "the tray app loads its UI and links Qt, LayerShellQt and KWindowSystem"
 
 LEAKS=$(grep -rlF --binary-files=text -e "$srcdir" -e "$WORK" "$P" || true)
 [ -z "$LEAKS" ] || fail "build paths in: $LEAKS"
 pass "no build paths in the package"
 
-SITE=$(echo "$P"/opt/freefall/python/lib/python3*/site-packages)
-compgen -G "$SITE/freefall/__pycache__/*.pyc" >/dev/null || fail "no compiled bytecode for the brain"
+SITE=$(echo "$P"/opt/fallingfast/python/lib/python3*/site-packages)
+compgen -G "$SITE/fallingfast/__pycache__/*.pyc" >/dev/null || fail "no compiled bytecode for the brain"
 pass "bytecode shipped"
 
-if ldd "$P/opt/freefall/python/bin/python3" | grep -q '/usr/lib.*libpython'; then
+if ldd "$P/opt/fallingfast/python/bin/python3" | grep -q '/usr/lib.*libpython'; then
   fail "standalone python links the system libpython"
 fi
 pass "python is the standalone one"
@@ -135,8 +135,8 @@ pass "python is the standalone one"
 # sounddevice starts PortAudio when imported. Without a sound server (CI, a
 # container) that fails after the library loaded, which is all this checks; a
 # missing module or library still fails here.
-"$P/opt/freefall/python/bin/python3" -I -B - <<'PY' || fail "brain imports"
-import freefall, mcp, PIL
+"$P/opt/fallingfast/python/bin/python3" -I -B - <<'PY' || fail "brain imports"
+import fallingfast, mcp, PIL
 try:
     import sounddevice
 except Exception as e:
@@ -147,52 +147,52 @@ PY
 pass "brain, voice and MCP import"
 
 # --help prints the usage and exits 2.
-help=$("$P/usr/bin/freefall-linux" --help 2>&1 || true)
+help=$("$P/usr/bin/fallingfast-linux" --help 2>&1 || true)
 grep -q -- '--private' <<<"$help" || fail "client --help: $help"
-ldd "$P/usr/bin/freefall-linux" | grep -q libpipewire || fail "client built without PipeWire"
+ldd "$P/usr/bin/fallingfast-linux" | grep -q libpipewire || fail "client built without PipeWire"
 pass "client runs and links PipeWire"
 
 if [ "$SMOKE" = 1 ]; then
   echo "== smoke"
-  # The launchers look for /opt/freefall and /usr/bin; point them at the stage.
-  export FREEFALL_PREFIX="$P"
-  export FREEFALL_PROVIDER=fake:demo FREEFALL_DECIDER=fake FREEFALL_STT=fake:search
+  # The launchers look for /opt/fallingfast and /usr/bin; point them at the stage.
+  export FALLINGFAST_PREFIX="$P"
+  export FALLINGFAST_PROVIDER=fake:demo FALLINGFAST_DECIDER=fake FALLINGFAST_STT=fake:search
   export HOME="$WORK/home"
   mkdir -p "$HOME"
   port_open() { (exec 3<>/dev/tcp/127.0.0.1/8765) 2>/dev/null; }
   port_open && fail "something already listens on 8765; stop it first"
 
-  (cd / && "$P/usr/bin/freefall-brain" --help) | grep -q serve || fail "freefall-brain --help from /"
-  pass "freefall-brain runs from any folder"
+  (cd / && "$P/usr/bin/fallingfast-brain" --help) | grep -q serve || fail "fallingfast-brain --help from /"
+  pass "fallingfast-brain runs from any folder"
 
-  "$P/usr/bin/freefall" mcp --help | grep -q -- --http || fail "freefall mcp does not reach the brain's MCP server"
-  pass "freefall mcp is the brain's MCP server"
+  "$P/usr/bin/fallingfast" mcp --help | grep -q -- --http || fail "fallingfast mcp does not reach the brain's MCP server"
+  pass "fallingfast mcp is the brain's MCP server"
 
-  out=$("$P/usr/bin/freefall" --fake --text "show me a dry run" --seconds 5 2>&1) || { echo "$out"; fail "freefall --fake"; }
-  grep -q "brain verified" <<<"$out" || { echo "$out"; fail "the brain freefall starts is not proven to the client"; }
+  out=$("$P/usr/bin/fallingfast" --fake --text "show me a dry run" --seconds 5 2>&1) || { echo "$out"; fail "fallingfast --fake"; }
+  grep -q "brain verified" <<<"$out" || { echo "$out"; fail "the brain fallingfast starts is not proven to the client"; }
   sleep 0.5
   port_open && fail "brain still running after the client exited"
-  pass "freefall starts the brain, runs the client, stops the brain"
+  pass "fallingfast starts the brain, runs the client, stops the brain"
 
-  "$P/usr/bin/freefall" brain >"$WORK/brain.log" 2>&1 &
+  "$P/usr/bin/fallingfast" brain >"$WORK/brain.log" 2>&1 &
   OUTER=$!
   for _ in $(seq 100); do port_open && break; sleep 0.1; done
   port_open || fail "standalone brain did not listen"
-  "$P/usr/bin/freefall" --fake --text "reuse" --seconds 3 >/dev/null 2>&1 || fail "client against a running brain"
-  [ "$(pgrep -fc 'freefall-brain.* serve')" -le 1 ] || fail "a second brain started"
+  "$P/usr/bin/fallingfast" --fake --text "reuse" --seconds 3 >/dev/null 2>&1 || fail "client against a running brain"
+  [ "$(pgrep -fc 'fallingfast-brain.* serve')" -le 1 ] || fail "a second brain started"
   kill "$OUTER"; wait "$OUTER" 2>/dev/null || true
   pass "a running brain is reused"
 
-  out=$(printf 'first task\nsecond task\n\n' | script -qec "$P/usr/bin/freefall --fake" /dev/null 2>&1) || { echo "$out"; fail "interactive freefall"; }
+  out=$(printf 'first task\nsecond task\n\n' | script -qec "$P/usr/bin/fallingfast --fake" /dev/null 2>&1) || { echo "$out"; fail "interactive fallingfast"; }
   [ "$(grep -c 'say: This is a dry run' <<<"$out")" = 2 ] || { echo "$out"; fail "interactive: expected two tasks run"; }
   sleep 0.5
   port_open && fail "brain still running after the interactive session"
   pass "in a terminal it asks until an empty line, then stops the brain"
 
   # A config file the brain cannot read stops it at startup.
-  mkdir -p "$WORK/badhome/.config/freefall"
-  echo 'not = = toml' >"$WORK/badhome/.config/freefall/config.toml"
-  if HOME="$WORK/badhome" "$P/usr/bin/freefall" --fake --text x --seconds 2 >"$WORK/bad.log" 2>&1; then
+  mkdir -p "$WORK/badhome/.config/fallingfast"
+  echo 'not = = toml' >"$WORK/badhome/.config/fallingfast/config.toml"
+  if HOME="$WORK/badhome" "$P/usr/bin/fallingfast" --fake --text x --seconds 2 >"$WORK/bad.log" 2>&1; then
     fail "a broken brain config should fail"
   fi
   grep -q "the brain did not start" "$WORK/bad.log" || { cat "$WORK/bad.log"; fail "no clear error for a broken brain"; }

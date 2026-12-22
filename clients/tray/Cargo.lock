@@ -762,6 +762,68 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallingfast-client-core"
+version = "0.3.0"
+dependencies = [
+ "fallingfast-protocol",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "tungstenite",
+]
+
+[[package]]
+name = "fallingfast-linux"
+version = "0.3.0"
+dependencies = [
+ "fallingfast-client-core",
+ "jpeg-encoder",
+ "pipewire",
+ "serde",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
+name = "fallingfast-protocol"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fallingfast-tray"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "fallingfast-client-core",
+ "fallingfast-linux",
+ "fallingfast-windows",
+ "getrandom 0.4.4",
+ "keyring",
+ "libc",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+ "tungstenite",
+ "windows",
+]
+
+[[package]]
+name = "fallingfast-windows"
+version = "0.3.0"
+dependencies = [
+ "fallingfast-client-core",
+ "windows",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -778,68 +840,6 @@ name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
-
-[[package]]
-name = "freefall-client-core"
-version = "0.3.0"
-dependencies = [
- "freefall-protocol",
- "getrandom 0.4.4",
- "serde",
- "serde_json",
- "tungstenite",
-]
-
-[[package]]
-name = "freefall-linux"
-version = "0.3.0"
-dependencies = [
- "freefall-client-core",
- "jpeg-encoder",
- "pipewire",
- "serde",
- "x11rb",
- "zbus",
-]
-
-[[package]]
-name = "freefall-protocol"
-version = "0.3.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "freefall-tray"
-version = "0.1.0"
-dependencies = [
- "cxx",
- "cxx-qt",
- "cxx-qt-build",
- "cxx-qt-lib",
- "freefall-client-core",
- "freefall-linux",
- "freefall-windows",
- "getrandom 0.4.4",
- "keyring",
- "libc",
- "proptest",
- "serde",
- "serde_json",
- "sha2",
- "toml",
- "tungstenite",
- "windows",
-]
-
-[[package]]
-name = "freefall-windows"
-version = "0.3.0"
-dependencies = [
- "freefall-client-core",
- "windows",
-]
 
 [[package]]
 name = "futures-core"

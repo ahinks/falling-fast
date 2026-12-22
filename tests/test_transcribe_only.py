@@ -7,7 +7,7 @@ import json
 
 from test_server import HEADER, ack, client, send, until
 
-from freefall.providers.fake import FakeProvider
+from fallingfast.providers.fake import FakeProvider
 
 SPEECH = HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 1200  # a square wave, not silence
 SILENCE = HEADER.pack(2, 0, 1) + b"\x00\x00" * 4800
@@ -44,7 +44,7 @@ def test_transcribe_only_works_while_a_task_runs(monkeypatch):
             await release.wait()
             yield 'done "ok"'
 
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Slow())
+    monkeypatch.setattr("fallingfast.server.session.get_provider", lambda *_: Slow())
 
     async def run():
         async with client() as (ws, _):

@@ -1,19 +1,19 @@
-"""`freefall` on Windows: the brain and the client in one command.
+"""`fallingfast` on Windows: the brain and the client in one command.
 
-    freefall [client flags]   start the brain on 127.0.0.1:8765 unless one is
+    fallingfast [client flags]   start the brain on 127.0.0.1:8765 unless one is
                               running, then the client; the brain stops with it
-    freefall [flags]          in a terminal without --text: ask for tasks until
+    fallingfast [flags]          in a terminal without --text: ask for tasks until
                               an empty line
-    freefall brain [flags]    only the brain (serve, loopback)
-    freefall client [flags]   only the client
-    freefall mcp [flags]      the tools for other AIs (see the README)
-    freefall doctor | models | run | speech-model | update ...   the brain's other commands
+    fallingfast brain [flags]    only the brain (serve, loopback)
+    fallingfast client [flags]   only the client
+    fallingfast mcp [flags]      the tools for other AIs (see the README)
+    fallingfast doctor | models | run | speech-model | update ...   the brain's other commands
 
-Client flags: freefall-windows --help. Dry-run is the default mode; full
+Client flags: fallingfast-windows --help. Dry-run is the default mode; full
 screen is the default capture, --private APP binds one app instead.
 
 Installed by the MSI as brain\\launch.py and run by the bundled Python through
-bin\\freefall.cmd. Standard library only. FREEFALL_CLIENT and FREEFALL_PORT
+bin\\fallingfast.cmd. Standard library only. FALLINGFAST_CLIENT and FALLINGFAST_PORT
 are for tests.
 """
 
@@ -33,25 +33,25 @@ HOST = "127.0.0.1"
 START_TIMEOUT = 60.0
 # The owner handshake (clients/core/src/owner.rs): the brain we start serves
 # only a client that holds this token, and the client checks the brain has it.
-TOKEN_ENV = "FREEFALL_OWNER_TOKEN"
-BRAIN_ENV = "FREEFALL_OWNER_BRAIN"
+TOKEN_ENV = "FALLINGFAST_OWNER_TOKEN"
+BRAIN_ENV = "FALLINGFAST_OWNER_BRAIN"
 CLI = ("mcp", "doctor", "models", "run", "speech-model", "update")
 
 
 def port() -> int:
-    return int(os.environ.get("FREEFALL_PORT", "8765"))
+    return int(os.environ.get("FALLINGFAST_PORT", "8765"))
 
 
 def client_cmd(args: list[str]) -> list[str]:
-    exe = os.environ.get("FREEFALL_CLIENT") or str(
-        Path(__file__).resolve().parent.parent / "bin" / "freefall-windows.exe"
+    exe = os.environ.get("FALLINGFAST_CLIENT") or str(
+        Path(__file__).resolve().parent.parent / "bin" / "fallingfast-windows.exe"
     )
     return [exe, *args]
 
 
 def brain_cmd(args: list[str]) -> list[str]:
     # -I: ignore the user's PYTHON* variables and site-packages; -B: /Program Files is read-only.
-    return [sys.executable, "-I", "-B", "-m", "freefall.cli", "serve", "--host", HOST, "--port", str(port()), *args]
+    return [sys.executable, "-I", "-B", "-m", "fallingfast.cli", "serve", "--host", HOST, "--port", str(port()), *args]
 
 
 def listening() -> bool:
@@ -83,13 +83,13 @@ def start_brain() -> subprocess.Popen | None:
     os.environ[TOKEN_ENV] = secrets.token_hex(32)  # inherited by the brain and each client run
     os.environ[BRAIN_ENV] = brain_url()
     # --only-named-hosted: a key in the environment alone never picks a hosted
-    # safety checker or speech-to-text (as freefall.cmd and the client do).
+    # safety checker or speech-to-text (as fallingfast.cmd and the client do).
     brain = subprocess.Popen(brain_cmd(["--only-named-hosted"]))
     deadline = time.monotonic() + START_TIMEOUT
     while not listening():
         if brain.poll() is not None or time.monotonic() > deadline:
             stop(brain)
-            print("the brain did not start (try: freefall doctor)", file=sys.stderr)
+            print("the brain did not start (try: fallingfast doctor)", file=sys.stderr)
             return None
         time.sleep(0.1)
     return brain
@@ -111,11 +111,11 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["client"]:
         return subprocess.call(client_cmd(argv[1:]))
     if argv and argv[0] in CLI:
-        return subprocess.call([sys.executable, "-I", "-B", "-m", "freefall.cli", *argv])
+        return subprocess.call([sys.executable, "-I", "-B", "-m", "fallingfast.cli", *argv])
     if "--help" in argv or "-h" in argv:
         return subprocess.call(client_cmd(argv))
 
-    # In a terminal without --text (the Start Menu entry, or plain `freefall`):
+    # In a terminal without --text (the Start Menu entry, or plain `fallingfast`):
     # ask, run, ask again, so the window stays open to show what happened.
     interactive = "--text" not in argv and sys.stdin.isatty()
     args = with_brain_url(argv)

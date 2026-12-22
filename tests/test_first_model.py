@@ -5,18 +5,15 @@ and the brain. A model that failed a safety check is never a default."""
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
 
-from freefall import cli, first_model
-from freefall.config import Config, load_config
+from fallingfast import cli, first_model
+from fallingfast.config import Config, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL_CHOICE = ROOT / "app/Sources/FreefallCore/ModelChoice.swift"
-BRAIN_LAUNCH = ROOT / "app/Sources/FreefallCore/BrainLaunch.swift"
-PICKS = json.loads((ROOT / "src/freefall/model_picks.json").read_text())
+PICKS = json.loads((ROOT / "src/fallingfast/model_picks.json").read_text())
 
 
 def never() -> bool:
@@ -88,20 +85,6 @@ def test_vision_model_prefers_the_local_default_then_a_vision_name():
     assert first_model.vision_model(["llama3:8b", " "]) is None
 
 
-def test_the_app_uses_the_same_static_defaults_and_hints():
-    launch = BRAIN_LAUNCH.read_text()
-    for vendor, model in first_model.STATIC_DEFAULTS:
-        assert re.search(rf'vendor: "{vendor}".*?\n\s*defaultModel: "{re.escape(model)}"', launch), vendor
-    swift = MODEL_CHOICE.read_text()
-    hints = re.search(r"static let visionHints = \[(.*?)\]", swift, re.S).group(1)
-    assert tuple(re.findall(r'"([^"]+)"', hints)) == first_model.VISION_HINTS
-
-
-def test_the_app_bundle_carries_the_picks_file():
-    bundle = (ROOT / "app/scripts/bundle.sh").read_text()
-    assert "../src/freefall/model_picks.json" in bundle
-
-
 @pytest.fixture
 def empty_config(tmp_path):
     """No user config file: only what the test names."""
@@ -121,8 +104,8 @@ def no_keys(monkeypatch):
         "DEEPSEEK_API_KEY",
         "CLAUDE_API_KEY",
         "AI_GATEWAY_API_KEY",
-        "FREEFALL_PROVIDER",
-        "FREEFALL_PROVIDER",
+        "FALLINGFAST_PROVIDER",
+        "FALLINGFAST_PROVIDER",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -132,7 +115,7 @@ def test_a_brain_started_without_a_provider_never_picks_a_company(no_keys, empty
     step yet: an OpenAI key, a ChatGPT sign-in or a pulled Ollama model must
     not move the brain to that company. It stays on the default and says the
     default's key is missing."""
-    from freefall import accounts, server
+    from fallingfast import accounts, server
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(accounts, "check", lambda cli_: accounts.SIGNED_IN)

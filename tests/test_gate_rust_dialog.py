@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from freefall.commands import Command, element_dialog, parse_line
-from freefall.elements import parse_table
-from freefall.safety.gate import SafetyGate
-from freefall.tasks.routines import Step
+from fallingfast.commands import Command, element_dialog, parse_line
+from fallingfast.elements import parse_table
+from fallingfast.safety.gate import SafetyGate
+from fallingfast.tasks.routines import Step
 
 from test_gate_bypasses import run
 

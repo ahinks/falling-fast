@@ -6,7 +6,7 @@
 
 #include "rust/cxx.h"
 
-namespace freefall {
+namespace fallingfast {
 
 // A QApplication (Qt Widgets) behind the QGuiApplication interface, made with
 // the process's arguments. Closing the last window does not quit it.

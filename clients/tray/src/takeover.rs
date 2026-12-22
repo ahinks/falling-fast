@@ -16,11 +16,11 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::Input;
-use freefall_client_core::plan::PlannedEvent;
-use freefall_client_core::privacy::TargetBinding;
-use freefall_client_core::protocol::Mode;
-use freefall_client_core::safety::{TAKEOVER_MOVES, UserEvent, UserEventKind};
+use fallingfast_client_core::backend::Input;
+use fallingfast_client_core::plan::PlannedEvent;
+use fallingfast_client_core::privacy::TargetBinding;
+use fallingfast_client_core::protocol::Mode;
+use fallingfast_client_core::safety::{TAKEOVER_MOVES, UserEvent, UserEventKind};
 
 use crate::coordinator::AssistantId;
 use crate::lease::Lease;
@@ -187,11 +187,11 @@ impl Input for Tracked {
 mod tests {
     use std::time::Duration;
 
-    use freefall_client_core::backend::Backends;
-    use freefall_client_core::fakes;
-    use freefall_client_core::safety::ConfirmPolicy;
-    use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
-    use freefall_client_core::{Client, ClientConfig};
+    use fallingfast_client_core::backend::Backends;
+    use fallingfast_client_core::fakes;
+    use fallingfast_client_core::safety::ConfirmPolicy;
+    use fallingfast_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
+    use fallingfast_client_core::{Client, ClientConfig};
     use serde_json::{Value, json};
 
     use super::*;
@@ -270,7 +270,7 @@ mod tests {
         };
         let (client_end, brain_end) = mem_pair();
         let mut brain = Brain(brain_end);
-        let mut cfg = ClientConfig::new("freefall-tray/0.1.0");
+        let mut cfg = ClientConfig::new("fallingfast-tray/0.1.0");
         cfg.mode = Mode::Drive;
         cfg.drive_consent = true;
         cfg.confirm = ConfirmPolicy::Ask;
@@ -284,7 +284,7 @@ mod tests {
                 Vec::new()
             }
         }));
-        brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+        brain.say("session.created", json!({"session": "s_1", "brain": "fallingfast/0.2"}));
         client.start(Duration::from_secs(1)).expect("session");
         brain.expect("session.create");
         assert!(client.capture_once().expect("frame"));
@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn a_takeover_is_as_many_moves_as_the_session_needs() {
-        use freefall_client_core::safety::{Decision, InputArbiter};
+        use fallingfast_client_core::safety::{Decision, InputArbiter};
         let mut arbiter = InputArbiter::new();
         let decisions: Vec<Decision> = user_moved(4.0).into_iter().map(|e| arbiter.observe(e, true)).collect();
         assert_eq!(decisions.last(), Some(&Decision::Interrupt));

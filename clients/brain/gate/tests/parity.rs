@@ -23,12 +23,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use fallingfast_gate::deny::{normalize_for_deny_v1, prose_start, windows_asks, windows_deny_v1};
+use fallingfast_gate::keys::reported_name;
+use fallingfast_gate::pattern::{Flags, translate};
+use fallingfast_gate::pyclass;
+use fallingfast_gate::{Action, Command, Platform, Rules, Verdict, deny_text, normalize_for_deny, windows_deny_text};
 use fancy_regex::Regex;
-use freefall_gate::deny::{normalize_for_deny_v1, prose_start, windows_asks, windows_deny_v1};
-use freefall_gate::keys::reported_name;
-use freefall_gate::pattern::{Flags, translate};
-use freefall_gate::pyclass;
-use freefall_gate::{Action, Command, Platform, Rules, Verdict, deny_text, normalize_for_deny, windows_deny_text};
 use serde_json::{Value, json};
 
 /// `tests/pending_rust.json`: rule cases (by input) and texts where Python

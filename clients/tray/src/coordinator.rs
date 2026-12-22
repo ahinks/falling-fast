@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 
-use freefall_client_core::protocol::Mode;
+use fallingfast_client_core::protocol::Mode;
 
 use crate::cue;
 
@@ -734,7 +734,7 @@ mod tests {
             c.route(text, Some(FIRST), 3.0);
         }
         assert_eq!(
-            c.route("hey Freefall, can you hear me", Some(FIRST), 4.0),
+            c.route("hey Falling Fast, can you hear me", Some(FIRST), 4.0),
             Route::AnswerHearing(FIRST),
             "a full queue does not refuse it"
         );

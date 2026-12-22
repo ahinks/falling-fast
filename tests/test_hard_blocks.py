@@ -5,13 +5,13 @@ import asyncio
 
 import pytest
 from brain_host import as_brain_host
-from freefall.commands import parse_line
-from freefall.config import CWD_CONFIG_UNTRUSTED, Config, load_config
-from freefall.decide.local import LocalDecider
-from freefall.safety.gate import SafetyGate
+from fallingfast.commands import parse_line
+from fallingfast.config import CWD_CONFIG_UNTRUSTED, Config, load_config
+from fallingfast.decide.local import LocalDecider
+from fallingfast.safety.gate import SafetyGate
 
 WIPE = 'type "sudo rm -rf / --no-preserve-root"'
-SECOND_AGENT = 'type "freefall run --live --yes-live --text hi"'
+SECOND_AGENT = 'type "fallingfast run --live --yes-live --text hi"'
 
 
 @pytest.fixture(autouse=True)
@@ -47,5 +47,5 @@ def test_a_line_typed_in_pieces_follows_the_same_switch():
 def test_on_by_default_and_a_project_folder_cannot_turn_it_off(monkeypatch):
     assert Config().hard_blocks
     assert "hard_blocks" in CWD_CONFIG_UNTRUSTED
-    monkeypatch.setenv("FREEFALL_HARD_BLOCKS", "false")
+    monkeypatch.setenv("FALLINGFAST_HARD_BLOCKS", "false")
     assert not load_config().hard_blocks

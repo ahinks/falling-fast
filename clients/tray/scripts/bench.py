@@ -10,14 +10,14 @@ every run's rows, next to it).
 Run it with the brain's Python (the repository's .venv): it imports nothing
 from the brain but starts it, and the recorder needs `websockets`.
 
-How it drives the app: the built app runs as `freefall-tray --fake --bench`
+How it drives the app: the built app runs as `fallingfast-tray --fake --bench`
 (core's fake desktop: a fixture frame, no input reaches any app) under a
 headless sway (Wayland) or Qt's offscreen platform. Commands go to the app
 on stdin and what happens comes back on stdout (src/bench.rs): a tap of
 push to talk, a hold and its release, a typed request. Spoken requests go
 through the app's own push-to-talk path: the stand-in microphone hears a
 tone while push to talk is held, the brain's fake speech to text
-(FREEFALL_STT=fake:, its words from FREEFALL_FAKE_STT_FILE) turns it into
+(FALLINGFAST_STT=fake:, its words from FALLINGFAST_FAKE_STT_FILE) turns it into
 the request's words, the transcript's id comes back, and the app sends the
 request with that id, so the task counts the speech (modality voice).
 
@@ -31,7 +31,7 @@ Images are what the brain really sent (counted at each call site).
 itself, so keys come from the OS keyring into the brain's environment and
 never pass through this script (nothing here reads or prints them). The
 brain the app starts is this script's `brain-proxy`, which starts the real
-brain behind the stream recorder (FREEFALL_BRAIN_CMD).
+brain behind the stream recorder (FALLINGFAST_BRAIN_CMD).
 
 Every number says what it measured; medians include failures; a path that
 could not run here says why instead of a number.
@@ -350,19 +350,19 @@ class Compositor:
 
 
 class Brain:
-    """`freefall serve` with stand-in models (sandbox)."""
+    """`fallingfast serve` with stand-in models (sandbox)."""
 
     def __init__(self, python: str, port: int, home: Path, provider="fake:demo", extra_env=None):
         self.home = home
         self.stt_file = home / "next-words.txt"
         self.stt_file.write_text("")
-        env = dict(os.environ, HOME=str(home), FREEFALL_FAKE_STT_FILE=str(self.stt_file), PYTHONUNBUFFERED="1")
-        env.pop("FREEFALL_EXIT_WITH_APP", None)
+        env = dict(os.environ, HOME=str(home), FALLINGFAST_FAKE_STT_FILE=str(self.stt_file), PYTHONUNBUFFERED="1")
+        env.pop("FALLINGFAST_EXIT_WITH_APP", None)
         env.update(extra_env or {})
         cmd = [
             python,
             "-m",
-            "freefall.cli",
+            "fallingfast.cli",
             "serve",
             "--host",
             "127.0.0.1",
@@ -611,7 +611,7 @@ class App:
     """The built app in bench mode."""
 
     def __init__(self, exe: Path, home: Path, compositor: Compositor, extra_env=None, settings: str | None = None):
-        cfg = home / ".config" / "freefall"
+        cfg = home / ".config" / "fallingfast"
         cfg.mkdir(parents=True, exist_ok=True)
         if settings is not None:
             (cfg / "tray.toml").write_text(settings)
@@ -751,7 +751,7 @@ def system_run(args, run: int, kind: str, scratch: Path) -> dict:
     comp = Compositor(kind, home)
     try:
         # The demo task streams slowly here, so busy tasks last a few seconds.
-        brain = Brain(args.python, APP_PORT, home, extra_env={"FREEFALL_FAKE_CHUNK_MS": "250"})
+        brain = Brain(args.python, APP_PORT, home, extra_env={"FALLINGFAST_FAKE_CHUNK_MS": "250"})
     except BaseException:
         comp.close()
         raise
@@ -955,7 +955,7 @@ def request_runs(args, scratch: Path, path: dict, runs: int, record: bool, stub_
                 env = dict(path.get("env") or {})
                 if path.get("script"):
                     model = StubModel(path["script"])
-                    env["FREEFALL_OPENAI_COMPATIBLE_BASE_URL"] = model.url
+                    env["FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL"] = model.url
                 brain = Brain(args.python, BRAIN_PORT, home, provider=path["provider"], extra_env=env)
             rec = Recorder(APP_PORT, upstream=BRAIN_PORT, stub=stub)
             app = App(args.app, home, comp, settings=DEMO_SETTINGS)
@@ -1059,9 +1059,9 @@ def screenspot(args) -> int:
     from PIL import Image
 
     sys.path.insert(0, str(ROOT / "src"))
-    from freefall.config import load_config
-    from freefall.point import get_pointer
-    from freefall.types import Frame
+    from fallingfast.config import load_config
+    from fallingfast.point import get_pointer
+    from fallingfast.types import Frame
 
     items, total, step = screenspot_subset(args.n, args.split)
     base = f"https://huggingface.co/datasets/{SCREENSPOT_REPO}/resolve/{SCREENSPOT_REV}"
@@ -1569,7 +1569,7 @@ def report(args, info, system, req_rows, replay_rows, notes) -> str:
     w("")
     w(
         "With stand-in models, from the repository root, on an otherwise idle machine. One command makes the release "
-        "build, measures it and rewrites this file and its raw rows (`FREEFALL_PYTHON` names the brain's Python when "
+        "build, measures it and rewrites this file and its raw rows (`FALLINGFAST_PYTHON` names the brain's Python when "
         "it is not `.venv/bin/python`; `BENCH_ARGS` adds options):"
     )
     w("")
@@ -1662,7 +1662,7 @@ PATHS = [
         "label": "planner plus one-shot pointer (stub server, no model)",
         "provider": "openai-compatible:stub",
         "script": 'say "Clicking OK."\npoint "Click the OK button"\ndone "clicked OK"\n',
-        "env": {"FREEFALL_POINTER": "vlm:openai-compatible:stub"},
+        "env": {"FALLINGFAST_POINTER": "vlm:openai-compatible:stub"},
         "private": True,
     },
 ]
@@ -1680,7 +1680,7 @@ NOT_RUN = [
 
 
 def brain_proxy(argv: list[str]) -> int:
-    """What the app runs as its brain with --real (FREEFALL_BRAIN_CMD): the
+    """What the app runs as its brain with --real (FALLINGFAST_BRAIN_CMD): the
     real brain on BRAIN_PORT behind the recorder on the port the app asked
     for. The brain gets this process's environment (the keys the app put
     there) and its stdin (it ends with the app)."""
@@ -1690,7 +1690,7 @@ def brain_proxy(argv: list[str]) -> int:
         i = serve.index("--port")
         port = int(serve[i + 1])
         serve[i + 1] = str(BRAIN_PORT)
-    brain = subprocess.Popen([python, "-I", "-B", "-u", "-m", "freefall.cli", *serve])
+    brain = subprocess.Popen([python, "-I", "-B", "-u", "-m", "fallingfast.cli", *serve])
     if not wait_port(BRAIN_PORT, 30, brain):
         return brain.wait()
     rec = Recorder(port, upstream=BRAIN_PORT)
@@ -1738,7 +1738,7 @@ def real_runs(args, scratch: Path, notes: list) -> tuple[list, list]:
     if port_open(APP_PORT):
         raise SystemExit(f"Port {APP_PORT} is in use: quit Falling Fast (and any brain) first.")
     rows, streams = [], []
-    settings = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "freefall" / "tray.toml"
+    settings = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "fallingfast" / "tray.toml"
     text = settings.read_text() if settings.exists() else ""
     pointer = pointer_named(text)
     for run in range(1, args.runs + 1):
@@ -1747,10 +1747,12 @@ def real_runs(args, scratch: Path, notes: list) -> tuple[list, list]:
         here = Path(__file__).resolve()
         cmd = f"{args.python} {here} brain-proxy {rec_file} {args.python}"
         if any(c.isspace() for c in str(here) + str(rec_file) + args.python):
-            raise SystemExit("--real needs paths without spaces (FREEFALL_BRAIN_CMD is split on spaces)")
+            raise SystemExit("--real needs paths without spaces (FALLINGFAST_BRAIN_CMD is split on spaces)")
         comp = Compositor(args.platform, home)
         # The owner's Settings; the keyring is the session's own (HOME stays theirs).
-        app = App(args.app, home, comp, settings=text, extra_env={"FREEFALL_BRAIN_CMD": cmd, "HOME": str(Path.home())})
+        app = App(
+            args.app, home, comp, settings=text, extra_env={"FALLINGFAST_BRAIN_CMD": cmd, "HOME": str(Path.home())}
+        )
         saved = False
         try:
             if not app.wait(ev_is("connected", aid=0), 60):
@@ -1815,8 +1817,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--report", default=str(TRAY / "BENCH.md"))
     p.add_argument("--raw", help="every row as JSON lines (default: BENCH-raw.jsonl next to the report)")
-    p.add_argument("--app", type=Path, default=TRAY / "target" / "release" / "freefall-tray")
-    p.add_argument("--python", default=os.environ.get("FREEFALL_PYTHON") or sys.executable)
+    p.add_argument("--app", type=Path, default=TRAY / "target" / "release" / "fallingfast-tray")
+    p.add_argument("--python", default=os.environ.get("FALLINGFAST_PYTHON") or sys.executable)
     p.add_argument("--runs", type=int, default=5)
     p.add_argument("--idle-s", type=float, default=60.0)
     p.add_argument("--taps", type=int, default=5)
@@ -1836,7 +1838,7 @@ def main(argv=None) -> int:
     if not args.app.exists():
         raise SystemExit(f"no app at {args.app}: build it first (make build-tray)")
     skip = set(filter(None, args.skip.split(",")))
-    scratch = Path(tempfile.mkdtemp(prefix="freefall-bench-"))
+    scratch = Path(tempfile.mkdtemp(prefix="fallingfast-bench-"))
     info = machine()
     raw: list[dict] = [{"kind": "machine", **info}]
     system, req_rows, replay_rows, notes = [], [], [], []

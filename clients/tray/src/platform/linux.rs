@@ -1,7 +1,7 @@
 //! Linux: KWin's blur (KWindowEffects), the global keys through the
 //! GlobalShortcuts portal (X11 key grabs where it is missing), Esc twice on
 //! X11 from XInput2 while an assistant acts, KDE's animation speed, and
-//! freefall-linux's capture, accessibility and input: on Wayland the screen
+//! fallingfast-linux's capture, accessibility and input: on Wayland the screen
 //! sharing portal ([`Portal`]), whose full screen session carries Drive.
 
 use std::path::PathBuf;
@@ -10,15 +10,15 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
-use freefall_client_core::backend::{Accessibility, Capture, Frame, Input};
-use freefall_client_core::plan::PlannedEvent;
-use freefall_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::{DisplayInfo, Mode};
-use freefall_client_core::safety::{KillSwitch, UserEventKind};
-use freefall_linux::display::DisplayServer;
-use freefall_linux::monitor::{Shortcut, ShortcutEvent, Signal};
-use freefall_linux::portal::{self, Ask};
-use freefall_linux::{portal_dbus, tray, x11};
+use fallingfast_client_core::backend::{Accessibility, Capture, Frame, Input};
+use fallingfast_client_core::plan::PlannedEvent;
+use fallingfast_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::{DisplayInfo, Mode};
+use fallingfast_client_core::safety::{KillSwitch, UserEventKind};
+use fallingfast_linux::display::DisplayServer;
+use fallingfast_linux::monitor::{Shortcut, ShortcutEvent, Signal};
+use fallingfast_linux::portal::{self, Ask};
+use fallingfast_linux::{portal_dbus, tray, x11};
 
 use super::{App, ByMode, Key, OnKey};
 use crate::desktop::qobject;
@@ -70,12 +70,12 @@ impl Hotkeys {
 fn watch_escape_twice(on_key: OnKey) -> Option<Arc<AtomicBool>> {
     let (tx, rx) = channel();
     if let Err(e) = x11::start_monitor(tx) {
-        eprintln!("freefall-tray: Esc twice is not watched: {e}");
+        eprintln!("fallingfast-tray: Esc twice is not watched: {e}");
         return None;
     }
     let running = Arc::new(AtomicBool::new(true));
     let alive = running.clone();
-    let spawned = thread::Builder::new().name("freefall-escape".into()).spawn(move || {
+    let spawned = thread::Builder::new().name("fallingfast-escape".into()).spawn(move || {
         let mut kill = KillSwitch::new();
         for signal in rx {
             if !alive.load(Ordering::Relaxed) {
@@ -105,7 +105,7 @@ pub fn hotkeys(on_key: OnKey) -> Result<Hotkeys, String> {
     }
     let forward = on_key.clone();
     thread::Builder::new()
-        .name("freefall-keys".into())
+        .name("fallingfast-keys".into())
         .spawn(move || {
             for event in rx {
                 if let Some(key) = to_key(event) {
@@ -177,7 +177,7 @@ pub fn input() -> Box<dyn Input + Send> {
         match tray::display_server() {
             DisplayServer::Wayland => Some(portal().drive()),
             _ => tray::drive_input()
-                .map_err(|e| eprintln!("freefall-tray: no Drive input: {e}"))
+                .map_err(|e| eprintln!("fallingfast-tray: no Drive input: {e}"))
                 .ok(),
         }
     } else {
@@ -366,7 +366,7 @@ impl Stream {
             if let Some(k) = &key
                 && let Err(e) = lock(&p.tokens).set(k, token)
             {
-                eprintln!("freefall-tray: {e}");
+                eprintln!("fallingfast-tray: {e}");
             }
         };
         let opened = match (p.open)(&ask(token.clone()), self.app) {
@@ -649,7 +649,7 @@ mod tests {
     }
 
     fn token_file(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("freefall-portal-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fallingfast-portal-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir.join("portal-tokens.toml")
     }

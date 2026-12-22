@@ -1,4 +1,4 @@
-#include "freefall-tray/src/app.h"
+#include "fallingfast-tray/src/app.h"
 
 #include <QtCore/QTimer>
 #include <QtGui/QClipboard>
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace freefall {
+namespace fallingfast {
 
 std::unique_ptr<QGuiApplication> trayApplicationNew(const rust::Vec<rust::String>& args)
 {
@@ -21,7 +21,7 @@ std::unique_ptr<QGuiApplication> trayApplicationNew(const rust::Vec<rust::String
     storage.emplace_back(std::string(arg));
   }
   if (storage.empty()) {
-    storage.emplace_back("freefall-tray");
+    storage.emplace_back("fallingfast-tray");
   }
   for (auto& arg : storage) {
     argv.push_back(arg.data());
@@ -32,8 +32,8 @@ std::unique_ptr<QGuiApplication> trayApplicationNew(const rust::Vec<rust::String
   // The popover hides and shows; only Quit ends the app.
   app->setQuitOnLastWindowClosed(false);
   // The Wayland app id, which the portals and Plasma match to the
-  // freefall-tray.desktop entry.
-  QGuiApplication::setDesktopFileName(QStringLiteral("freefall-tray"));
+  // fallingfast-tray.desktop entry.
+  QGuiApplication::setDesktopFileName(QStringLiteral("fallingfast-tray"));
   return app;
 }
 

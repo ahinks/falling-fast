@@ -10,7 +10,7 @@
 //! refused request, or one run by another assistant's session) keeps its
 //! own row with what transcribing it used.
 
-use freefall_client_core::protocol::{KindUsage, TaskUpdated, TaskUsage, Verdict};
+use fallingfast_client_core::protocol::{KindUsage, TaskUpdated, TaskUsage, Verdict};
 use serde::Serialize;
 
 /// The title of speech that was transcribed to no words.

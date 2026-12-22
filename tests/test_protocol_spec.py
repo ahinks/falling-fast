@@ -1,4 +1,4 @@
-"""The machine-readable protocol (protocol/freefall-protocol.v1.json) against
+"""The machine-readable protocol (protocol/fallingfast-protocol.v1.json) against
 the Python brain and the Swift client. No sockets, no models, no OS input.
 
 - the schema is valid and every example validates;
@@ -12,7 +12,6 @@ the Python brain and the Swift client. No sockets, no models, no OS input.
 import ast
 import asyncio
 import json
-import re
 from io import BytesIO
 from pathlib import Path
 
@@ -20,12 +19,12 @@ import pytest
 from jsonschema import Draft202012Validator
 from PIL import Image
 
-import freefall
-from freefall.config import Config
-from freefall.server import session as session_mod
-from freefall.server.session import HEADER, MODES, Session
+import fallingfast
+from fallingfast.config import Config
+from fallingfast.server import session as session_mod
+from fallingfast.server.session import HEADER, MODES, Session
 
-SPEC_NAME = "protocol/freefall-protocol.v1.json"
+SPEC_NAME = "protocol/fallingfast-protocol.v1.json"
 C2B, B2C = "client-to-brain", "brain-to-client"
 
 
@@ -40,7 +39,7 @@ ROOT = repo_root()
 SPEC = json.loads((ROOT / SPEC_NAME).read_text(encoding="utf-8"))
 DEFS = SPEC["$defs"]
 VALIDATOR = Draft202012Validator(SPEC)
-PKG = Path(freefall.__file__).resolve().parent
+PKG = Path(fallingfast.__file__).resolve().parent
 
 
 def events(direction: str) -> dict[str, str]:
@@ -244,8 +243,8 @@ DELETING_COMBOS = ("press cmd+delete", "press shift+del")
 
 
 def confirmed_combo(session) -> str:
-    from freefall.commands import parse_line
-    from freefall.server.dispatch import WireGate
+    from fallingfast.commands import parse_line
+    from fallingfast.server.dispatch import WireGate
 
     gate = WireGate(session, None)
     for line in DELETING_COMBOS:
@@ -262,8 +261,8 @@ def test_every_frame_of_a_fake_dry_run_session_validates(brain_os, monkeypatch):
     # client names no platform).
     from types import SimpleNamespace
 
-    from freefall import platforms
-    from freefall.act import keys
+    from fallingfast import platforms
+    from fallingfast.act import keys
 
     for module in (keys, platforms):
         monkeypatch.setattr(module, "sys", SimpleNamespace(platform=brain_os))
@@ -322,125 +321,6 @@ def test_every_frame_of_a_fake_dry_run_session_validates(brain_os, monkeypatch):
 
 
 # ------------------------------------------------------------------ Swift client (static)
-def swift_source() -> str:
-    for rel in ("app/Sources/FreefallCore/Protocol.swift", "clients/macos/Sources/FreefallCore/Protocol.swift"):
-        if (ROOT / rel).is_file():
-            return (ROOT / rel).read_text(encoding="utf-8")
-    pytest.skip("Swift client not in this checkout")
-
-
-def swift_event_names(src: str) -> dict[str, set[str]]:
-    body = src[src.index("public enum EventType") :]
-    body = body[: body.index("\n}")]
-    out = {C2B: set(), B2C: set()}
-    direction = None
-    for line in body.splitlines():
-        if "// client -> brain" in line:
-            direction = C2B
-        elif "// brain -> client" in line:
-            direction = B2C
-        m = re.search(r'static let \w+ = "([^"]+)"', line)
-        if m:
-            out[direction].add(m.group(1))
-    return out
-
-
-def _blocks(src: str):
-    """Yield (struct name, body text with nested blocks reduced to {})."""
-    src = re.sub(r"(?m)\s//.*$", "", src)
-    for m in re.finditer(r"public struct (\w+)[^{\n]*\{", src):
-        i, depth, top = m.end(), 1, []
-        while depth:
-            ch = src[i]
-            if ch == "{":
-                depth += 1
-                if depth == 2:
-                    top.append("{}")
-            elif ch == "}":
-                depth -= 1
-            elif depth == 1:
-                top.append(ch)
-            i += 1
-        yield m.group(1), "".join(top)
-
-
-def swift_structs(src: str) -> dict[str, dict[str, tuple[str, bool]]]:
-    """struct -> field -> (Swift type without '?', optional). Computed properties skipped."""
-    out = {}
-    for name, body in _blocks(src):
-        fields = {}
-        for m in re.finditer(r"\bvar\s+(\w+)\s*:\s*([^\n;={]+?)\s*(\{\}|;|\n|$)", body):
-            if m.group(3) == "{}":
-                continue  # computed
-            typ = m.group(2).strip()
-            fields[m.group(1)] = (typ.rstrip("?"), typ.endswith("?"))
-        out[name] = fields
-    return out
-
-
-SWIFT_JSON = {
-    "String": "string",
-    "Bool": "boolean",
-    "Double": "number",
-    "Int": "integer",
-    "UInt32": "integer",
-    "Int64": "integer",
-    "NackScope": "string",
-    "JSONValue": None,
-}
-
-
-def spec_types(prop: dict) -> set[str] | None:
-    while "$ref" in prop:
-        prop = DEFS[prop["$ref"].rsplit("/", 1)[-1]]
-    if "enum" in prop:
-        return {"string" if isinstance(v, str) else "null" for v in prop["enum"]}
-    t = prop.get("type")
-    if t is None:
-        return None
-    return {t} if isinstance(t, str) else set(t)
-
-
-def compatible(swift: str, types: set[str] | None) -> bool:
-    if types is None:
-        return True
-    if swift.startswith("["):
-        return "array" in types
-    js = SWIFT_JSON.get(swift, "object")
-    if js is None:
-        return True
-    if js == "number":
-        return bool({"number", "integer"} & types)
-    return js in types
-
-
-def test_swift_declares_the_same_events():
-    names = swift_event_names(swift_source())
-    assert names[C2B] == set(events(C2B))
-    assert names[B2C] == set(events(B2C))
-
-
-def test_swift_codable_fields_agree_with_the_spec():
-    structs = swift_structs(swift_source())
-    mapped = {d["x-swift"]: (n, d) for n, d in DEFS.items() if "x-swift" in d}
-    assert len(mapped) >= 25
-    for swift_name, (def_name, schema) in mapped.items():
-        assert swift_name in structs, f"{swift_name} ({def_name}) missing from Protocol.swift"
-        fields = structs[swift_name]
-        props, required = schema["properties"], set(schema.get("required", []))
-        for field, (typ, optional) in fields.items():
-            assert field in props, f"{swift_name}.{field} is not in spec {def_name}"
-            types = spec_types(props[field])
-            assert compatible(typ, types), f"{swift_name}.{field}: Swift {typ} vs spec {types}"
-            if schema["x-direction"] == B2C and not optional:
-                # Swift fails to decode when a non-optional field is missing or null.
-                assert field in required, f"{swift_name}.{field} is non-optional but optional in the spec"
-                assert "null" not in (types or set()), f"{swift_name}.{field} is non-optional but the spec allows null"
-        if schema["x-direction"] == C2B:
-            always = {f for f, (_, opt) in fields.items() if not opt}
-            assert required <= always, f"{swift_name} may omit required {sorted(required - always)}"
-
-
 def test_usage_by_kind_is_optional_and_checked():
     base = {"model_calls": 1, "elapsed_ms": 5, "instant": False, "scope": ["planner"]}
 

@@ -8,14 +8,14 @@ import httpx
 import pytest
 from PIL import Image
 
-from freefall.capture.ring import FrameRing
-from freefall.cli import main
-from freefall.config import Config
-from freefall.point import PointerError, get_pointer, pointer_url
-from freefall.point.vlm import VlmPointer
-from freefall.providers import _http
-from freefall.server.session import Session
-from freefall.types import Frame
+from fallingfast.capture.ring import FrameRing
+from fallingfast.cli import main
+from fallingfast.config import Config
+from fallingfast.point import PointerError, get_pointer, pointer_url
+from fallingfast.point.vlm import VlmPointer
+from fallingfast.providers import _http
+from fallingfast.server.session import Session
+from fallingfast.types import Frame
 
 W, H = 400, 300
 SPEC = "vlm:ollama:qwen3-vl"
@@ -172,7 +172,7 @@ def test_vlm_spec_uses_the_vendor_base_url_checks(monkeypatch):
         pointer_url("vlm:ollama", cfg)  # no model
     with pytest.raises(PointerError, match="has none"):
         pointer_url("vlm:nowhere:m", cfg)  # no base URL for the vendor
-    monkeypatch.delenv("FREEFALL_ALLOW_CLEARTEXT_BASE_URL", raising=False)
+    monkeypatch.delenv("FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL", raising=False)
     cleartext = Config(base_urls={"vllm": "http://10.0.0.5:8000/v1"})
     with pytest.raises(PointerError, match="cleartext"):
         pointer_url("vlm:vllm:m", cleartext)
@@ -203,7 +203,7 @@ def test_pointer_time_without_a_pointer_exits_1(capsys):
 
 
 def test_vlm_call_usage_is_counted_when_reported_and_left_unknown_when_not(endpoint, monkeypatch):
-    from freefall.usage import TaskUsage
+    from fallingfast.usage import TaskUsage
 
     client = httpx.AsyncClient(
         transport=httpx.MockTransport(

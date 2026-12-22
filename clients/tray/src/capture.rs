@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{Capture, Frame};
-use freefall_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::DisplayInfo;
+use fallingfast_client_core::backend::{Capture, Frame};
+use fallingfast_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::DisplayInfo;
 
 /// How often a running assistant sends a frame (the core runner's cadence).
 pub const TICK: Duration = Duration::from_secs(1);
@@ -363,7 +363,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
 
-    use freefall_client_core::fakes::FIXTURE_SIZE;
+    use fallingfast_client_core::fakes::FIXTURE_SIZE;
 
     use super::*;
 

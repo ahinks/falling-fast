@@ -6,11 +6,11 @@
 //! posts system input through XTest (X11) or the RemoteDesktop portal
 //! (Wayland); both use the operations below.
 
-use freefall_client_core::backend::Input;
-use freefall_client_core::lines::Button;
-use freefall_client_core::plan::{Held, PlannedEvent};
-use freefall_client_core::privacy::TargetBinding;
-use freefall_client_core::protocol::Mode;
+use fallingfast_client_core::backend::Input;
+use fallingfast_client_core::lines::Button;
+use fallingfast_client_core::plan::{Held, PlannedEvent};
+use fallingfast_client_core::privacy::TargetBinding;
+use fallingfast_client_core::protocol::Mode;
 
 use crate::keysyms;
 
@@ -212,8 +212,8 @@ mod tests {
     fn scroll_commands_keep_the_page_direction() {
         // Public #322: `scroll X Y DX DY` is in screenshot pixels, DY > 0
         // down. 120 px (the brain's NOTCH_PX) are one click.
-        use freefall_client_core::lines::parse;
-        use freefall_client_core::plan::{Mapping, plan};
+        use fallingfast_client_core::lines::parse;
+        use fallingfast_client_core::plan::{Mapping, plan};
 
         let map = Mapping {
             region: [0.0, 0.0, 128.0, 96.0],

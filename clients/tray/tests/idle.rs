@@ -20,14 +20,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::protocol::DisplayInfo;
-use freefall_tray::brain::BrainSupervisor;
-use freefall_tray::capture;
-use freefall_tray::coordinator::AssistantId;
-use freefall_tray::launch::{self, Backends};
-use freefall_tray::secrets::Secrets;
-use freefall_tray::settings::Settings;
-use freefall_tray::ui::{Assistants, BRAIN_DISCONNECTED, Card};
+use fallingfast_client_core::protocol::DisplayInfo;
+use fallingfast_tray::brain::BrainSupervisor;
+use fallingfast_tray::capture;
+use fallingfast_tray::coordinator::AssistantId;
+use fallingfast_tray::launch::{self, Backends};
+use fallingfast_tray::secrets::Secrets;
+use fallingfast_tray::settings::Settings;
+use fallingfast_tray::ui::{Assistants, BRAIN_DISCONNECTED, Card};
 use serde_json::{Value, json};
 
 const WAIT: Duration = Duration::from_secs(20);

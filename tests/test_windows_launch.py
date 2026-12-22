@@ -1,4 +1,4 @@
-"""The Windows MSI's `freefall` launcher (clients/windows/packaging/launch.py).
+"""The Windows MSI's `fallingfast` launcher (clients/windows/packaging/launch.py).
 
 Runs the launcher for real: the real brain with the scripted fake model on a
 free loopback port, and a stand-in client script, so it needs no display and
@@ -59,7 +59,7 @@ def env(tmp_path: Path):
         with open({str(tmp_path / "calls.jsonl")!r}, "a") as f:
             f.write(json.dumps({{"argv": sys.argv[1:], "brain_up": up}}) + "\\n")
         with open({str(tmp_path / "owner.json")!r}, "w") as f:
-            json.dump([os.environ.get("FREEFALL_OWNER_TOKEN"), os.environ.get("FREEFALL_OWNER_BRAIN")], f)
+            json.dump([os.environ.get("FALLINGFAST_OWNER_TOKEN"), os.environ.get("FALLINGFAST_OWNER_BRAIN")], f)
         if "--sleep" in sys.argv:
             time.sleep(60)
         """)
@@ -71,11 +71,11 @@ def env(tmp_path: Path):
         **os.environ,
         "HOME": str(home),
         "USERPROFILE": str(home),
-        "FREEFALL_CLIENT": str(client),
-        "FREEFALL_PORT": str(port),
-        "FREEFALL_PROVIDER": "fake:demo",
-        "FREEFALL_DECIDER": "fake",
-        "FREEFALL_STT": "fake:search",
+        "FALLINGFAST_CLIENT": str(client),
+        "FALLINGFAST_PORT": str(port),
+        "FALLINGFAST_PROVIDER": "fake:demo",
+        "FALLINGFAST_DECIDER": "fake",
+        "FALLINGFAST_STT": "fake:search",
     }
     with short:
         yield {"env": e, "port": port, "tmp": tmp_path, "home": home}
@@ -154,7 +154,7 @@ def test_reuses_a_running_brain(env):
                 break
             time.sleep(0.1)
         assert listening(env["port"])
-        env["env"]["FREEFALL_OWNER_TOKEN"] = "stale" * 13
+        env["env"]["FALLINGFAST_OWNER_TOKEN"] = "stale" * 13
         r = run(env, "--text", "reuse")
         assert r.returncode == 0, r.stderr
         assert calls(env["tmp"])[0]["brain_up"] is True
@@ -167,7 +167,7 @@ def test_reuses_a_running_brain(env):
 
 
 def test_reports_a_brain_that_cannot_start(env):
-    cfg = env["home"] / ".config" / "freefall"
+    cfg = env["home"] / ".config" / "fallingfast"
     cfg.mkdir(parents=True)
     (cfg / "config.toml").write_text("not = = toml\n")
     r = run(env, "--text", "x")
@@ -190,7 +190,7 @@ def test_client_subcommand_passes_through(env):
 
 
 def test_mcp_goes_to_the_brains_command_line(env):
-    """`freefall mcp` is the command the README gives other AIs."""
+    """`fallingfast mcp` is the command the README gives other AIs."""
     r = run(env, "mcp", "--help")
     assert r.returncode == 0, r.stderr
     assert "--http" in r.stdout

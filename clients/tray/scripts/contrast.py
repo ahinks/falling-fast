@@ -3,7 +3,7 @@
 
 Renders the popover, the Settings window and the overlay's pieces (drops with
 labels and say bubbles, the confirm pill) offscreen with the app itself
-(`freefall-tray --render <popover|activity|settings|overlay> <light|dark>
+(`fallingfast-tray --render <popover|activity|settings|overlay> <light|dark>
 <background.png> <out.png> [peak]`)
 over each background in `tests/backgrounds/`, and checks every text run
 against what is behind it.
@@ -29,7 +29,7 @@ is a calm light gradient.
 
 Standard library only. Exit status 1 when a run fails or nothing rendered.
 
-    contrast.py --bin target/debug/freefall-tray [--keep DIR] [--blur]
+    contrast.py --bin target/debug/fallingfast-tray [--keep DIR] [--blur]
 
 `--keep DIR` saves the renders there (`<look>-<background>.png` for the
 popover, `settings-<look>-<background>.png` and `overlay-<look>-<background>.png`
@@ -219,7 +219,7 @@ def painted(run, plain, shown, scale):
 def main():
     here = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--bin", required=True, help="the freefall-tray binary")
+    parser.add_argument("--bin", required=True, help="the fallingfast-tray binary")
     parser.add_argument("--keep", type=Path, help="save the renders in this folder")
     parser.add_argument("--blur", action="store_true", help="check the floor for a blurred desktop")
     args = parser.parse_args()

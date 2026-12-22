@@ -12,18 +12,18 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::ClientConfig;
-use freefall_client_core::backend::{Accessibility, Capture, Frame};
-use freefall_client_core::fakes::{FIXTURE_JPEG, FIXTURE_SIZE, FakeAccessibility, FakeProbe};
-use freefall_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::{DisplayInfo, Mode};
-use freefall_client_core::safety::ConfirmPolicy;
-use freefall_tray::assistant::{AssistantHandle, leased_backends};
-use freefall_tray::capture::SharedCapture;
-use freefall_tray::coordinator::{ALL_BUSY, AssistantId, QUEUE_FULL};
-use freefall_tray::lease::{Lease, shared_input};
-use freefall_tray::ui::{Assistants, BRAIN_DISCONNECTED, Card, Spawn};
-use freefall_tray::voice::{
+use fallingfast_client_core::ClientConfig;
+use fallingfast_client_core::backend::{Accessibility, Capture, Frame};
+use fallingfast_client_core::fakes::{FIXTURE_JPEG, FIXTURE_SIZE, FakeAccessibility, FakeProbe};
+use fallingfast_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::{DisplayInfo, Mode};
+use fallingfast_client_core::safety::ConfirmPolicy;
+use fallingfast_tray::assistant::{AssistantHandle, leased_backends};
+use fallingfast_tray::capture::SharedCapture;
+use fallingfast_tray::coordinator::{ALL_BUSY, AssistantId, QUEUE_FULL};
+use fallingfast_tray::lease::{Lease, shared_input};
+use fallingfast_tray::ui::{Assistants, BRAIN_DISCONNECTED, Card, Spawn};
+use fallingfast_tray::voice::{
     Kind, LOST_WHILE_LISTENING, MicDevice, NOT_CONNECTED_YET, NOT_HEARD, RECORDING_CAP, Recording, STOPPED_LISTENING,
     Speaker, TAIL, Voice, Voicebox,
 };
@@ -310,13 +310,13 @@ impl Capture for Fixture {
 
 struct SendInput;
 
-impl freefall_client_core::backend::Input for SendInput {
+impl fallingfast_client_core::backend::Input for SendInput {
     fn name(&self) -> &'static str {
         "test"
     }
     fn post(
         &mut self,
-        _events: &[freefall_client_core::plan::PlannedEvent],
+        _events: &[fallingfast_client_core::plan::PlannedEvent],
         _mode: Mode,
         _target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
@@ -341,7 +341,7 @@ impl Harness {
         let screen = SharedCapture::full_screen(Box::new(Fixture));
         let (url, stream, spawn_lease) = (url.to_string(), screen.clone(), lease.clone());
         let spawn: Spawn = Box::new(move |id, spec| {
-            let mut cfg = ClientConfig::new("freefall-tray/test");
+            let mut cfg = ClientConfig::new("fallingfast-tray/test");
             cfg.platform = Some("linux".into());
             cfg.confirm = ConfirmPolicy::Ask;
             cfg.mode = spec.mode;
@@ -768,7 +768,7 @@ fn a_brain_that_is_not_there_is_said_too() {
     let screen = SharedCapture::full_screen(Box::new(Fixture));
     let (stream, spawn_lease) = (screen.clone(), lease.clone());
     let spawn: Spawn = Box::new(move |id, spec| {
-        let mut cfg = ClientConfig::new("freefall-tray/test");
+        let mut cfg = ClientConfig::new("fallingfast-tray/test");
         cfg.mode = spec.mode;
         let backends = leased_backends(id, stream.clone(), input.clone(), spawn_lease.clone(), own);
         Ok((

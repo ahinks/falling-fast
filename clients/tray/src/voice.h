@@ -7,7 +7,7 @@
 
 #include "rust/cxx.h"
 
-namespace freefall {
+namespace fallingfast {
 
 // The microphone, open only between voiceMicOpen and voiceMicClose. Returns
 // an error in plain words, or "" when it records. The device is asked for

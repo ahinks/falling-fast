@@ -23,14 +23,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{Accessibility, Backends};
-use freefall_client_core::lines::{self, Line};
-use freefall_client_core::privacy::ProcessProbe;
-use freefall_client_core::protocol::{BrainEvent, ConfirmRequest, KindUsage, Target, TaskUpdated};
-use freefall_client_core::safety::{UserEvent, UserEventKind};
-use freefall_client_core::session::{ANOTHER_FREEFALL, NOT_OURS};
-use freefall_client_core::transport::WsTransport;
-use freefall_client_core::{Client, ClientConfig};
+use fallingfast_client_core::backend::{Accessibility, Backends};
+use fallingfast_client_core::lines::{self, Line};
+use fallingfast_client_core::privacy::ProcessProbe;
+use fallingfast_client_core::protocol::{BrainEvent, ConfirmRequest, KindUsage, Target, TaskUpdated};
+use fallingfast_client_core::safety::{UserEvent, UserEventKind};
+use fallingfast_client_core::session::{ANOTHER_FALLINGFAST, NOT_OURS};
+use fallingfast_client_core::transport::WsTransport;
+use fallingfast_client_core::{Client, ClientConfig};
 
 use crate::brain::BrainUrl;
 use crate::capture::{SharedCapture, next_tick};
@@ -130,13 +130,6 @@ pub fn leased_backends(
             probe,
         }
     })
-}
-
-/// The brain and the core client are shared with Freefall, the project this
-/// app grew from, and call themselves that; what the user reads here carries
-/// this app's name.
-fn our_name(text: &str) -> String {
-    text.replace("Freefall", "Falling Fast")
 }
 
 /// Generations are unique in the process, so a handle never takes one an
@@ -513,7 +506,7 @@ impl Worker {
                 Err(why) => {
                     // A brain that is not ours does not get better by
                     // waiting: say it once, the user has to act.
-                    if !explained && (why.starts_with(NOT_OURS) || why == ANOTHER_FREEFALL) {
+                    if !explained && (why.starts_with(NOT_OURS) || why == ANOTHER_FALLINGFAST) {
                         self.emit(&generation, AssistantEvent::Error(why));
                         explained = true;
                     }
@@ -531,11 +524,6 @@ impl Worker {
     }
 
     fn emit(&self, generation: &Cell<u64>, event: AssistantEvent) {
-        let event = match event {
-            AssistantEvent::Error(why) => AssistantEvent::Error(our_name(&why)),
-            AssistantEvent::AudioFailed(why) => AssistantEvent::AudioFailed(our_name(&why)),
-            other => other,
-        };
         // The handle is gone: its Close is queued and ends the thread.
         if self
             .events

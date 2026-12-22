@@ -5,7 +5,7 @@
 
 #include <cstddef>
 
-namespace freefall {
+namespace fallingfast {
 
 // Qt's platform plugin ("wayland", "xcb", "windows", "offscreen").
 QString desktopPlatformName();

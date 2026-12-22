@@ -3,7 +3,7 @@
 #include <QtCore/QObject>
 #include <QtCore/QString>
 
-namespace freefall {
+namespace fallingfast {
 
 // Sets up one of the app's windows before it is first shown. kind 0: a
 // screen's overlay (click-through, every edge), 1: a confirm pill (takes

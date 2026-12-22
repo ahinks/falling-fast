@@ -1,4 +1,4 @@
-// The companion drop: Airglide's motion states on Freefall's drop, the
+// The companion drop: Airglide's motion states on Falling Fast's drop, the
 // Mac app's flight, and one numbered drop per assistant.
 pragma ComponentBehavior: Bound
 import QtQuick

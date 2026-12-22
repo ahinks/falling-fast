@@ -25,12 +25,12 @@
 //! labels, ink) and a small window per confirm pill, the only part that takes
 //! input. Wayland: a LayerShellQt surface on the `overlay` layer. X11: Qt's
 //! override-redirect window. Windows: a topmost tool window, kept out of
-//! Freefall's own screenshots with `WDA_EXCLUDEFROMCAPTURE`.
+//! Falling Fast's own screenshots with `WDA_EXCLUDEFROMCAPTURE`.
 
 use cxx_qt_lib::QPointF;
-use freefall_client_core::lines::Ink;
-use freefall_client_core::plan::Mapping;
-use freefall_client_core::protocol::{DisplayInfo, Target};
+use fallingfast_client_core::lines::Ink;
+use fallingfast_client_core::plan::Mapping;
+use fallingfast_client_core::protocol::{DisplayInfo, Target};
 use serde::{Deserialize, Serialize};
 
 /// A screen, by its place in Qt's screen list.
@@ -177,19 +177,19 @@ pub fn screens(qt: &[QtScreen], platform: &str) -> Vec<DisplayInfo> {
 pub mod qobject {
     unsafe extern "C++" {
         // QObject is the bridge's own (every cxx-qt bridge declares it).
-        include!("freefall-tray/src/overlay.h");
+        include!("fallingfast-tray/src/overlay.h");
         /// See `OverlayHost::prepare`.
         ///
         /// # Safety
         /// `window` is a live QObject.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "overlayPrepare"]
         unsafe fn overlay_prepare(window: *mut QObject, kind: i32) -> bool;
         /// See `OverlayHost::place`.
         ///
         /// # Safety
         /// `window` is a live QObject.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "overlayPlace"]
         unsafe fn overlay_place(window: *mut QObject, x: i32, y: i32);
         include!("cxx-qt-lib/qstring.h");
@@ -197,20 +197,20 @@ pub mod qobject {
 
         /// Qt runs on Wayland, the build has LayerShellQt, and the
         /// compositor offers the layer shell.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "overlayLayerShell"]
         fn overlay_layer_shell() -> bool;
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "overlayAccessibilityActive"]
         fn overlay_accessibility_active() -> bool;
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "overlayPrimaryScreen"]
         fn overlay_primary_screen() -> QString;
         /// See `OverlayHost::focus`.
         ///
         /// # Safety
         /// `window` is a live QObject.
-        #[namespace = "freefall"]
+        #[namespace = "fallingfast"]
         #[cxx_name = "overlayFocus"]
         unsafe fn overlay_focus(window: *mut QObject, token: &QString);
     }

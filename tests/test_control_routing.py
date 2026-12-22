@@ -9,8 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 
-from freefall import server
-from freefall.config import Config
+from fallingfast import server
+from fallingfast.config import Config
 
 
 class FakeSession:

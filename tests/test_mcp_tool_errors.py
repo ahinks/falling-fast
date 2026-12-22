@@ -1,6 +1,6 @@
 """Every MCP tool answers a bad argument with an error, and names what to fix.
 
-A caller of `freefall_act` or `freefall_point` is another agent, not a person
+A caller of `fallingfast_act` or `fallingfast_point` is another agent, not a person
 reading a traceback: it gets one tool result and has to act on it. So a bad
 argument comes back as `isError`, with a sentence that says which argument is
 wrong, and never as a stack.
@@ -13,18 +13,18 @@ import asyncio
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from freefall.mcp import build
+from fallingfast.mcp import build
 from test_server import client
 
 BAD_CALLS = [
-    ("freefall_run_task", {"text": ""}),
-    ("freefall_run_task", {"text": "x", "provider": "bogus:y"}),
-    ("freefall_act", {"lines": []}),
-    ("freefall_act", {"lines": ["bogus"]}),
-    ("freefall_task_status", {"id": 999}),
-    ("freefall_point", {"instruction": ""}),
-    ("freefall_decide", {"questions": [{"name": "q"}]}),
-    ("freefall_set_mode", {"mode": "drive"}),
+    ("fallingfast_run_task", {"text": ""}),
+    ("fallingfast_run_task", {"text": "x", "provider": "bogus:y"}),
+    ("fallingfast_act", {"lines": []}),
+    ("fallingfast_act", {"lines": ["bogus"]}),
+    ("fallingfast_task_status", {"id": 999}),
+    ("fallingfast_point", {"instruction": ""}),
+    ("fallingfast_decide", {"questions": [{"name": "q"}]}),
+    ("fallingfast_set_mode", {"mode": "drive"}),
 ]
 
 
@@ -53,7 +53,7 @@ def test_point_says_the_instruction_is_missing():
 
     async def run():
         async with client() as (ws, s), create_connected_server_and_client_session(build(s)) as c:
-            return error_text(await c.call_tool("freefall_point", {"instruction": ""}))
+            return error_text(await c.call_tool("fallingfast_point", {"instruction": ""}))
 
     text = asyncio.run(run())
     assert "instruction" in text and "invalid command batch" not in text

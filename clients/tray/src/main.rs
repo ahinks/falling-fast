@@ -1,4 +1,4 @@
-//! Freefall tray app: a tray icon and a glass popover (QML), Rust underneath.
+//! Falling Fast tray app: a tray icon and a glass popover (QML), Rust underneath.
 //!
 //! With no arguments it runs the app until Quit: the brain (reused or
 //! started), the assistants with the desktop's own capture, accessibility
@@ -18,8 +18,8 @@
 // No console window behind the installed app; output still reaches a pipe or file.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-use freefall_tray::launch::{self, Backends};
-use freefall_tray::{app, bench, platform, ui};
+use fallingfast_tray::launch::{self, Backends};
+use fallingfast_tray::{app, bench, platform, ui};
 
 use std::env;
 use std::path::Path;
@@ -29,8 +29,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QQmlApplicationEngine, QString, QUrl, QVariant};
 
-const MAIN_QML: &str = "qrc:/qt/qml/org/freefall/tray/qml/Main.qml";
-const RENDER_QML: &str = "qrc:/qt/qml/org/freefall/tray/qml/Render.qml";
+const MAIN_QML: &str = "qrc:/qt/qml/org/fallingfast/tray/qml/Main.qml";
+const RENDER_QML: &str = "qrc:/qt/qml/org/fallingfast/tray/qml/Render.qml";
 
 /// What `--render` draws.
 struct Render {
@@ -44,19 +44,19 @@ struct Render {
 
 fn main() -> ExitCode {
     // Before any child: on Windows the app joins its own kill-on-close job.
-    freefall_tray::tied::tie_this_process();
+    fallingfast_tray::tied::tie_this_process();
     let argv: Vec<String> = env::args().collect();
     let args: Vec<String> = argv.iter().skip(1).cloned().collect();
     let (self_test, render) = match args.first().map(String::as_str) {
         Some("--version") => {
-            println!("freefall-tray {}", env!("CARGO_PKG_VERSION"));
+            println!("fallingfast-tray {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         Some("--self-test") => (true, None),
         Some("--render") => match render_args(&args[1..]) {
             Ok(render) => (false, Some(render)),
             Err(usage) => {
-                eprintln!("freefall-tray: {usage}");
+                eprintln!("fallingfast-tray: {usage}");
                 return ExitCode::FAILURE;
             }
         },
@@ -65,7 +65,7 @@ fn main() -> ExitCode {
                 [] => {}
                 [flag] if flag == "--bench" => bench::start(),
                 _ => {
-                    eprintln!("freefall-tray: usage: --fake [--bench]");
+                    eprintln!("fallingfast-tray: usage: --fake [--bench]");
                     return ExitCode::FAILURE;
                 }
             }
@@ -75,7 +75,7 @@ fn main() -> ExitCode {
         }
         // The benchmark never acts on the real desktop.
         Some("--bench") => {
-            eprintln!("freefall-tray: --bench runs only with --fake (freefall-tray --fake --bench)");
+            eprintln!("fallingfast-tray: --bench runs only with --fake (fallingfast-tray --fake --bench)");
             return ExitCode::FAILURE;
         }
         // No arguments, or Qt's own (such as -platform or --platform):
@@ -96,7 +96,7 @@ fn main() -> ExitCode {
     let mut app = app::new_application(&argv);
     let mut engine = QQmlApplicationEngine::new();
     let (Some(mut app_ref), Some(mut engine_ref)) = (app.as_mut(), engine.as_mut()) else {
-        eprintln!("freefall-tray: Qt did not start");
+        eprintln!("fallingfast-tray: Qt did not start");
         return ExitCode::FAILURE;
     };
     app_ref.as_mut().set_application_name(&QString::from("Falling Fast"));
@@ -133,16 +133,16 @@ fn main() -> ExitCode {
     engine_ref.as_mut().load(&QUrl::from(url));
 
     if !loaded.load(Ordering::Relaxed) {
-        eprintln!("freefall-tray: the UI did not load ({url})");
+        eprintln!("fallingfast-tray: the UI did not load ({url})");
         return ExitCode::FAILURE;
     }
     bench::emit("ui-loaded", serde_json::Value::Null);
     if self_test {
         // The desktop's answers, as the app would get them here.
         let facts = platform::facts();
-        eprintln!("freefall-tray: {facts}");
+        eprintln!("fallingfast-tray: {facts}");
         if facts.platform == "offscreen" && (facts.blur != platform::BlurKind::TintOnly || !facts.companion_floats) {
-            eprintln!("freefall-tray: offscreen there is no blur and the companion floats");
+            eprintln!("fallingfast-tray: offscreen there is no blur and the companion floats");
             return ExitCode::FAILURE;
         }
         println!("ok");

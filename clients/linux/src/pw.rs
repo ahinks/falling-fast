@@ -321,7 +321,7 @@ impl PipeWireFrames {
         let pointer = cursor.clone();
         let meta = cursor_meta_param().ok_or("pipewire: cursor meta pod")?;
         std::thread::Builder::new()
-            .name("freefall-pipewire".into())
+            .name("fallingfast-pipewire".into())
             .spawn(move || {
                 let fail = |tx: &mpsc::Sender<Result<(), String>>, e: pw::Error| {
                     let _ = tx.send(Err(format!("pipewire: {e}")));
@@ -368,7 +368,7 @@ impl PipeWireFrames {
                     }
                     Link::Node(node) => Some(node),
                 };
-                let stream = match pw::stream::StreamBox::new(&core, "freefall-capture", props) {
+                let stream = match pw::stream::StreamBox::new(&core, "fallingfast-capture", props) {
                     Ok(s) => s,
                     Err(e) => return fail(&ready_tx, e),
                 };
@@ -639,7 +639,7 @@ mod tests {
         // is ignored, as on a buffer that needs no sync.
         use std::io::Write;
         use std::os::fd::AsRawFd;
-        let path = std::env::temp_dir().join(format!("freefall-dmabuf-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("fallingfast-dmabuf-{}", std::process::id()));
         let mut file = std::fs::File::create(&path).unwrap();
         let bytes: Vec<u8> = (0..=255).cycle().take(8192).collect();
         file.write_all(&bytes).unwrap();

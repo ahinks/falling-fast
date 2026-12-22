@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use freefall_client_core::owner;
+use fallingfast_client_core::owner;
 use serde::{Deserialize, Serialize};
 
 use crate::secrets::Secrets;
@@ -123,7 +123,7 @@ impl Default for Settings {
 }
 
 /// A provider the app offers: same names, vendors, key names and default
-/// models as `app/Sources/FreefallCore/BrainLaunch.swift`.
+/// models as `app/Sources/FallingFastCore/BrainLaunch.swift`.
 pub struct Provider {
     pub name: &'static str,
     /// The brain's spec prefix.
@@ -219,9 +219,9 @@ pub fn uses_local_dexter(s: &Settings) -> bool {
     pointer_server(s).is_some_and(|d| d.url == LOOPBACK_DEXTER_URL) && s.pointer == PointerMode::Auto
 }
 
-/// Keyring account of one Dexter server's key (the brain reads `FREEFALL_DEXTER_KEY`).
+/// Keyring account of one Dexter server's key (the brain reads `FALLINGFAST_DEXTER_KEY`).
 pub fn dexter_key_account(server_name: &str) -> String {
-    format!("FREEFALL_DEXTER_KEY:{server_name}")
+    format!("FALLINGFAST_DEXTER_KEY:{server_name}")
 }
 
 pub const LOCAL_VENDORS: [&str; 4] = ["ollama", "lmstudio", "vllm", "openai-compatible"];
@@ -280,9 +280,12 @@ pub fn local_pointer_env(s: &Settings, spec: &str) -> Vec<(String, String)> {
         && !address_refused(&s.local.address)
     {
         let name = vendor.to_uppercase().replace('-', "_");
-        env.push((format!("FREEFALL_{name}_BASE_URL"), s.local.address.trim().to_owned()));
+        env.push((
+            format!("FALLINGFAST_{name}_BASE_URL"),
+            s.local.address.trim().to_owned(),
+        ));
         if s.local.allow_cleartext {
-            env.push(("FREEFALL_ALLOW_CLEARTEXT_BASE_URL".into(), "1".into()));
+            env.push(("FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL".into(), "1".into()));
         }
     }
     env
@@ -315,25 +318,28 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
 
     if p.name == "Local" && !s.local.address.trim().is_empty() && !address_refused(&s.local.address) {
         let vendor = local_vendor(&s.local).to_uppercase().replace('-', "_");
-        env.push((format!("FREEFALL_{vendor}_BASE_URL"), s.local.address.trim().to_owned()));
+        env.push((
+            format!("FALLINGFAST_{vendor}_BASE_URL"),
+            s.local.address.trim().to_owned(),
+        ));
         if s.local.allow_cleartext {
-            env.push(("FREEFALL_ALLOW_CLEARTEXT_BASE_URL".into(), "1".into()));
+            env.push(("FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL".into(), "1".into()));
         }
     }
     let mut dexter_key = None;
     if let Some(server) = pointer_server(s).filter(|d| !d.url.trim().is_empty() && !address_refused(&d.url)) {
-        env.push(("FREEFALL_POINTER".into(), "dexter".into()));
-        env.push(("FREEFALL_DEXTER_URL".into(), server.url.trim().to_owned()));
+        env.push(("FALLINGFAST_POINTER".into(), "dexter".into()));
+        env.push(("FALLINGFAST_DEXTER_URL".into(), server.url.trim().to_owned()));
         if server.allow_cleartext {
-            env.push(("FREEFALL_DEXTER_ALLOW_CLEARTEXT".into(), "1".into()));
+            env.push(("FALLINGFAST_DEXTER_ALLOW_CLEARTEXT".into(), "1".into()));
         }
         dexter_key = secrets.get(&dexter_key_account(&server.name))?;
     }
     if let Some(k) = dexter_key {
-        give(&mut env, &mut names, "FREEFALL_DEXTER_KEY", k);
+        give(&mut env, &mut names, "FALLINGFAST_DEXTER_KEY", k);
     }
     if let Some(spec) = pointer_local(s) {
-        env.push(("FREEFALL_POINTER".into(), spec.to_owned()));
+        env.push(("FALLINGFAST_POINTER".into(), spec.to_owned()));
         for (name, value) in local_pointer_env(s, spec) {
             if !env.iter().any(|(n, _)| *n == name) {
                 env.push((name, value));
@@ -343,15 +349,15 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
 
     // Always said, so a config file or the shell never makes the switch in
     // Settings show something else than what the brain does.
-    env.push(("FREEFALL_CONFIRMATIONS".into(), s.confirmations.to_string()));
-    env.push(("FREEFALL_HARD_BLOCKS".into(), s.hard_blocks.to_string()));
+    env.push(("FALLINGFAST_CONFIRMATIONS".into(), s.confirmations.to_string()));
+    env.push(("FALLINGFAST_HARD_BLOCKS".into(), s.hard_blocks.to_string()));
     if s.offline_check {
-        env.push(("FREEFALL_DECIDER".into(), "local".into()));
+        env.push(("FALLINGFAST_DECIDER".into(), "local".into()));
     }
 
     names.sort();
-    env.push(("FREEFALL_APP_KEYS".into(), names.join(",")));
-    env.push(("FREEFALL_EXIT_WITH_APP".into(), "1".into()));
+    env.push(("FALLINGFAST_APP_KEYS".into(), names.join(",")));
+    env.push(("FALLINGFAST_EXIT_WITH_APP".into(), "1".into()));
     env.push(("PYTHONUNBUFFERED".into(), "1".into()));
     Ok(env)
 }
@@ -359,15 +365,15 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
 /// Variables `brain_env` may set for settings the user controls; the brain the
 /// app starts must not inherit them from the user's shell (Pointer Off stays off).
 pub const MANAGED_ENV: [&str; 11] = [
-    "FREEFALL_POINTER",
-    "FREEFALL_DEXTER_URL",
-    "FREEFALL_DEXTER_ALLOW_CLEARTEXT",
-    "FREEFALL_ALLOW_CLEARTEXT_BASE_URL",
-    "FREEFALL_OLLAMA_BASE_URL",
-    "FREEFALL_LMSTUDIO_BASE_URL",
-    "FREEFALL_VLLM_BASE_URL",
-    "FREEFALL_OPENAI_COMPATIBLE_BASE_URL",
-    "FREEFALL_DEXTER_KEY",
+    "FALLINGFAST_POINTER",
+    "FALLINGFAST_DEXTER_URL",
+    "FALLINGFAST_DEXTER_ALLOW_CLEARTEXT",
+    "FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL",
+    "FALLINGFAST_OLLAMA_BASE_URL",
+    "FALLINGFAST_LMSTUDIO_BASE_URL",
+    "FALLINGFAST_VLLM_BASE_URL",
+    "FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL",
+    "FALLINGFAST_DEXTER_KEY",
     owner::TOKEN_ENV,
     owner::BRAIN_ENV,
 ];
@@ -488,34 +494,34 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
     std::fs::rename(&temp, path).map_err(fail)
 }
 
-/// `~/.config/freefall/tray.toml`, or `%APPDATA%\Freefall\tray.toml`.
+/// `~/.config/fallingfast/tray.toml`, or `%APPDATA%\FallingFast\tray.toml`.
 pub fn settings_path() -> Option<PathBuf> {
     if cfg!(windows) {
-        env_dir("APPDATA").map(|d| d.join("Freefall").join("tray.toml"))
+        env_dir("APPDATA").map(|d| d.join("FallingFast").join("tray.toml"))
     } else {
         let base = env_dir("XDG_CONFIG_HOME").or_else(|| home().map(|h| h.join(".config")))?;
-        Some(base.join("freefall").join("tray.toml"))
+        Some(base.join("fallingfast").join("tray.toml"))
     }
 }
 
 /// The brain's log (keys scrubbed before they are written).
 pub fn brain_log_path() -> Option<PathBuf> {
     if cfg!(windows) {
-        env_dir("LOCALAPPDATA").map(|d| d.join("Freefall").join("brain.log"))
+        env_dir("LOCALAPPDATA").map(|d| d.join("FallingFast").join("brain.log"))
     } else {
         let base = env_dir("XDG_STATE_HOME").or_else(|| home().map(|h| h.join(".local").join("state")))?;
-        Some(base.join("freefall").join("brain.log"))
+        Some(base.join("fallingfast").join("brain.log"))
     }
 }
 
-/// Where local engines are installed: `~/.local/share/freefall/engines`, or
-/// `%LOCALAPPDATA%\Freefall\engines`.
+/// Where local engines are installed: `~/.local/share/fallingfast/engines`, or
+/// `%LOCALAPPDATA%\FallingFast\engines`.
 pub fn engines_dir() -> Option<PathBuf> {
     if cfg!(windows) {
-        env_dir("LOCALAPPDATA").map(|d| d.join("Freefall").join("engines"))
+        env_dir("LOCALAPPDATA").map(|d| d.join("FallingFast").join("engines"))
     } else {
         let base = env_dir("XDG_DATA_HOME").or_else(|| home().map(|h| h.join(".local").join("share")))?;
-        Some(base.join("freefall").join("engines"))
+        Some(base.join("fallingfast").join("engines"))
     }
 }
 
@@ -627,7 +633,7 @@ impl Settings {
 
 // ---------------------------------------------------------------- start at login
 
-/// Linux: `~/.config/autostart/freefall-tray.desktop`; Windows: the per-user Run key.
+/// Linux: `~/.config/autostart/fallingfast-tray.desktop`; Windows: the per-user Run key.
 pub fn apply_start_at_login(on: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -643,7 +649,7 @@ pub fn apply_start_at_login(on: bool) -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn write_autostart(home: &Path, on: bool, exe: &Path) -> Result<(), String> {
-    let file = home.join(".config").join("autostart").join("freefall-tray.desktop");
+    let file = home.join(".config").join("autostart").join("fallingfast-tray.desktop");
     if !on {
         return match std::fs::remove_file(&file) {
             Ok(()) => Ok(()),
@@ -756,7 +762,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("freefall-settings-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fallingfast-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -793,12 +799,12 @@ mod tests {
         let secrets = Secrets::in_memory();
         let env = env_of(&Settings::default(), &secrets);
         assert_eq!(
-            get(&env, "FREEFALL_CONFIRMATIONS"),
+            get(&env, "FALLINGFAST_CONFIRMATIONS"),
             Some("true"),
             "on, whatever a config file says"
         );
-        assert_eq!(get(&env, "FREEFALL_HARD_BLOCKS"), Some("true"));
-        assert_eq!(get(&env, "FREEFALL_DECIDER"), None);
+        assert_eq!(get(&env, "FALLINGFAST_HARD_BLOCKS"), Some("true"));
+        assert_eq!(get(&env, "FALLINGFAST_DECIDER"), None);
         let s = Settings {
             confirmations: false,
             hard_blocks: false,
@@ -806,9 +812,9 @@ mod tests {
             ..Settings::default()
         };
         let env = env_of(&s, &secrets);
-        assert_eq!(get(&env, "FREEFALL_CONFIRMATIONS"), Some("false"));
-        assert_eq!(get(&env, "FREEFALL_HARD_BLOCKS"), Some("false"));
-        assert_eq!(get(&env, "FREEFALL_DECIDER"), Some("local"));
+        assert_eq!(get(&env, "FALLINGFAST_CONFIRMATIONS"), Some("false"));
+        assert_eq!(get(&env, "FALLINGFAST_HARD_BLOCKS"), Some("false"));
+        assert_eq!(get(&env, "FALLINGFAST_DECIDER"), Some("local"));
         // A settings file from before the switches keeps asking and blocking.
         let old = toml::from_str::<Settings>("model = \"x\"").unwrap();
         assert!(old.confirmations && old.hard_blocks);
@@ -924,14 +930,14 @@ mod tests {
             ..Settings::default()
         };
         let env = env_of(&local, &secrets);
-        assert_eq!(get(&env, "FREEFALL_APP_KEYS"), Some(""));
-        assert_eq!(get(&env, "FREEFALL_EXIT_WITH_APP"), Some("1"));
+        assert_eq!(get(&env, "FALLINGFAST_APP_KEYS"), Some(""));
+        assert_eq!(get(&env, "FALLINGFAST_EXIT_WITH_APP"), Some("1"));
         assert_eq!(spec(&local), "ollama:qwen2.5vl:7b");
 
         secrets.set("OPENROUTER_API_KEY", KEY).unwrap();
         let env = env_of(&Settings::default(), &secrets);
         assert_eq!(get(&env, "OPENROUTER_API_KEY"), Some(KEY));
-        assert_eq!(get(&env, "FREEFALL_APP_KEYS"), Some("OPENROUTER_API_KEY"));
+        assert_eq!(get(&env, "FALLINGFAST_APP_KEYS"), Some("OPENROUTER_API_KEY"));
         assert_eq!(spec(&Settings::default()), "openrouter:google/gemini-3.1-flash-lite");
     }
 
@@ -966,17 +972,17 @@ mod tests {
         };
         let env = env_of(&s, &secrets);
         assert_eq!(
-            get(&env, "FREEFALL_LMSTUDIO_BASE_URL"),
+            get(&env, "FALLINGFAST_LMSTUDIO_BASE_URL"),
             Some("http://192.168.1.20:1234/v1")
         );
-        assert_eq!(get(&env, "FREEFALL_ALLOW_CLEARTEXT_BASE_URL"), None);
+        assert_eq!(get(&env, "FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL"), None);
         s.local.allow_cleartext = true;
         assert_eq!(
-            get(&env_of(&s, &secrets), "FREEFALL_ALLOW_CLEARTEXT_BASE_URL"),
+            get(&env_of(&s, &secrets), "FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL"),
             Some("1")
         );
         s.local.vendor = "openai-compatible".into();
-        assert!(get(&env_of(&s, &secrets), "FREEFALL_OPENAI_COMPATIBLE_BASE_URL").is_some());
+        assert!(get(&env_of(&s, &secrets), "FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL").is_some());
         s.local.address.clear();
         assert!(env_of(&s, &secrets).iter().all(|(k, _)| !k.ends_with("_BASE_URL")));
     }
@@ -1022,7 +1028,7 @@ mod tests {
         };
         let none = |env: &[(String, String)]| {
             env.iter()
-                .all(|(k, _)| !k.starts_with("FREEFALL_DEXTER") && k != "FREEFALL_POINTER")
+                .all(|(k, _)| !k.starts_with("FALLINGFAST_DEXTER") && k != "FALLINGFAST_POINTER")
         };
 
         s.pointer = PointerMode::Auto; // Auto chose none
@@ -1035,18 +1041,18 @@ mod tests {
 
         s.pointer = PointerMode::Fixed(1);
         let env = env_of(&s, &secrets);
-        assert_eq!(get(&env, "FREEFALL_POINTER"), Some("dexter"));
-        assert_eq!(get(&env, "FREEFALL_DEXTER_URL"), Some("ws://192.168.1.5:8770/ws"));
-        assert_eq!(get(&env, "FREEFALL_DEXTER_KEY"), Some("dexter-secret-1"));
-        assert_eq!(get(&env, "FREEFALL_DEXTER_ALLOW_CLEARTEXT"), Some("1"));
-        assert_eq!(get(&env, "FREEFALL_APP_KEYS"), Some("FREEFALL_DEXTER_KEY"));
+        assert_eq!(get(&env, "FALLINGFAST_POINTER"), Some("dexter"));
+        assert_eq!(get(&env, "FALLINGFAST_DEXTER_URL"), Some("ws://192.168.1.5:8770/ws"));
+        assert_eq!(get(&env, "FALLINGFAST_DEXTER_KEY"), Some("dexter-secret-1"));
+        assert_eq!(get(&env, "FALLINGFAST_DEXTER_ALLOW_CLEARTEXT"), Some("1"));
+        assert_eq!(get(&env, "FALLINGFAST_APP_KEYS"), Some("FALLINGFAST_DEXTER_KEY"));
 
         s.pointer = PointerMode::Auto; // Auto chose the loopback one
         s.auto_pointer = s.dexter_servers.first().cloned().map(AutoPick::Dexter);
         let env = env_of(&s, &secrets);
-        assert_eq!(get(&env, "FREEFALL_DEXTER_URL"), Some("ws://127.0.0.1:8770/ws"));
-        assert_eq!(get(&env, "FREEFALL_DEXTER_ALLOW_CLEARTEXT"), None);
-        assert_eq!(get(&env, "FREEFALL_DEXTER_KEY"), None);
+        assert_eq!(get(&env, "FALLINGFAST_DEXTER_URL"), Some("ws://127.0.0.1:8770/ws"));
+        assert_eq!(get(&env, "FALLINGFAST_DEXTER_ALLOW_CLEARTEXT"), None);
+        assert_eq!(get(&env, "FALLINGFAST_DEXTER_KEY"), None);
     }
 
     #[test]
@@ -1087,25 +1093,28 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(
-            get(&env_of(&s, &secrets), "FREEFALL_POINTER"),
+            get(&env_of(&s, &secrets), "FALLINGFAST_POINTER"),
             None,
             "set up is not picked"
         );
         s.auto_pointer = Some(AutoPick::Local(spec.into()));
         let env = env_of(&s, &secrets);
-        assert_eq!(get(&env, "FREEFALL_POINTER"), Some(spec));
-        assert_eq!(get(&env, "FREEFALL_OLLAMA_BASE_URL"), None, "the usual address");
+        assert_eq!(get(&env, "FALLINGFAST_POINTER"), Some(spec));
+        assert_eq!(get(&env, "FALLINGFAST_OLLAMA_BASE_URL"), None, "the usual address");
         // The Local server's address goes with it when it is the same kind.
         s.local.address = "http://192.168.1.20:11434".into();
         s.local.allow_cleartext = true;
         let env = env_of(&s, &secrets);
-        assert_eq!(get(&env, "FREEFALL_OLLAMA_BASE_URL"), Some("http://192.168.1.20:11434"));
-        assert_eq!(get(&env, "FREEFALL_ALLOW_CLEARTEXT_BASE_URL"), Some("1"));
+        assert_eq!(
+            get(&env, "FALLINGFAST_OLLAMA_BASE_URL"),
+            Some("http://192.168.1.20:11434")
+        );
+        assert_eq!(get(&env, "FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL"), Some("1"));
         s.local.vendor = "lmstudio".into();
-        assert_eq!(get(&env_of(&s, &secrets), "FREEFALL_OLLAMA_BASE_URL"), None);
+        assert_eq!(get(&env_of(&s, &secrets), "FALLINGFAST_OLLAMA_BASE_URL"), None);
         // Off means off, whatever Auto picked before.
         s.pointer = PointerMode::Off;
-        assert_eq!(get(&env_of(&s, &secrets), "FREEFALL_POINTER"), None);
+        assert_eq!(get(&env_of(&s, &secrets), "FALLINGFAST_POINTER"), None);
         assert_eq!(local_pointer_vendor("vlm:ollama"), None);
         assert_eq!(local_pointer_vendor("dexter"), None);
     }
@@ -1114,11 +1123,11 @@ mod tests {
     #[test]
     fn start_at_login_writes_and_removes_the_entry() {
         let home = temp("autostart");
-        let file = home.join(".config/autostart/freefall-tray.desktop");
-        let exe = Path::new("/opt/freefall/freefall-tray");
+        let file = home.join(".config/autostart/fallingfast-tray.desktop");
+        let exe = Path::new("/opt/fallingfast/fallingfast-tray");
         write_autostart(&home, true, exe).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("Exec=\"/opt/freefall/freefall-tray\"") && text.contains("[Desktop Entry]"));
+        assert!(text.contains("Exec=\"/opt/fallingfast/fallingfast-tray\"") && text.contains("[Desktop Entry]"));
         write_autostart(&home, true, exe).unwrap();
         write_autostart(&home, false, exe).unwrap();
         assert!(!file.exists());

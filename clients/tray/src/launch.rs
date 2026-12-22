@@ -17,13 +17,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use freefall_client_core::ClientConfig;
-use freefall_client_core::backend::{Accessibility, Capture};
-use freefall_client_core::fakes::{FakeAccessibility, FakeCapture, FakeProbe};
-use freefall_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::{DisplayInfo, Mode};
-use freefall_client_core::runner::FAKE_TARGET;
-use freefall_client_core::safety::ConfirmPolicy;
+use fallingfast_client_core::ClientConfig;
+use fallingfast_client_core::backend::{Accessibility, Capture};
+use fallingfast_client_core::fakes::{FakeAccessibility, FakeCapture, FakeProbe};
+use fallingfast_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::{DisplayInfo, Mode};
+use fallingfast_client_core::runner::FAKE_TARGET;
+use fallingfast_client_core::safety::ConfirmPolicy;
 
 use crate::assistant::{AssistantHandle, Notify, TookOver, leased_backends};
 use crate::brain::{BrainError, BrainSupervisor};
@@ -38,7 +38,7 @@ use crate::ui::{Launch, Offline, SessionSpec, Spawn, Started};
 /// Where the assistants' capture, accessibility and input come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backends {
-    /// The desktop's own (freefall-linux, freefall-windows).
+    /// The desktop's own (fallingfast-linux, fallingfast-windows).
     Real,
     /// Core's fakes: a fixture frame, no input, one pretend app.
     Fake,
@@ -46,7 +46,7 @@ pub enum Backends {
 
 /// `session.create`'s client name.
 pub fn client_name() -> String {
-    format!("freefall-tray/{}", env!("CARGO_PKG_VERSION"))
+    format!("fallingfast-tray/{}", env!("CARGO_PKG_VERSION"))
 }
 
 /// The platform the brain plans for, always sent.
@@ -224,7 +224,7 @@ fn start(
             // this only while no assistant has a task.
             thread::spawn(move || {
                 if let Err(e) = lock(&brain).ensure(&settings) {
-                    eprintln!("freefall-tray: the brain: {e}");
+                    eprintln!("fallingfast-tray: the brain: {e}");
                 }
             });
         }),
@@ -271,7 +271,10 @@ mod tests {
             }),
         };
         let cfg = client_config(&spec, false);
-        assert_eq!(cfg.client_name, format!("freefall-tray/{}", env!("CARGO_PKG_VERSION")));
+        assert_eq!(
+            cfg.client_name,
+            format!("fallingfast-tray/{}", env!("CARGO_PKG_VERSION"))
+        );
         assert_eq!(cfg.platform.as_deref(), Some(PLATFORM));
         assert_eq!(cfg.confirm, ConfirmPolicy::Ask);
         assert_eq!(cfg.mode, Mode::Background);

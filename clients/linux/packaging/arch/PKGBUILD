@@ -4,18 +4,18 @@
 #
 #   makepkg -si
 #
-# The brain keeps its own Python under /opt/freefall so an Arch Python upgrade
+# The brain keeps its own Python under /opt/fallingfast so an Arch Python upgrade
 # never breaks it, and its dependencies stay at the exact pins the project
 # reviewed. Every download is pinned with a SHA-256.
 # shellcheck shell=bash disable=SC2034,SC2154,SC2164
 
-pkgname=freefall-git
-_pkgname=freefall
+pkgname=fallingfast-git
+_pkgname=fallingfast
 pkgver=0.3.0.r0.g0000000
 pkgrel=1
-pkgdesc="Open-source voice-and-screen computer-use agent: tray app, Linux client and brain"
+pkgdesc="Talk, it clicks: a voice and screen assistant in your system tray"
 arch=('x86_64')
-url="https://github.com/ahinks/falliingfast"
+url="https://github.com/ahinks/falling-fast"
 license=('MIT')
 depends=('glibc' 'gcc-libs' 'dbus' 'libpipewire' 'pipewire' 'xdg-desktop-portal' 'at-spi2-core' 'portaudio'
   'qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-speech' 'qt6-svg' 'layer-shell-qt' 'kwindowsystem' 'wayland')
@@ -30,25 +30,25 @@ optdepends=(
   'speech-dispatcher: spoken replies'
   'org.freedesktop.secrets: keeps your keys (KWallet and GNOME Keyring provide it)'
 )
-provides=('freefall')
-conflicts=('freefall')
+provides=('fallingfast')
+conflicts=('fallingfast')
 # !lto: CachyOS and Arch add -flto to CFLAGS, which breaks the small C shim the
 # PipeWire bindings compile; the Rust code keeps LTO from the workspace profile.
 options=('!lto' '!debug')
 
 _py=cpython-3.12.16+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz
-source=("$_pkgname::git+https://github.com/ahinks/falliingfast.git#branch=main"
+source=("$_pkgname::git+https://github.com/ahinks/falling-fast.git#branch=main"
         "$_py::https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-x86_64-unknown-linux-gnu-install_only.tar.gz"
-        'freefall.sh'
-        'freefall-brain.sh'
-        'freefall.desktop'
-        'freefall-tray.desktop')
+        'fallingfast.sh'
+        'fallingfast-brain.sh'
+        'fallingfast.desktop'
+        'fallingfast-tray.desktop')
 sha256sums=('SKIP'
             '6774c7f49ee21c1723f7ac91961a5bf9f3ee3ae6e4d82ff58bd358958b546461'
-            '2d4a5af15bf74f452cfdbc42ec0d003f8bb7006604800fea07c4bf65957920ec'
-            '82ee2ddcfcdaac293b5759397685a68116f3479992cf78d335918638b2807d2e'
-            '3961cf0b57b733f25e1976e3e721adcea450325ea34ec7fa8d2ff9acb76a175a'
-            'ab6590382a9c526a9634bc1eb9326ad2073cd1d3300466aaa2817480099a2ce4')
+            '3ea744742a436280b18d77bdd0b759610549f2bdd87c42e9bf2c6cb5a41baa9b'
+            '29b3d6c6effa55874fdaca629dabb9e30f2f0adadcce1c6e367daa3cdf18176c'
+            '44ac00c6db92296dc18f025277076fe7e3c96086d72a50dbcf9a54764d916ea2'
+            '61418660c23a9ced2b99f6f8674cbaea7deeaff7b3e245b2f593e17e73b32072')
 
 pkgver() {
   cd "$_pkgname"
@@ -82,16 +82,16 @@ _cargo_env() {
 build() {
   cd "$srcdir/$_pkgname/clients"
   _cargo_env
-  cargo build --frozen --release -p freefall-linux --features freefall-linux/pipewire
+  cargo build --frozen --release -p fallingfast-linux --features fallingfast-linux/pipewire
   # Fails without LayerShellQt or KWindowSystem instead of quietly losing the
   # floating companion and the blur.
-  FREEFALL_REQUIRE_KDE=1 CARGO_TARGET_DIR=tray/target \
+  FALLINGFAST_REQUIRE_KDE=1 CARGO_TARGET_DIR=tray/target \
     cargo build --frozen --release --manifest-path tray/Cargo.toml
 
   # The brain and its exact pins, wheels only, with the live microphone extra.
   # -B: no bytecode written here (it would carry srcdir); package() compiles it.
   "$srcdir/python/bin/python3" -I -B -m pip install --disable-pip-version-check --no-cache-dir \
-    --no-compile --no-warn-script-location --only-binary ':all:' --no-binary freefall \
+    --no-compile --no-warn-script-location --only-binary ':all:' --no-binary fallingfast \
     "$srcdir/${_pkgname}[voice]"
 }
 
@@ -99,28 +99,28 @@ check() {
   cd "$srcdir/$_pkgname/clients"
   _cargo_env
   # Same features as build(), or this rebuilds the client without PipeWire over it.
-  cargo test --frozen --release -p freefall-linux -p freefall-client-core --features freefall-linux/pipewire
+  cargo test --frozen --release -p fallingfast-linux -p fallingfast-client-core --features fallingfast-linux/pipewire
   # Loads the whole UI offscreen: no brain, no display, no global keys.
-  QT_QPA_PLATFORM=offscreen tray/target/release/freefall-tray --self-test
+  QT_QPA_PLATFORM=offscreen tray/target/release/fallingfast-tray --self-test
 }
 
 package() {
   cd "$srcdir/$_pkgname"
-  install -Dm755 clients/target/release/freefall-linux "$pkgdir/usr/bin/freefall-linux"
-  install -Dm755 clients/tray/target/release/freefall-tray "$pkgdir/usr/bin/freefall-tray"
-  install -Dm755 "$srcdir/freefall.sh" "$pkgdir/usr/bin/freefall"
-  install -Dm755 "$srcdir/freefall-brain.sh" "$pkgdir/usr/bin/freefall-brain"
-  install -Dm644 "$srcdir/freefall.desktop" "$pkgdir/usr/share/applications/freefall.desktop"
-  install -Dm644 "$srcdir/freefall-tray.desktop" "$pkgdir/usr/share/applications/freefall-tray.desktop"
-  install -Dm644 clients/linux/packaging/freefall.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/freefall.svg"
+  install -Dm755 clients/target/release/fallingfast-linux "$pkgdir/usr/bin/fallingfast-linux"
+  install -Dm755 clients/tray/target/release/fallingfast-tray "$pkgdir/usr/bin/fallingfast-tray"
+  install -Dm755 "$srcdir/fallingfast.sh" "$pkgdir/usr/bin/fallingfast"
+  install -Dm755 "$srcdir/fallingfast-brain.sh" "$pkgdir/usr/bin/fallingfast-brain"
+  install -Dm644 "$srcdir/fallingfast.desktop" "$pkgdir/usr/share/applications/fallingfast.desktop"
+  install -Dm644 "$srcdir/fallingfast-tray.desktop" "$pkgdir/usr/share/applications/fallingfast-tray.desktop"
+  install -Dm644 clients/linux/packaging/fallingfast.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/fallingfast.svg"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 
-  local py="$pkgdir/opt/freefall/python"
-  install -dm755 "$pkgdir/opt/freefall"
+  local py="$pkgdir/opt/fallingfast/python"
+  install -dm755 "$pkgdir/opt/fallingfast"
   cp -a "$srcdir/python" "$py"
 
   # pip's launchers carry a shebang into srcdir; the brain is started through
-  # /usr/bin/freefall-brain instead.
+  # /usr/bin/fallingfast-brain instead.
   grep -lF "$srcdir" "$py"/bin/* 2>/dev/null | xargs -r rm -f
 
   local site

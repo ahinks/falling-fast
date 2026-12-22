@@ -21,9 +21,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "clients/windows/packaging"
-WXS_TEXT = (PKG / "Freefall.wxs").read_text(encoding="utf-8")
+WXS_TEXT = (PKG / "FallingFast.wxs").read_text(encoding="utf-8")
 SCRIPT = (PKG / "build-msi.ps1").read_text(encoding="utf-8")
-START = (PKG / "freefall.cmd").read_text(encoding="utf-8")
+START = (PKG / "fallingfast.cmd").read_text(encoding="utf-8")
 CHECK = (PKG / "check-msi.ps1").read_text(encoding="utf-8")
 WORKFLOWS = {
     name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml")
@@ -40,7 +40,7 @@ def test_the_package_keeps_its_identity():
     pkg = wxs().find(f"{W}Package")
     # The same upgrade code, so a new MSI upgrades the v0.2.0 one in place.
     assert pkg.get("UpgradeCode") == "47269D22-B5F3-4DD0-941D-A0A3B4AE413E"
-    # Not upstream Freefall's: installing one must never remove the other.
+    # Not upstream Falling Fast's: installing one must never remove the other.
     assert "8CE23E8A-4ACA-422D-93C7-FC73103F1D20" not in WXS_TEXT
     assert pkg.get("Scope") == "perMachine" and pkg.get("Name") == pkg.get("Manufacturer") == "Falling Fast"
     assert pkg.find(f"{W}MajorUpgrade") is not None
@@ -52,7 +52,7 @@ def test_a_start_menu_entry_runs_the_launcher():
     assert len(menu) == 1
     (comp,) = menu[0].findall(f"{W}Component")
     (link,) = comp.findall(f"{W}Shortcut")
-    assert link.get("Name") == "Falling Fast" and link.get("Target") == "[INSTALLFOLDER]freefall.cmd"
+    assert link.get("Name") == "Falling Fast" and link.get("Target") == "[INSTALLFOLDER]fallingfast.cmd"
     assert link.get("WorkingDirectory") == "INSTALLFOLDER"
     key = comp.find(f"{W}RegistryValue")
     assert key.get("KeyPath") == "yes" and key.get("Root") == "HKCU"  # ICE43
@@ -60,7 +60,7 @@ def test_a_start_menu_entry_runs_the_launcher():
     assert comp.get("Id") in {r.get("Id") for r in feature.findall(f"{W}ComponentRef")}
 
 
-def test_the_installer_has_pages_and_says_where_freefall_went():
+def test_the_installer_has_pages_and_says_where_fallingfast_went():
     pkg = wxs().find(f"{W}Package")
     assert pkg.find(f"{UI}WixUI").get("Id") == "WixUI_Minimal"
     rtf = [v for v in pkg.findall(f"{W}WixVariable") if v.get("Id") == "WixUILicenseRtf"]
@@ -86,7 +86,7 @@ def test_apps_and_features_lists_it_with_links_and_no_modify():
 # What <ui:WixUI Id="WixUI_Minimal"/> links in from the WiX 5.0.2 UI extension
 # (wixtoolset/wix tag v5.0.2, src/ext/UI/wixlib: WixUI_Minimal.wxs, Common.wxs,
 # Common_Platform.wxi for x64, and the dialogs they reference). A symbol defined
-# both there and in Freefall.wxs fails the link: public msi job on 3008523,
+# both there and in FallingFast.wxs fails the link: public msi job on 3008523,
 # "WIX0091: Duplicate Property with identifier ARPNOMODIFY". Taken from the
 # sources by following UIRef, DialogRef, Publish and Show references; update it
 # when build-msi.ps1 moves to another WiX version.
@@ -136,7 +136,7 @@ WIXUI_MINIMAL_502 = {
 }
 
 
-def test_freefall_wxs_defines_nothing_wixui_minimal_defines():
+def test_fallingfast_wxs_defines_nothing_wixui_minimal_defines():
     assert f'[string] $WixVersion = "{WIXUI_MINIMAL_VERSION}"' in SCRIPT, "re-read the UI wixlib for the new WiX"
     ours = {kind: set() for kind in WIXUI_MINIMAL_502}
     for el in wxs().iter():
@@ -159,38 +159,38 @@ def test_the_build_pins_the_ui_extension_and_passes_the_license():
 def test_no_new_program_ships_for_the_start_menu():
     # The only program the build copies in is the client; cmd.exe runs the launchers.
     copied = re.findall(r"Copy-Item -LiteralPath \(Join-Path [^)]*\"([^\"]+\.exe)\"\)", SCRIPT)
-    assert copied == ["clients\\target\\release\\freefall-windows.exe"]
+    assert copied == ["clients\\target\\release\\fallingfast-windows.exe"]
     assert (
-        'foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\\freefall-brain.cmd", "bin\\freefall.cmd"))'
+        'foreach ($Launcher in @("fallingfast.cmd", "fallingfast-brain.cmd", "bin\\fallingfast-brain.cmd", "bin\\fallingfast.cmd"))'
         in SCRIPT
     )
     assert '($Text -replace "`r?`n", "`r`n")' in SCRIPT, "launchers are written with CRLF"
 
 
-def test_freefall_brain_cmd_works_by_name_from_path():
-    """Public #1105: in a new CMD window, `freefall-brain.cmd` was "not
+def test_fallingfast_brain_cmd_works_by_name_from_path():
+    """Public #1105: in a new CMD window, `fallingfast-brain.cmd` was "not
     recognized". The installer puts only bin\\ on PATH, and the brain launcher
-    sits one folder up. bin\\freefall-brain.cmd runs it, and the install check
+    sits one folder up. bin\\fallingfast-brain.cmd runs it, and the install check
     finds both commands on the new PATH and starts the brain by name."""
     envs = [e for e in wxs().iter(f"{W}Environment") if e.get("Name") == "PATH"]
     assert [e.get("Value") for e in envs] == ["[INSTALLFOLDER]bin"], "PATH gets bin\\ and nothing else"
     # The machine PATH, taken away on uninstall (public #1131).
     assert envs[0].get("System") == "yes" and envs[0].get("Permanent") == "no"
-    shim = (PKG / "bin" / "freefall-brain.cmd").read_text(encoding="utf-8")
+    shim = (PKG / "bin" / "fallingfast-brain.cmd").read_text(encoding="utf-8")
     assert shim.isascii()
     code = [ln.strip() for ln in shim.splitlines() if ln.strip() and not ln.strip().lower().startswith("rem")]
     # The real launcher, one folder up, with every argument (--port and the like).
-    assert code == ["@echo off", '"%~dp0..\\freefall-brain.cmd" %*']
-    brain = (PKG / "freefall-brain.cmd").read_text(encoding="utf-8")
+    assert code == ["@echo off", '"%~dp0..\\fallingfast-brain.cmd" %*']
+    brain = (PKG / "fallingfast-brain.cmd").read_text(encoding="utf-8")
     assert '"%~dp0brain\\python\\python.exe" -I -B -m' in brain, (
         "resolves from its own folder, wherever it is called from"
     )
     for needle in (
-        '"bin\\freefall-brain.cmd"',
+        '"bin\\fallingfast-brain.cmd"',
         '[Environment]::GetEnvironmentVariable("Path", "Machine")',
         "& where.exe $Name",
-        '@("freefall-brain.cmd", "freefall-windows.exe")',
-        'cmd.exe /d /c "freefall-brain.cmd --help"',
+        '@("fallingfast-brain.cmd", "fallingfast-windows.exe")',
+        'cmd.exe /d /c "fallingfast-brain.cmd --help"',
         "$env:Path = $OldPath",
         # Public #1131: bin\ is on the machine PATH and gone after uninstall;
         # by name, from a folder with no launcher, the installed copy answers.
@@ -203,15 +203,15 @@ def test_freefall_brain_cmd_works_by_name_from_path():
         assert needle in CHECK, needle
 
 
-def test_freefall_by_name_runs_the_launcher_script():
-    """`freefall` in a terminal: bin\\freefall.cmd runs brain\\launch.py on the
+def test_fallingfast_by_name_runs_the_launcher_script():
+    """`fallingfast` in a terminal: bin\\fallingfast.cmd runs brain\\launch.py on the
     bundled Python (tests/test_windows_launch.py runs the script itself)."""
-    shim = (PKG / "bin" / "freefall.cmd").read_text(encoding="utf-8")
+    shim = (PKG / "bin" / "fallingfast.cmd").read_text(encoding="utf-8")
     assert shim.isascii()
     assert '"%~dp0..\\brain\\python\\python.exe" -I -B "%~dp0..\\brain\\launch.py" %*' in shim
     assert '(Join-Path $Here "launch.py") -Destination (Join-Path $Stage "brain")' in SCRIPT
     # The install check runs it by name with the fake model and sees the brain stop.
-    assert "freefall.cmd --fake --text" in CHECK and "the brain is still running" in CHECK
+    assert "fallingfast.cmd --fake --text" in CHECK and "the brain is still running" in CHECK
 
 
 def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
@@ -232,7 +232,7 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
     # Says plainly, before anything, that the Windows preview does not act yet.
     notice = START.index("It does not click or type yet.")
     assert notice < START.index('"%CLIENT%"') and "plans each task and shows what it would do" in START
-    assert 'start "Falling Fast brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted' in body
+    assert 'start "Falling Fast brain" /min "%HERE%fallingfast-brain.cmd" --only-named-hosted' in body
     # A typed task stays text: delayed expansion, quotes dropped, one argument.
     assert "setlocal EnableDelayedExpansion" in body and 'set "TASK=!TASK:"=!"' in body
     assert '"!CLIENT!" --text "!TASK!"' in body
@@ -260,7 +260,7 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
     folder with spaces, parentheses and &, with a .cmd stand-in for the client
     (called with call) that exits with the codes given, and the brain start
     and task prompt replaced, so nothing waits, opens or listens."""
-    script = START.replace(r"bin\freefall-windows.exe", r"bin\freefall-windows.cmd")
+    script = START.replace(r"bin\fallingfast-windows.exe", r"bin\fallingfast-windows.cmd")
     script = script.replace('"%CLIENT%" --fake', 'call "%CLIENT%" --fake')
     script = script.replace('start "Falling Fast brain" /min "%HERE%', 'call "%HERE%')
     script = script.replace('set /p "TASK=What should Falling Fast do? "', "echo TASK-PROMPT& exit /b 0")
@@ -273,22 +273,22 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
     def run(codes, default=0, *, client=True, brain=True, python=True, env=None):
         here = tmp_path / f"case {len(list(tmp_path.iterdir()))}" / "Free fall (x86) & co"
         (here / "bin").mkdir(parents=True)
-        (here / "freefall.cmd").write_text(script, encoding="ascii")
+        (here / "fallingfast.cmd").write_text(script, encoding="ascii")
         if client:
-            (here / "bin/freefall-windows.cmd").write_text(_FAKE_CLIENT, encoding="ascii")
+            (here / "bin/fallingfast-windows.cmd").write_text(_FAKE_CLIENT, encoding="ascii")
         for i, code in enumerate(codes, 1):
             (here / f"bin/code{i}.txt").write_text(f"{code}\n", encoding="ascii")
         (here / "bin/default.txt").write_text(f"{default}\n", encoding="ascii")
         if brain:
             # The brain records the owner token it was started with.
-            brain_cmd = '@echo off\n>"%~dp0started.txt" echo %FREEFALL_OWNER_TOKEN% %FREEFALL_OWNER_BRAIN%\n'
-            (here / "freefall-brain.cmd").write_text(brain_cmd, encoding="ascii")
+            brain_cmd = '@echo off\n>"%~dp0started.txt" echo %FALLINGFAST_OWNER_TOKEN% %FALLINGFAST_OWNER_BRAIN%\n'
+            (here / "fallingfast-brain.cmd").write_text(brain_cmd, encoding="ascii")
         if python:
             (here / "brain/python").mkdir(parents=True)
             (here / "brain/python/python.exe").write_bytes(b"MZ")
         # stdin from nul: timeout and pause return at once.
         done = subprocess.run(
-            ["cmd.exe", "/d", "/c", "call", str(here / "freefall.cmd")],
+            ["cmd.exe", "/d", "/c", "call", str(here / "fallingfast.cmd")],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -308,7 +308,7 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
         for text in named:
             assert text in out, (text, out)
 
-    client = "Free fall (x86) & co\\bin\\freefall-windows.cmd"
+    client = "Free fall (x86) & co\\bin\\fallingfast-windows.cmd"
     stopped(run([], client=False), "client is missing", client)
     stopped(run([2]), "code 2:", client)
     stopped(run([-1073741515]), "code -1073741515:", client)
@@ -318,9 +318,9 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
     # An ERRORLEVEL variable in the environment must not stand in for the code.
     stopped(run([2], env={"ERRORLEVEL": "0"}), "code 2:", client)
     # A token left in the environment is cleared: only the fresh one reaches the brain.
-    code, _, _, started = run([1, 0], env={"FREEFALL_OWNER_TOKEN": "stale" * 8})
+    code, _, _, started = run([1, 0], env={"FALLINGFAST_OWNER_TOKEN": "stale" * 8})
     assert code == 0 and started
-    stopped(run([1], brain=False), "Free fall (x86) & co\\freefall-brain.cmd")
+    stopped(run([1], brain=False), "Free fall (x86) & co\\fallingfast-brain.cmd")
     stopped(run([1], python=False), "Free fall (x86) & co\\brain\\python\\python.exe")
     # Unchanged: a brain that answers is reused without its files; one that
     # starts is waited for, through a crash on a retry; 61 probes then stop.
@@ -339,13 +339,13 @@ def test_ci_and_release_install_check_and_remove_the_msi():
     for needle in (
         'DisplayName -ceq "Falling Fast"',
         "Start Menu\\Programs\\Falling Fast.lnk",
-        'Join-Path $InstallDir "freefall.cmd"',
+        'Join-Path $InstallDir "fallingfast.cmd"',
         "/qn",
         "/l*v",
         "-notin @(0, 3010, 1641)",
         "still lists Falling Fast after uninstall",
         "is still there after uninstall",
-        "import freefall.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities",
+        "import fallingfast.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities",
     ):
         assert needle in CHECK, needle
 
@@ -372,8 +372,8 @@ def test_mcp_needs_no_more_of_pywin32_than_is_kept():
 def test_the_lock_tool_reads_and_writes_utf8():
     # The Windows build runs check-lock and check-report, where the default
     # encoding is the ANSI code page.
-    tool = (ROOT / "scripts/dmg_brain.py").read_text(encoding="utf-8")
+    tool = (ROOT / "scripts/brain_lock.py").read_text(encoding="utf-8")
     calls = re.findall(r"\.(?:read|write)_text\((.*)", tool)
-    assert len(calls) >= 8
+    assert len(calls) >= 5
     for call in calls:
         assert 'encoding="utf-8"' in call, call
