@@ -46,6 +46,28 @@ fallingfast doctor --stt whisper-local --stt-language es   # does the local serv
 
 Use a multilingual model (not `.en`) for other languages, and `-l auto` (the server's own default is English). Another port: `FALLINGFAST_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:PORT/v1`. `--stt-language` takes an ISO 639-1 code (`es`, `fr`, `de`, `pt-BR`, `ar`, `hi`, `zh`, `ja`, `ko`, `ru` ...).
 
+### Wake phrase: "hey falling fast"
+
+Optional and off by default. `fallingfast wake` reads the microphone audio another program pipes into it (16 kHz, mono, 16-bit) and prints `wake` each time it hears the phrase. It is a part for the app to use: run by itself it listens to nothing.
+
+```bash
+pip install -e '.[wake]'      # Python 3.12 or newer, about 100 MB installed
+fallingfast wake --install    # the model: an 18 MB download, 6 MB kept
+fallingfast wake --check      # "ready" and exit code 0 when it can run
+fallingfast wake --remove     # delete the model
+```
+
+What to know before you turn it on:
+
+- The microphone stays open the whole time it is on, and your system shows its microphone sign.
+- The sound never leaves your computer. `fallingfast wake` writes no audio anywhere and opens no connection. Only `--install` goes online, once, to GitHub, and checks the file by SHA-256.
+- English only, and only this phrase.
+- Noise makes it miss more. In our test it heard 60 of 60 clean phrases, and about 40 of 60 with noise 10 dB below the voice. It did not wake on 54 similar sentences or 45 other ones.
+- It was tested only with synthetic voices, not with people in real rooms, and we have not counted false wakes over hours of everyday sound.
+- Cost on one test machine (a 2.3 GHz server processor): about 19 seconds of CPU per hour of silence (0.5% of one core), about 200 per hour of nonstop speech (6%), and about 100 MB of memory. It runs on one thread, below normal priority, and silence never reaches the model.
+
+The engine is [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with its 3.3M GigaSpeech keyword model, by k2-fsa (Apache-2.0).
+
 ## In your browser
 
 `fallingfast browser install` tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast. `fallingfast browser remove` undoes it. Then add the extension: [clients/browser](../clients/browser/README.md).
