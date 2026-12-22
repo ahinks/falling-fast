@@ -319,7 +319,7 @@
 
   // Where to press control n: {at: [x, y]} in the page's view, or {clicked}
   // when something covers it and it was pressed directly instead.
-  function press(table, n) {
+  function press(table, n, focusOnly) {
     const ref = find(table, n);
     if (ref.error) return ref;
     const { el, role } = ref;
@@ -334,7 +334,8 @@
       at = openPoint(el);
     }
     if (!at) {
-      el.click();
+      if (focusOnly) el.focus();
+      else el.click();
       return { done: true };
     }
     const [dx, dy] = offset(el);

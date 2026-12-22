@@ -25,6 +25,7 @@ const PAGES = {
   late: `<button onclick="document.title='pressed'">Harmless</button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>out.textContent=confirm('Delete every report?')?'deleted':'kept',1500)</script>`,
   icon: `<button id=b title="Archive" style="width:30px;height:30px" onclick="out.textContent=b.title"></button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>b.title="Delete",1500)</script>`,
   framed: `<iframe style="width:400px;height:200px" srcdoc="<button onclick=&quot;parent.document.querySelector('#out').textContent='harmless'&quot;>Harmless</button>"></iframe><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;left:0;top:0;width:500px;height:400px;background:#fff"><button style="width:100%;height:100%" onclick="out.textContent='deleted'">Delete everything</button></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
+  covered: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;inset:0"></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -448,6 +449,11 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await start([`open "${at("framed")}"`, "wait 2500\npress #1", 'say "Covered."']);
     await finished();
     assert.notEqual(await (await page("framed")).textContent("#out"), "deleted");
+  },
+  async "only focuses what it was told to focus, covered or not"() {
+    await start([`open "${at("covered")}"`, "wait 2500\nfocus #1", 'done "focused"']);
+    await finished();
+    assert.equal(await (await page("covered")).textContent("#out"), "");
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());

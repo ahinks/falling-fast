@@ -515,7 +515,7 @@ function helper(n) {
     const good = (r) => { if (r?.error) throw new Error(r.error); return r; };
     switch (verb) {
       case "el_press": case "el_focus": {
-        const r = good(await onPage(tabId, "press", element.table, element.n));
+        const r = good(await onPage(tabId, "press", element.table, element.n, verb === "el_focus"));
         if (r.at && verb === "el_press") return posted(() => input.click(tabId, ...r.at, { behind: r.opens && !follows() }));
         return now();
       }
