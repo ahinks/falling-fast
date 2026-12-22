@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import Client
 
 from fallingfast.mcp import build
 from test_server import client
@@ -35,9 +35,9 @@ def error_text(result) -> str:
 @pytest.mark.parametrize(("name", "args"), BAD_CALLS)
 def test_a_bad_call_is_a_tool_error_with_a_sentence(name, args):
     async def run():
-        async with client() as (ws, s), create_connected_server_and_client_session(build(s)) as c:
+        async with client() as (ws, s), Client(build(s)) as c:
             result = await c.call_tool(name, args)
-            assert result.isError, f"{name} accepted {args}"
+            assert result.is_error, f"{name} accepted {args}"
             text = error_text(result)
             assert text.strip(), f"{name} said nothing"
             assert "Traceback" not in text and 'File "' not in text, text
@@ -52,7 +52,7 @@ def test_point_says_the_instruction_is_missing():
     "invalid command batch", which names neither the tool nor the argument."""
 
     async def run():
-        async with client() as (ws, s), create_connected_server_and_client_session(build(s)) as c:
+        async with client() as (ws, s), Client(build(s)) as c:
             return error_text(await c.call_tool("fallingfast_point", {"instruction": ""}))
 
     text = asyncio.run(run())

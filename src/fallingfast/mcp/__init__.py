@@ -9,8 +9,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.server import Settings
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.types import ImageContent, TextContent
 from starlette.responses import Response
 from pydantic import BaseModel, Field
@@ -21,13 +21,23 @@ from ..server import Session, socket_path
 Mode = Literal["dry-run", "background", "drive", "guide"]
 
 
-class LocalHTTP(FastMCP):
-    def streamable_http_app(self):
+class Server(MCPServer):
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as e:
+            # The SDK withholds an exception's text; ours tells the calling agent what to fix.
+            raise ToolError(f"{e}: {e.__cause__}") from e.__cause__
+
+
+class LocalHTTP(Server):
+    def streamable_http_app(self, **options):
         token = os.environ.get("FALLINGFAST_MCP_TOKEN", "")
         if len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token:
             raise ValueError("Set FALLINGFAST_MCP_TOKEN to a random token (32+ printable ASCII characters, no spaces)")
         expected = ("Bearer " + token).encode()
-        app = super().streamable_http_app()
+        # The default host, 127.0.0.1, turns on the SDK's Host and Origin checks.
+        app = super().streamable_http_app(**{**options, "stateless_http": True})
 
         def authenticate(next_app):
             async def handle(scope, receive, send):
@@ -111,7 +121,7 @@ class Bridge:
         return await self.local.call(op, **args)
 
 
-def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
+def build(bridge=None, *, http=False):
     bridge = bridge or Bridge()
 
     @asynccontextmanager
@@ -121,16 +131,8 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         finally:
             await bridge.close()
 
-    # Resolve the SDK lifespan forward reference before settings validation.
-    Settings.model_rebuild()
-    server = LocalHTTP if http else FastMCP
-    m = server(
-        "fallingfast",
-        host=host,
-        port=port,
-        stateless_http=http,
-        lifespan=None if http else lifespan,
-    )
+    server = LocalHTTP if http else Server
+    m = server("fallingfast", lifespan=None if http else lifespan, subscriptions=False)
 
     @m.tool()
     async def fallingfast_observe():
@@ -220,7 +222,7 @@ def run(http):
         # A shared local brain must survive individual stateless HTTP requests.
         bridge = Bridge()
         try:
-            await build(bridge, host, int(port), http=True).run_streamable_http_async()
+            await build(bridge, http=True).run_streamable_http_async(host=host, port=int(port))
         finally:
             await bridge.close()
 

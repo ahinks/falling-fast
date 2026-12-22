@@ -20,10 +20,14 @@ classifiers = [
 # Exact pins on purpose: this tool injects input into your computer, so the
 # dependency set is fixed and reviewed. Bump deliberately.
 dependencies = [
-  # MCP SDK and its additional runtime dependencies. 1.30.0 fixes the
-  # advisories on 1.26.0 (GHSA-jpw9-pfvf-9f58, GHSA-hvrp-rf83-w775,
-  # GHSA-vj7q-gjh5-988w and others); no new dependencies.
-  "mcp==1.30.0",
+  # MCP SDK and its additional runtime dependencies. 2.x needs its own types
+  # package, httpx2 and the OpenTelemetry API (no SDK, so it records nothing).
+  "mcp==2.3.0",
+  "mcp-types==2.3.0",
+  "httpx2==2.18.1",
+  "httpcore2==2.18.1",
+  "truststore==0.10.5",
+  "opentelemetry-api==1.46.1",
   # mcp's Windows-only dependency; pinned so the MSI's hash lock
   # (scripts/brain-lock-windows.txt) holds every wheel it installs.
   "pywin32==312; sys_platform == 'win32'",
@@ -33,14 +37,11 @@ dependencies = [
   "pycparser==3.12",
   "click==8.5.1",
   "cryptography==51.0.1",
-  "httpx-sse==0.4.3",
   "jsonschema==4.26.0",
   "jsonschema-specifications==2025.9.1",
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",
-  "pydantic-settings==2.16.4",
   "pyjwt==2.15.1",
-  "python-dotenv==1.2.4",
   "python-multipart==0.0.34",
   "referencing==0.37.0",
   "rpds-py==2026.9.1",
