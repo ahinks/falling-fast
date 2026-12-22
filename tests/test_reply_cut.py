@@ -4,9 +4,11 @@ the model never meant. The finished lines before the cut still run."""
 
 import asyncio
 
+import httpx
 import pytest
 
 from fallingfast.providers import get_provider
+from fallingfast.providers.base import ProviderError
 from fallingfast.providers.fake import FakeProvider
 from test_brain import _clicks, _live
 import test_providers
@@ -109,3 +111,48 @@ def _fill(value, stop):
     if isinstance(value, list):
         return [_fill(v, stop) for v in value]
     return stop if value == "{stop}" else value
+
+
+def openai_events(end, text="click 1 2\nclick 6", **response):
+    delta = [{"type": "response.output_text.delta", "delta": text}] if text else []
+    return [*delta, {"type": end, "response": {"usage": {"input_tokens": 7, "output_tokens": 9}, **response}}]
+
+
+@pytest.mark.parametrize("at_limit", [True, False])
+def test_openai_keeps_the_lines_before_the_cut(mock, monkeypatch, at_limit):
+    """A cut reply used to end the whole task, after its first lines had run."""
+    end = ("response.incomplete", {"reason": "max_output_tokens"}) if at_limit else ("response.completed", None)
+    mock(lambda r: sse(openai_events(end[0], incomplete_details=end[1])))
+    p = get_provider("openai:x", cfg_with(monkeypatch, OPENAI_API_KEY="k"))
+    assert "".join(collect(p)) == "click 1 2\nclick 6"
+    assert p.timing.truncated is at_limit and p.timing.output_tokens == 9
+
+
+@pytest.mark.parametrize(("reason", "text"), [("content_filter", "click 1 2\n"), ("max_output_tokens", "")])
+def test_openai_still_reports_a_filtered_or_empty_reply(mock, monkeypatch, reason, text):
+    mock(lambda r: sse(openai_events("response.incomplete", text, incomplete_details={"reason": reason})))
+    p = get_provider("openai:x", cfg_with(monkeypatch, OPENAI_API_KEY="k"))
+    with pytest.raises(ProviderError, match="response.incomplete"):
+        collect(p)
+
+
+def test_openai_reuses_one_connection_for_every_turn(monkeypatch):
+    """A new connection per model call costs a TLS handshake each turn."""
+    made = []
+
+    class Client(httpx.AsyncClient):
+        def __init__(self, **kw):
+            made.append(1)
+            super().__init__(
+                **{**kw, "transport": httpx.MockTransport(lambda r: sse(openai_events("response.completed")))}
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    p = get_provider("openai:x", cfg_with(monkeypatch, OPENAI_API_KEY="k"))
+
+    async def go():
+        for _ in range(3):
+            assert [c async for c in p.stream([])] == ["click 1 2\nclick 6"]
+
+    asyncio.run(go())
+    assert len(made) == 1
