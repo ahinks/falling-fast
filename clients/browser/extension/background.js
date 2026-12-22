@@ -135,8 +135,16 @@ function replayed(l, u) {
   return "";
 }
 
+// In every frame of the tab, other sites' too and shadow roots included: is
+// there a field only the user may fill in a frame?
 async function secretFrames(tabId) {
-  const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => window !== top && !!document.querySelector("input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code]") }).catch(() => [{ result: true }]);
+  const func = () => {
+    const secret = (el) => (el.localName === "input" || el.localName === "textarea") &&
+      (el.type === "password" || /(^|\s)(cc-|one-time-code|current-password|new-password)/i.test(el.getAttribute("autocomplete") || ""));
+    const any = (root) => [...root.querySelectorAll("*")].some((el) => secret(el) || (!!el.shadowRoot && any(el.shadowRoot)));
+    return window !== top && any(document);
+  };
+  const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func }).catch(() => [{ result: true }]);
   return seen.some((r) => r.result);
 }
 // The page's own alert or confirm box: it stops the page, so it is all there is to see.

@@ -28,6 +28,8 @@ const PAGES = {
   covered: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;inset:0"></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
   date: `<label>Day <input type=date id=d></label><p>${"Words. ".repeat(20)}</p>`,
   door: `<label>Secret word <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p>`,
+  numbers: `<body style="margin:0"><input autocomplete="billing cc-number" value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0">`,
+  shadowed: `<body style="margin:0"><div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML='<input autocomplete=cc-number value=4111111111111111 style="width:500px;height:100px;font-size:40px;border:0">'</script>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -103,6 +105,17 @@ const finished = () => until("finished", () => panel.evaluate(() => document.que
 const clear = async () => { await panel.evaluate(() => document.querySelector("#close").click()); await until("tabs closed", () => ctx.pages().length === 2); };
 const answer = async (yes) => { await until("a question", () => panel.evaluate(() => !document.querySelector("#ask").hidden)); const text = await panel.evaluate(() => document.querySelector("#ask p").textContent); await panel.evaluate((y) => document.querySelector(y ? "#yes" : "#no").click(), yes); return text; };
 
+// The panel's picture is grey where a field only the user may fill is.
+const blackAt = async (x, y) => {
+  const rgb = await panel.evaluate(async ([x, y]) => {
+    const img = document.querySelector("#preview img");
+    await img.decode();
+    const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+    c.drawImage(img, 0, 0);
+    return [...c.getImageData(x, y, 1, 1).data.slice(0, 3)];
+  }, [x, y]);
+  assert.ok(rgb.every((v) => Math.abs(v - 119) < 8), `not blacked out: ${rgb}`);
+};
 const tests = {
   async "works in a tab behind yours while you type"() {
     await you.focus("#notes");
@@ -470,6 +483,18 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await start([`open "${at("door")}"`, "press tab\npress control+a\npress control+v", 'say "Please sign in yourself."']);
     await finished();
     assert.equal(await (await page("door")).inputValue("#pw"), "hunter2");
+  },
+  async "blacks out a card field of another site's frame"() {
+    PAGES.around = `<iframe src="${at("numbers").replace("127.0.0.1", "localhost")}" style="width:600px;height:300px;border:0;display:block;position:fixed;left:0;top:0"></iframe>`;
+    await start([`open "${at("around")}"`, 'say "Over to you."']);
+    await finished();
+    await blackAt(300, 150);
+  },
+  async "blacks out a card field inside a shadow root of another site's frame"() {
+    PAGES.around2 = `<iframe src="${at("shadowed").replace("127.0.0.1", "localhost")}" style="width:600px;height:300px;border:0;display:block;position:fixed;left:0;top:0"></iframe>`;
+    await start([`open "${at("around2")}"`, 'say "Over to you."']);
+    await finished();
+    await blackAt(300, 150);
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());
