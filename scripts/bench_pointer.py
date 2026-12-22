@@ -148,13 +148,27 @@ async def run(args) -> dict:
         "pointer": args.pointer.split(":")[0] + ("" if args.pointer.startswith("dexter") else args.pointer[3:]),
         "no_hurry": args.no_hurry,
         "note": args.note,
-        "cpu": f"{platform.machine()}, {os.cpu_count()} threads",
+        "cpu": f"{cpu_name()}, {os.cpu_count()} threads",
         "hits": sum(r["hit"] for r in rows),
         "of": len(rows),
         "median_seconds": round(statistics.median(r["seconds"] for r in rows), 2),
         "median_step_ms": round(statistics.median(steps)) if steps else None,
         "rows": rows,
     }
+
+
+def cpu_name() -> str:
+    """What the processor calls itself, for the results."""
+    try:
+        if os.name == "nt":
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                return str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip()
+        lines = Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines()
+        return next(line.split(":", 1)[1].strip() for line in lines if line.startswith("model name"))
+    except (OSError, StopIteration):
+        return platform.machine()
 
 
 def main() -> None:
