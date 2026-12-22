@@ -6,3 +6,5 @@
 # tests/test_pointer_time.py: "dx-secret-0123456789" is a made-up Dexter test key.
 6ec69827ab8dc1d505b01a43b4fbd379cc7c9deb:tests/test_pointer_time.py:generic-api-key:76
 92d7f7c0da43366ca28ac0bc0758f24536b4c8be:tests/test_pointer_time.py:generic-api-key:76
+# clients/browser/extension/manifest.json: the extension's public key, which gives it a fixed id.
+3151b389a4bd01b82bc1db4289f111a1fb13c889:clients/browser/extension/manifest.json:generic-api-key:6
