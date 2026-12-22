@@ -411,6 +411,7 @@ RECOVERY_HINTS = {
     "task inside the shared app, or tell the user with say what you need them to share.",
     "secure_field": "passwords, card numbers and codes are for the user to type. Ask them with say to do it in "
     "that tab, then stop.",
+    "file_choice": "only the user can choose a file. Ask them with say to do it in that tab, then stop.",
     "blocked_site": "the user does not let you use that site. Do the task without it, or tell them with say.",
     "element_choice": 'that is a list of choices. Pick one with type #N "its name", exactly as the page lists it.',
     "not_a_field": "that control does not take text. Press it, or use another one from this turn's list.",

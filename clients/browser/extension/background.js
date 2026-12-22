@@ -345,6 +345,7 @@ function helper(n) {
   }
 
   function pageEvent(tabId, method, p) {
+    if (method === "Page.fileChooserOpened") s.wantsFile = tabId;
     if (method === "Page.javascriptDialogOpening") {
       s.dialog = { tabId, type: p.type, text: p.message };
       for (const halt of halts) halt(tabId);
@@ -407,6 +408,10 @@ function helper(n) {
       if (page.frames?.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
     }
     if (!page) throw new Error("the page could not be read");
+    if (s.wantsFile === tabId) {
+      s.wantsFile = null;
+      page.text = `(This page asked for a file. Only the user can choose one: ask them with say to do it in this tab, then stop.)\n${page.text}`;
+    }
     const id = `t${++table}`;
     if (page.box !== undefined) dialog().shown ??= table; // from this table on it has been seen
     const [w, h] = page.view;
