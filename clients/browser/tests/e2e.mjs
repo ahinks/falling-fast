@@ -477,6 +477,15 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     assert.equal(await (await page("date")).inputValue("#d"), "2027-03-05");
   },
+  async "leaves choosing a file to the user"() {
+    const before = logged().length;
+    PAGES.upload = `<input type="file" id="f" aria-label="Your photo"><button onclick="document.getElementById('f').click()">Add a photo</button>`;
+    await start([`open "${at("upload")}"`, "press #1", "press #2", "wait 300", 'say "Please choose the photo."']);
+    await finished();
+    const told = logged().slice(before).map((e) => e.context || "").join("\n");
+    assert.match(told, /only the user can choose a file/, "pressing the field itself says why not");
+    assert.match(told, /This page asked for a file/, "and so does a button that opens it");
+  },
   async "never pastes into a password field"() {
     await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
     await you.bringToFront();

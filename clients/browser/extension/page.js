@@ -341,6 +341,7 @@
       return { done: true };
     }
     if (el.localName === "select") return { error: "element_choice" };
+    if (el.type === "file" && !focusOnly) return { error: "file_choice" };
     let at = openPoint(el);
     if (!at) {
       el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
