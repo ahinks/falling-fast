@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use fallingfast_client_core::backend::{Accessibility, AxAction, Capture, Input};
 use fallingfast_client_core::plan::PlannedEvent;
-use fallingfast_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
+use fallingfast_client_core::privacy::{
+    COVER_MARGIN_PT, CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture,
+};
 use fallingfast_client_core::protocol::Mode;
 use fallingfast_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
 use fallingfast_client_core::safety::{EVENT_TAG, UserEventKind};
@@ -99,6 +101,46 @@ fn xvfb_end_to_end() {
     );
     let frame = full.grab(1, &plan).unwrap();
     assert_eq!(&frame.jpeg[..2], &[0xff, 0xd8]);
+
+    // 2b. A hidden app is black in a full-screen frame, and the window over
+    //     it (the other app, stacked on top) is not.
+    // The target's own fill, #2050c0: GTK's focus rings are blue too.
+    let is_blue = |p: &[u8]| p[0].abs_diff(0x20) < 8 && p[1].abs_diff(0x50) < 8 && p[2].abs_diff(0xc0) < 8;
+    let count = |rgb: &[u8], f: &dyn Fn(&[u8]) -> bool| rgb.chunks(3).filter(|p| f(p)).count();
+    let mut hiding = plan.clone();
+    hiding.hide = vec!["FallingFast-Fixture".into()];
+    let (hidden, _) = full.grab_canvas(1, &hiding).unwrap();
+    let rect = |owner| windows.iter().find(|w| w.owner == owner && w.on_screen).unwrap().rect;
+    let (under, over) = (rect(target), rect(other));
+    let within = |r: [f64; 4], x: usize, y: usize, m: f64| {
+        let (x, y) = (x as f64, y as f64);
+        x >= r[0] + m && x < r[0] + r[2] - m && y >= r[1] + m && y < r[1] + r[3] - m
+    };
+    let (mut shared, mut left) = (0, 0);
+    for y in 0..800 {
+        for x in 0..1280 {
+            let i = (y * 1280 + x) * 3;
+            let (was, is) = (&canvas.rgb[i..i + 3], &hidden.rgb[i..i + 3]);
+            if within(over, x, y, COVER_MARGIN_PT) {
+                assert_eq!(is, was, "the window over it changed at {x},{y}");
+                shared += usize::from(within(under, x, y, 0.0));
+            } else if within(under, x, y, 0.0) {
+                assert_eq!(is, [0, 0, 0], "the hidden app shows at {x},{y}");
+                left += 1;
+            } else {
+                assert_eq!(is, was, "outside the hidden window at {x},{y}");
+            }
+        }
+    }
+    assert!(shared > 1000 && left > 1000, "the windows overlap: {under:?} {over:?}");
+    assert_eq!(count(&hidden.rgb, &is_blue), 0, "a pixel of the hidden app");
+    //     Hidden on top: all of it goes, the one under it stays.
+    //     A new capture: the last one keeps the old places black for a moment.
+    hiding.hide = vec!["fallingfast-other".into()];
+    let mut fresh = X11Capture::new(X11::connect().unwrap(), None).unwrap();
+    let (hidden, _) = fresh.grab_canvas(1, &hiding).unwrap();
+    assert_eq!(count(&hidden.rgb, &is_red), 0, "a pixel of the hidden app");
+    assert!(count(&hidden.rgb, &is_blue) > 1000);
 
     // 3. Private mode: only the target's own pixels, even where the other
     //    window covers it; black everywhere else.

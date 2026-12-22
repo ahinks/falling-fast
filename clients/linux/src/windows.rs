@@ -72,6 +72,34 @@ pub fn private_infos(owned: &[Owned], target: Option<TargetBinding>, painted: im
     out
 }
 
+/// What the client window of a top-level surely paints over, so that a hidden
+/// app's window under it is not visible there. Nothing for a window that may
+/// be see-through: an override-redirect one (overlays), one made
+/// translucent, and a 32-bit one outside the region it declares opaque
+/// (`_NET_WM_OPAQUE_REGION`, quads relative to the client). `client` is in
+/// root coordinates.
+pub fn covers(
+    client: [f64; 4],
+    depth: u8,
+    opacity: Option<u32>,
+    opaque_region: &[u32],
+    override_redirect: bool,
+) -> Vec<[f64; 4]> {
+    if override_redirect || opacity.is_some_and(|o| o != u32::MAX) {
+        return Vec::new();
+    }
+    if depth != 32 {
+        return vec![client];
+    }
+    opaque_region
+        .chunks_exact(4)
+        .filter_map(|q| {
+            let [x, y, w, h] = [q[0], q[1], q[2], q[3]].map(|v| v as i32 as f64);
+            clip([client[0] + x, client[1] + y, w, h], client)
+        })
+        .collect()
+}
+
 fn clip(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     let x1 = a[0].max(b[0]);
     let y1 = a[1].max(b[1]);
@@ -306,6 +334,22 @@ mod tests {
             t.answered(request);
             areas.iter().for_each(|a| t.on_damage(frame, *a));
         }
+    }
+
+    #[test]
+    fn only_surely_opaque_windows_cover_a_hidden_one() {
+        let c = [100.0, 100.0, 200.0, 100.0];
+        assert_eq!(covers(c, 24, None, &[], false), vec![c]);
+        assert_eq!(covers(c, 24, Some(u32::MAX), &[], false), vec![c]);
+        assert!(covers(c, 24, Some(u32::MAX / 2), &[], false).is_empty(), "translucent");
+        assert!(covers(c, 24, None, &[], true).is_empty(), "an overlay");
+        assert!(covers(c, 32, None, &[], false).is_empty(), "may be see-through");
+        // The declared part only, clipped to the window.
+        let region = [10, 10, 50, 50, 150, 0, 500, 100];
+        assert_eq!(
+            covers(c, 32, None, &region, false),
+            vec![[110.0, 110.0, 50.0, 50.0], [250.0, 100.0, 50.0, 100.0]]
+        );
     }
 
     #[test]
