@@ -192,7 +192,7 @@
         el0.layer = "dialog";
         el0.dialog = clean(`${dialog.getAttribute("aria-label") || byIds(dialog, "aria-labelledby")} ${shownText(dialog)}`, 200);
       } else if (el.closest("[role=menu],[role=listbox]")) el0.layer = "menu";
-      refs.push({ el, role, name: el0.title || el0.placeholder || "" });
+      refs.push({ el, role, name: JSON.stringify(names(el, role)) });
       out.push(el0);
       say(` #${el0.n} `);
       if (el.localName === "select") say(`(choices: ${[...el.options].slice(0, 25).map((o) => clean(o.label, 40)).join(" | ")}${el.options.length > 25 ? " | ..." : ""}) `);
@@ -288,8 +288,8 @@
   function find(table, n) {
     const ref = tables.get(table)?.[n - 1];
     if (!ref || !ref.el.isConnected || !visible(ref.el)) return { error: "stale_target" };
-    const now = names(ref.el, ref.role);
-    if (roleOf(ref.el) !== ref.role || (now.title || now.placeholder || "") !== ref.name) return { error: "stale_target" };
+    // Every name it goes by: an icon button may have only a tooltip.
+    if (roleOf(ref.el) !== ref.role || JSON.stringify(names(ref.el, ref.role)) !== ref.name) return { error: "stale_target" };
     if (secret(ref.el)) return { error: "secure_field" };
     if (ref.el.disabled || ref.el.getAttribute("aria-disabled") === "true") return { error: "element_disabled" };
     return ref;

@@ -23,6 +23,7 @@ const PAGES = {
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
   members: `<label>Email <input id=e type=email></label><label>Password <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p><div style="position:fixed;inset:auto 0 0 0;height:9px"></div>`,
   late: `<button onclick="document.title='pressed'">Harmless</button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>out.textContent=confirm('Delete every report?')?'deleted':'kept',1500)</script>`,
+  icon: `<button id=b title="Archive" style="width:30px;height:30px" onclick="out.textContent=b.title"></button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>b.title="Delete",1500)</script>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -436,6 +437,11 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     assert.notEqual(await (await page("late")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
     assert.match(JSON.stringify(logged().slice(before).filter((e) => e.context).at(-1)), /The page shows a box/);
+  },
+  async "does not press a button that took another name"() {
+    await start([`open "${at("icon")}"`, "wait 2500\npress #1", 'say "It changed."']);
+    await finished();
+    assert.equal(await (await page("icon")).textContent("#out"), "");
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());
