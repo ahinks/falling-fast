@@ -164,6 +164,10 @@ point "Click the \\"Apply\\" button"   (one short mouse step: click, double clic
 """
 
 
+TEXT_FIRST_PROMPT = """
+Most turns come without a screenshot: the app's elements are listed instead, and you work from them. To see the app (a picture, a layout, text that is not listed), write inspect for the whole view and stop; the next turn has the screenshot. In a turn without one, write no coordinates except those listed for an element.
+"""
+
 ELEMENT_PROMPT = """
 Element commands (this turn lists the app's accessibility elements as #N):
 press #N                  (press a button, link, checkbox, tab or menu item; on a text field it focuses it)
@@ -312,6 +316,7 @@ def system_prompt(
     draw_visible: bool = False,
     browser: bool = False,
     own_desktop: bool = False,
+    text_first: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -332,6 +337,7 @@ def system_prompt(
     `draw.visible`): the prompt says which marks are the model's own.
     browser: the browser extension's tabs, read as text first (BROWSER_PROMPT).
     own_desktop: the client's screen is a desktop of the assistant's own.
+    text_first: some turns have the element table and no screenshot.
     """
     if browser:
         prompt = BROWSER_PROMPT
@@ -359,6 +365,8 @@ def system_prompt(
         el = (GUIDE_ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
         return prompt + el + seen + _language_hint(language)
     el = (ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
+    if text_first:  # on every turn, with or without a table, so providers can cache it
+        el += TEXT_FIRST_PROMPT
     return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
 
 
@@ -424,7 +432,7 @@ def build_context(
     screen += f", captured at t={frame.t:.2f}s"
     if not picture:
         whole = "0 0 1000 1000" if grid else f"0 0 {frame.width} {frame.height}"
-        screen = f"No screenshot this turn (page view {frame.width}x{frame.height} px). To see it: inspect {whole}"
+        screen = f"No screenshot this turn ({'page' if page else 'app'} view {frame.width}x{frame.height} px). To see it: inspect {whole}"
     if grid:
         screen += "; write every X Y on the 0-1000 grid"
     lines.append(screen)

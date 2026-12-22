@@ -235,6 +235,10 @@ class BrainConfig:
     # gets the screenshot only when the text says too little, when it asks
     # (`inspect`), or after something it did had no effect.
     browser: bool = False
+    # An app's own list of controls in place of the screenshot, on turns where
+    # it says enough (ElementTable.says_enough). The planner can ask for the
+    # screenshot, and gets it after something it did had no effect.
+    text_first: bool = False
 
 
 # macOS chords loginwindow handles even when posted to one app's process
@@ -1712,7 +1716,7 @@ class Brain:
             self.feedback.append("inspect failed: region outside the screenshot")
             return
         box = (left, top, right, bottom)
-        if self.cfg.browser:
+        if self.cfg.browser or self.cfg.text_first:
             self._look = True  # the whole view goes along next turn
             if (right - left) * (bottom - top) >= 0.5 * frame.width * frame.height:
                 return  # and shows this part well enough
@@ -1818,7 +1822,11 @@ class Brain:
             ):
                 t.feedback_t = request_t
         page = table.page if table is not None and self.cfg.browser else None
-        picture = page is None or page.picture or self._look or bool(self.extra_images)
+        wanted = self._look or bool(self.extra_images) or self._look_after(self.feedback)
+        if page is not None:
+            picture = wanted or page.picture
+        else:
+            picture = wanted or not (self.cfg.text_first and table is not None and table.says_enough())
         self._look = False
         if self.extra_images:
             # The number of full screenshots is only known on this turn.
@@ -1875,6 +1883,7 @@ class Brain:
             draw_visible=self.cfg.draw_visible,
             browser=self.cfg.browser,
             own_desktop=self.cfg.own_desktop,
+            text_first=self.cfg.text_first,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
@@ -2279,6 +2288,10 @@ class Brain:
             self._last_mutating_cmd = None
         self._look = self._look or no_change  # browser: see why nothing happened
         return no_change
+
+    def _look_after(self, feedback: list[str]) -> bool:
+        """In an app, words alone did not work out: show the screen too."""
+        return self.cfg.text_first and any("failed" in f or "refused" in f or "stale_target" in f for f in feedback)
 
     async def screen_moved(self) -> bool | None:
         """After the last action line that ran: True when a changed frame

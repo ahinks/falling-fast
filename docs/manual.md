@@ -219,6 +219,8 @@ Keys are read from environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 
 Pointer lane (optional): with `FALLINGFAST_POINTER=dexter` and `FALLINGFAST_DEXTER_URL=ws://host:port/ws` pointing at a running Dexter-1 server, the planner can write `point "Click the \"Apply\" button"` and a small pointer model finds the target. The clicks, scrolls and drags it returns go through the same safety gate and modes. It only sees frames of the one app the client targets. On an M1 Pro (MLX) a step takes about 0.95 s; a 4090-class GPU is built for about 0.13 s. `fallingfast doctor` checks the connection. The instruction text and the app's frames go to that server: for a remote one use `wss://` or an SSH tunnel and set `DEXTER_SERVER_KEY` (server) and `FALLINGFAST_DEXTER_KEY` (Falling Fast); `ws://` to another host is refused unless `FALLINGFAST_DEXTER_ALLOW_CLEARTEXT=1`.
 
+**Text first.** With `FALLINGFAST_TEXT_FIRST=auto` (the default), an app's turn goes to the model without its screenshot when a pointer lane is set up and the app's own list of controls says enough: it is whole, and at least five controls and 80% of them have a name. The model gets the picture when it writes `inspect`, and after something it did failed or changed nothing. `on` does that without a pointer too, `off` never.
+
 ## Command grammar
 
 ```

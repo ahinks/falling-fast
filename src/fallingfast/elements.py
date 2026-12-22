@@ -147,6 +147,14 @@ class ElementTable:
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)
 
+    def says_enough(self) -> bool:
+        """The list alone can stand in for the screenshot: it is whole and
+        nearly every control in it has a name. A canvas, a game or an app with
+        poor accessibility has few names or none."""
+        controls = [el for el in self.elements.values() if el["role"] in ACTIONABLE]
+        named = sum(bool(element_name(el)) for el in controls)
+        return not self.truncated and named >= 5 and named >= 0.8 * len(controls)
+
     def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS, picture: bool = True) -> list[str]:
         """Compact prompt lines: `#2 button "Search" @734,144`.
 

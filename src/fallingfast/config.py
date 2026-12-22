@@ -210,6 +210,10 @@ class Config:
     max_seconds: float = 120.0
     max_tokens: int = 600
     frames_per_turn: int = 1
+    # App sessions: leave the screenshot out of a turn whose list of controls
+    # says enough; the planner asks for it with `inspect`. auto: only with a
+    # local pointer (point), which looks at the picture itself. auto|on|off
+    text_first: str = "auto"
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
 
@@ -624,6 +628,8 @@ def load_config(
             "daily_spend_cap_usd must be 0 (no limit) or more "
             "(check FALLINGFAST_DAILY_SPEND_CAP_USD or the config file)"
         )
+    if cfg.text_first not in ("auto", "on", "off"):
+        raise ConfigError("text_first must be auto, on or off (check FALLINGFAST_TEXT_FIRST or the config file)")
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check FALLINGFAST_FRAMES_PER_TURN or the config file)")
     early = str(cfg.stt_early or "auto").strip().lower()

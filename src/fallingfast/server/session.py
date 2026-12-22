@@ -1147,6 +1147,13 @@ class Session:
 
         return get_pointer(self.cfg.pointer, self.cfg)
 
+    def text_first(self, cfg) -> bool:
+        """Leave the screenshot out where an app's list of controls says enough
+        (config.text_first). auto: only when a local pointer can look instead."""
+        if cfg.text_first == "off" or self.browser or self.mode == "guide" or not self.reads_elements:
+            return False
+        return cfg.text_first == "on" or bool(cfg.pointer and self.private_capture)
+
     def brain(self, provider=None, decider=None, planning=False, model=None, from_app=False):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands).
@@ -1197,6 +1204,7 @@ class Session:
                 draw="draw" in self.capabilities and not self.local,
                 draw_visible="draw.visible" in self.capabilities and not self.local,
                 browser=self.browser,
+                text_first=self.text_first(cfg),
                 # Its page changes only when it acts: nothing to watch for.
                 replan_check=False if self.browser else None,
             ),
