@@ -35,7 +35,7 @@ from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
-from ..providers import get_provider
+from ..providers import backup_provider, get_provider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
@@ -528,6 +528,7 @@ class Session:
             session=self.id,
             brain="fallingfast/0.2",
             provider=self.cfg.provider,
+            **({"backup": self.cfg.backup_provider} if backup_provider(self.cfg) else {}),
             decider=self.cfg.decider,
             # The app names every company these send data to in its disclosure,
             # including for a brain it did not start (public #1250).
@@ -1165,6 +1166,8 @@ class Session:
         )
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
+        if planning and model is None and provider is None:
+            b.backup = backup_provider(cfg)  # never for a model the caller picked
         if planning and self.draw_notes:
             b.hints.extend(self.draw_notes)
             self.draw_notes = []

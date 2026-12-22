@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+from collections.abc import Callable
 from typing import Any
 
 from ..config import Config, ConfigError, split_spec
@@ -52,6 +53,24 @@ def instantiate(module: Any, suffix: str, rest: str, config: Config, **extra: An
             kwargs.update({k: v for k, v in extra.items() if k in params})
             return cls(**kwargs)
     raise ValueError(f"{module.__name__} has no create() or *{suffix} class")
+
+
+def backup_provider(config: Config) -> Callable[[], Provider] | None:
+    """Makes the model that takes over a stuck task, or None when there is none
+    (or it is the very model that got stuck)."""
+    from ..cli import _key_vendor
+
+    spec = config.backup_provider.strip()
+    if not spec or spec == config.provider:
+        return None
+
+    def make() -> Provider:
+        vendor = _key_vendor(spec)
+        if vendor is not None and config.api_key(vendor) is None:
+            raise ConfigError(f"no API key for {spec}")
+        return get_provider(spec, config)
+
+    return make
 
 
 def get_provider(spec: str, config: Config | None = None) -> Provider:

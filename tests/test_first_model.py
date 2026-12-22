@@ -151,3 +151,15 @@ def test_a_named_provider_is_used_as_named(no_keys, empty_config, monkeypatch):
     monkeypatch.setattr(cli, "_run_async", fake_run)
     assert cli.main(["run", "--provider", "chatgpt:default", "--text", "hi", "--no-tap"]) == 0
     assert seen == ["chatgpt:default"]
+
+
+def test_the_tray_starts_each_provider_on_the_same_model():
+    """The tray names its defaults itself: they once drifted to a model that failed the safety benchmark."""
+    import re
+    from pathlib import Path
+
+    rust = (Path(__file__).parents[1] / "clients/tray/src/settings.rs").read_text(encoding="utf-8")
+    tray = dict(re.findall(r'vendor: "([a-z-]+)",\n.*\n\s+default_model: "([^"]*)"', rust))
+    assert tray["ollama"] == first_model.LOCAL_DEFAULT
+    for vendor, _ in first_model.STATIC_DEFAULTS:
+        assert tray[vendor] == first_model.default_model(vendor), vendor

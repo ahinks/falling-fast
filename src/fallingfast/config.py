@@ -105,6 +105,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Where the screen and the voice go: a cloned repo must not pick
         # another company than the one the user chose.
         "provider",
+        "backup_provider",
         "stt",
         "stt_early",
         # Live mode streams screen frames and the microphone to live_provider,
@@ -232,6 +233,10 @@ class Config:
     # `confirmations` is off too). Only the user's own config, environment or
     # app can turn it off, never a project folder.
     hard_blocks: bool = True
+    # The model that takes over a task, once, when `provider` gets stuck on it or
+    # cannot answer (vendor:model). Empty: none. It then gets the screen, so
+    # only the user's own config, environment or app can name one.
+    backup_provider: str = ""
     # Ask before a task goes on once today's reported costs reach this many
     # dollars (spend.py). 0: no limit.
     daily_spend_cap_usd: float = 0.0

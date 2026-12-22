@@ -457,6 +457,7 @@
         "session": {"type": "string"},
         "brain": {"type": "string"},
         "provider": {"type": ["string", "null"]},
+        "backup": {"type": "string", "description": "The model that takes over a task once the provider gets stuck on it or cannot answer (the user's setting). Absent when there is none; the app names its company in the disclosure."},
         "decider": {"type": ["string", "null"]},
         "stt": {"type": ["string", "null"], "description": "speech-to-text spec; the app names its company in the disclosure unless voice_local"},
         "routines": {"type": "boolean", "description": "The brain accepts routines.set from this client."},

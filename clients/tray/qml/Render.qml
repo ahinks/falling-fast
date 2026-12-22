@@ -179,12 +179,21 @@ Window {
                 ],
                 provider: "Local",
                 model: "",
-                default_model: "qwen2.5vl:7b",
+                default_model: "qwen3-vl:4b-instruct",
                 key_hint: "Runs on this computer or your network, no key needed",
                 needs_key: false,
                 key_saved: false,
                 openai_key_saved: true,
                 openai_key_extra: true,
+                backup: {
+                    options: ["OpenRouter", "OpenAI", "Anthropic", "Gemini", "DeepSeek", "ChatGPT plan"],
+                    provider: "Anthropic",
+                    model: "",
+                    default_model: "claude-haiku-5-5",
+                    needs_key: true,
+                    key_saved: true,
+                    same: false
+                },
                 local: {
                     vendors: ["ollama", "lmstudio", "vllm", "openai-compatible"],
                     vendor: "ollama",

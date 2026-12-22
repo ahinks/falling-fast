@@ -161,6 +161,25 @@ Run `fallingfast serve` with the app connected and the MCP server drives the app
 | `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | local or self-hosted servers |
 | `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. |
 
+### A stronger model when yours gets stuck
+
+A small or local model can do most requests, and a stronger one can finish the rest. In Settings, under Models, **When it gets stuck, ask** names who takes over. With `serve` or `run`, set `backup_provider = "anthropic:claude-haiku-5-5"` in your own config file or `FALLINGFAST_BACKUP_PROVIDER`. A project folder's config file cannot set it, because that model gets your screen.
+
+It takes over when the first model repeats itself without the screen changing, uses up its turns, cannot answer (not running, out of quota, unreadable replies), or says done while the check says otherwise. It gets the current screen and the list of what already ran, is told to finish another way, and gets turns of its own. The task's notes say who took over and why.
+
+It does not take over after you press stop, when the model asks you something, when the time limit ends the task, in dry run, or when nothing could check whether the last action worked, because repeating that one could send something twice. It takes over once per task. The safety gate, your daily limit and every question before sending, paying or deleting stay the same. A task that names its own model (`fallingfast_run_task` with `provider`) stays with that model.
+
+For the first model, these run in Ollama. The sizes are the downloads; which one your computer runs fast enough is best found by trying, because we have not measured them across machines.
+
+| Model | Download |
+|---|---|
+| `qwen3-vl:2b-instruct` | 1.9 GB |
+| `qwen3-vl:4b-instruct` (the default) | 3.3 GB |
+| `qwen3-vl:8b-instruct` | 6.2 GB |
+| `qwen3-vl:30b-a3b-instruct` | 19.6 GB |
+
+### Decision and speech models
+
 Decision models (`--decider`): `openai:gpt-6-luna` (OpenAI Decisions API), `structured:<provider string>` (JSON answers from any provider above), `jev` (TypeSafe), `jev:openrouter:typesafe/jev-1.14` (Jev through OpenRouter's Decisions API, same OpenRouter key as the planner), `nemotron` (NVIDIA Nemotron 3.5 Decision 8B on your own vLLM or SGLang server, no key, text only: frames are not sent, the safety gate keeps its offline check as a floor, a malformed or empty reply asks instead of running, and Live mode's `check` tool and MCP `decide` do not work; `FALLINGFAST_NEMOTRON_BASE_URL`, default `http://127.0.0.1:8000/v1`), `local` (offline heuristics, used when no key is set).
 
 With `run --voice`, Falling Fast keeps listening if speech-to-text fails or the decision model cannot tell whether you were addressing it. While waiting for the first request, it reports each kind of failure once and points you to `--stt` or `--decider`.

@@ -154,7 +154,7 @@ fn starts_and_stops_its_own_brain() {
     assert_eq!(argv[0], "serve");
     assert!(
         argv.windows(2)
-            .any(|w| w == ["--provider", "openrouter:google/gemini-3.1-flash-lite"])
+            .any(|w| w == ["--provider", "openrouter:anthropic/claude-haiku-5.5"])
     );
     assert!(!argv.iter().any(|a| a.contains(KEY)), "the key never goes in arguments");
 

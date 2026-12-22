@@ -1,5 +1,5 @@
 //! Which hosted services the brain sends the screen, text or audio to, read
-//! from its `session.created` (provider, decider, stt), so the client says it
+//! from its `session.created` (provider, backup, decider, stt), so the client says it
 //! at the start of every run, as the Mac app's disclosure does. A brain can
 //! use a company because its key is in the shell it was started from; this
 //! line is where the user sees that.
@@ -161,6 +161,7 @@ fn recipients_with_jobs(
     };
     let jobs = [
         ("planner", created.provider.as_deref().map(Some)),
+        ("planner when stuck", Some(created.backup.as_deref())),
         ("safety check", created.decider.as_deref().map(Some)),
         ("speech-to-text", stt),
     ];
@@ -217,6 +218,7 @@ mod tests {
             session: "s".into(),
             brain: "fallingfast/0.2".into(),
             provider: Some(provider.into()),
+            backup: None,
             decider: Some(decider.into()),
             stt: Some(stt.into()),
             voice_local: Some(voice_local),
@@ -251,6 +253,16 @@ mod tests {
         assert_eq!(recipients(&c, &none), ["Anthropic", "OpenAI"]);
         let local = created("ollama:qwen2.5vl:7b", "local", "off", false);
         assert!(recipients(&local, &none).is_empty());
+    }
+
+    #[test]
+    fn a_model_that_takes_over_when_stuck_is_named_before_it_does() {
+        let mut c = created("ollama:qwen3-vl:4b-instruct", "local", "off", false);
+        c.backup = Some("anthropic:claude-haiku-5-5".into());
+        assert_eq!(
+            line(&c, &none),
+            "hosted services the brain sends screen, text or audio to: Anthropic (planner when stuck)"
+        );
     }
 
     #[test]

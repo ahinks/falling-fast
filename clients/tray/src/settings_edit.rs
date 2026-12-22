@@ -133,6 +133,7 @@ impl SettingsController {
     /// What the window renders. Holds no key and no token, only whether one is saved.
     pub fn view(&self, s: &Settings, drive_platform: bool) -> Value {
         let p = settings::provider(&s.provider);
+        let backup = settings::backup(s);
         let saved = |account: &str| self.saved.get(account).copied().unwrap_or(false);
         let (mode, fixed) = match s.pointer {
             PointerMode::Auto => ("auto", -1),
@@ -166,8 +167,19 @@ impl SettingsController {
             "needs_key": p.key_account.is_some(),
             "key_saved": p.key_account.is_some_and(saved),
             "openai_key_saved": saved(OPENAI_ACCOUNT),
+            "backup": {
+                "options": PROVIDERS.iter().filter(|b| settings::can_back_up(b)).map(|b| b.name).collect::<Vec<_>>(),
+                "provider": backup.map_or("", |b| b.name),
+                "model": s.backup_model,
+                "default_model": backup.map_or("", |b| b.default_model),
+                // Its key has a row of its own, unless the model above shows it.
+                "needs_key": backup.is_some_and(|b| b.key_account.is_some() && b.name != p.name),
+                "key_saved": backup.and_then(|b| b.key_account).is_some_and(saved),
+                "same": backup.is_some() && settings::backup_spec(s).is_none(),
+            },
             // The OpenAI key also serves speech and the safety checks.
-            "openai_key_extra": p.key_account != Some(OPENAI_ACCOUNT),
+            "openai_key_extra": p.key_account != Some(OPENAI_ACCOUNT)
+                && backup.and_then(|b| b.key_account) != Some(OPENAI_ACCOUNT),
             "local": {
                 "vendors": LOCAL_VENDORS,
                 "vendor": s.local.vendor,
@@ -298,6 +310,16 @@ impl SettingsController {
                 }
             }
             "model" => s.model = value.trim().to_owned(),
+            "backup" => {
+                if !value.is_empty() && !PROVIDERS.iter().any(|p| p.name == value && settings::can_back_up(p)) {
+                    return Err("That provider is not on the list.".into());
+                }
+                if s.backup != value {
+                    s.backup = value.into();
+                    s.backup_model.clear();
+                }
+            }
+            "backup_model" => s.backup_model = value.trim().to_owned(),
             "local.vendor" => {
                 if !LOCAL_VENDORS.contains(&value) {
                     return Err("That server kind is not on the list.".into());
@@ -454,6 +476,10 @@ impl SettingsController {
                 .key_account
                 .map(str::to_owned)
                 .ok_or_else(|| "This provider needs no key.".into()),
+            "backup" => settings::backup(s)
+                .and_then(|p| p.key_account)
+                .map(str::to_owned)
+                .ok_or_else(|| "Choose who takes over first.".into()),
             "openai" => Ok(OPENAI_ACCOUNT.into()),
             _ => {
                 let i = kind
@@ -728,6 +754,7 @@ fn key_op_for(s: &Settings, field: &str, value: &str) -> Result<Option<KeyOp>, S
 pub fn brain_differs(a: &Settings, b: &Settings) -> bool {
     a.provider != b.provider
         || a.model != b.model
+        || settings::backup_spec(a) != settings::backup_spec(b)
         || a.local != b.local
         || a.pointer != b.pointer
         || a.dexter_servers != b.dexter_servers
@@ -793,6 +820,29 @@ mod tests {
         let result = c.key_job(s, kind, Some(value))?.run();
         c.key_done(result.clone());
         result.map(|_| ())
+    }
+
+    #[test]
+    fn a_stronger_model_takes_over_only_once_chosen_and_restarts_the_brain() {
+        let (mut c, mut s) = controller();
+        assert_eq!(c.view(&s, true)["backup"]["provider"], json!(""));
+        assert!(c.key_job(&s, "backup", Some("a-key-0123456789")).is_err());
+        let before = s.clone();
+        c.apply(&mut s, "backup", "Anthropic").unwrap();
+        assert!(brain_differs(&before, &s));
+        save_key(&mut c, &s, "backup", "anthropic-0123456789").unwrap();
+        c.apply(&mut s, "backup_model", " a-bigger-one ").unwrap();
+        let view = c.view(&s, true)["backup"].clone();
+        assert_eq!(
+            (&view["model"], &view["needs_key"], &view["key_saved"]),
+            (&json!("a-bigger-one"), &json!(true), &json!(true))
+        );
+        // Nobody on this computer takes over, and neither does the model that got stuck.
+        assert!(c.apply(&mut s, "backup", "Local").is_err());
+        c.apply(&mut s, "backup", "OpenRouter").unwrap();
+        assert_eq!(c.view(&s, true)["backup"]["same"], json!(true));
+        c.apply(&mut s, "backup", "").unwrap();
+        assert!(!brain_differs(&before, &s));
     }
 
     #[test]

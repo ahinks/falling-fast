@@ -462,18 +462,51 @@ Item {
                         needs_key: true
                     },
                     {
+                        name: "OpenAI",
+                        needs_key: true
+                    },
+                    {
+                        name: "Anthropic",
+                        needs_key: true
+                    },
+                    {
+                        name: "Gemini",
+                        needs_key: true
+                    },
+                    {
+                        name: "DeepSeek",
+                        needs_key: true
+                    },
+                    {
                         name: "Local",
+                        needs_key: false
+                    },
+                    {
+                        name: "ChatGPT plan",
+                        needs_key: false
+                    },
+                    {
+                        name: "Demo",
                         needs_key: false
                     }
                 ],
                 provider: "Local",
                 model: "",
-                default_model: "qwen2.5vl:7b",
+                default_model: "qwen3-vl:4b-instruct",
                 key_hint: "Runs on this computer or your network, no key needed",
                 needs_key: false,
                 key_saved: false,
                 openai_key_saved: false,
                 openai_key_extra: true,
+                backup: {
+                    options: ["OpenRouter", "OpenAI", "Anthropic", "Gemini", "DeepSeek", "ChatGPT plan"],
+                    provider: "Anthropic",
+                    model: "",
+                    default_model: "claude-haiku-5-5",
+                    needs_key: true,
+                    key_saved: true,
+                    same: false
+                },
                 local: {
                     vendors: ["ollama", "lmstudio", "vllm", "openai-compatible"],
                     vendor: "ollama",

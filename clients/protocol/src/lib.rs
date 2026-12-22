@@ -355,6 +355,9 @@ pub struct SessionCreated {
     pub brain: String,
     #[serde(default)]
     pub provider: Option<String>,
+    /// The model that takes over a task `provider` gets stuck on. Absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
     #[serde(default)]
     pub decider: Option<String>,
     /// The brain's speech-to-text spec. Absent from older brains.

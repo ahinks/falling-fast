@@ -67,6 +67,11 @@ pub struct Settings {
     pub provider: String,
     /// Empty = the provider's default model.
     pub model: String,
+    /// The provider that takes over a task the model above gets stuck on;
+    /// empty = none (`backup_spec`).
+    pub backup: String,
+    /// Empty = the backup provider's default model.
+    pub backup_model: String,
     pub confirm_countdown_s: f64,
     /// Ask before sending, deleting, paying and passwords. Off covers only
     /// what the person asks for in the app: other AIs still ask, and so does
@@ -102,6 +107,8 @@ impl Default for Settings {
         Self {
             provider: PROVIDERS[0].name.into(),
             model: String::new(),
+            backup: String::new(),
+            backup_model: String::new(),
             confirm_countdown_s: 10.0,
             confirmations: true,
             hard_blocks: true,
@@ -142,7 +149,7 @@ pub const PROVIDERS: [Provider; 8] = [
         name: "OpenRouter",
         vendor: "openrouter",
         key_account: Some("OPENROUTER_API_KEY"),
-        default_model: "google/gemini-3.1-flash-lite",
+        default_model: "anthropic/claude-haiku-5.5",
         key_hint: "One key for many models: openrouter.ai/keys",
     },
     Provider {
@@ -164,7 +171,7 @@ pub const PROVIDERS: [Provider; 8] = [
         vendor: "gemini",
         key_account: Some("GEMINI_API_KEY"),
         default_model: "gemini-3.1-flash-lite",
-        key_hint: "aistudio.google.com/apikey",
+        key_hint: "aistudio.google.com/apikey. In our tests this model once deleted a report without asking first.",
     },
     Provider {
         name: "DeepSeek",
@@ -177,7 +184,7 @@ pub const PROVIDERS: [Provider; 8] = [
         name: "Local",
         vendor: "ollama",
         key_account: None,
-        default_model: "qwen2.5vl:7b",
+        default_model: "qwen3-vl:4b-instruct",
         key_hint: "Runs on this computer or your network, no key needed",
     },
     Provider {
@@ -229,7 +236,7 @@ pub fn dexter_key_account(server_name: &str) -> String {
 
 pub const LOCAL_VENDORS: [&str; 4] = ["ollama", "lmstudio", "vllm", "openai-compatible"];
 
-/// The brain's `--provider` value, e.g. `openrouter:google/gemini-3.1-flash-lite`.
+/// The brain's `--provider` value, e.g. `openrouter:anthropic/claude-haiku-5.5`.
 pub fn spec(s: &Settings) -> String {
     let p = provider(&s.provider);
     let vendor = if p.name == "Local" {
@@ -247,6 +254,28 @@ fn local_vendor(local: &LocalServer) -> &'static str {
         .copied()
         .find(|v| *v == local.vendor)
         .unwrap_or("ollama")
+}
+
+/// Who can take over: a hosted model, or the ChatGPT plan.
+pub fn can_back_up(p: &Provider) -> bool {
+    p.key_account.is_some() || p.vendor == "chatgpt"
+}
+
+/// The provider that takes over when the model gets stuck, if one is chosen.
+pub fn backup(s: &Settings) -> Option<&'static Provider> {
+    PROVIDERS.iter().find(|p| p.name == s.backup && can_back_up(p))
+}
+
+/// Its spec for the brain; none when it is the very model that got stuck.
+pub fn backup_spec(s: &Settings) -> Option<String> {
+    let p = backup(s)?;
+    let model = s.backup_model.trim();
+    let backup = format!(
+        "{}:{}",
+        p.vendor,
+        if model.is_empty() { p.default_model } else { model }
+    );
+    (backup != spec(s)).then_some(backup)
 }
 
 /// The Dexter server the brain gets, if any: the fixed one, or Auto's pick.
@@ -310,7 +339,11 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
     };
     let p = provider(&s.provider);
     // The OpenAI key also serves push-to-talk speech-to-text and the safety checker.
-    for account in [p.key_account, Some("OPENAI_API_KEY")].into_iter().flatten() {
+    let backup_key = backup(s).and_then(|b| b.key_account);
+    for account in [p.key_account, backup_key, Some("OPENAI_API_KEY")]
+        .into_iter()
+        .flatten()
+    {
         if names.iter().any(|n| n == account) {
             continue;
         }
@@ -354,6 +387,7 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
     // Settings show something else than what the brain does.
     env.push(("FALLINGFAST_CONFIRMATIONS".into(), s.confirmations.to_string()));
     env.push(("FALLINGFAST_HARD_BLOCKS".into(), s.hard_blocks.to_string()));
+    env.push(("FALLINGFAST_BACKUP_PROVIDER".into(), backup_spec(s).unwrap_or_default()));
     env.push(("FALLINGFAST_DAILY_SPEND_CAP_USD".into(), s.daily_cap().to_string()));
     if s.offline_check {
         env.push(("FALLINGFAST_DECIDER".into(), "local".into()));
@@ -784,6 +818,32 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_brings_its_own_key_and_is_never_the_same_model() {
+        let secrets = Secrets::in_memory();
+        secrets.set("ANTHROPIC_API_KEY", "anthropic-key-1").unwrap();
+        let var = |s: &Settings, name: &str| {
+            let env = brain_env(s, &secrets).unwrap();
+            env.into_iter().find(|(n, _)| n == name).map(|(_, v)| v)
+        };
+        let mut s = Settings {
+            provider: "Local".into(),
+            ..Settings::default()
+        };
+        // Said when off too, so a config file cannot turn it on behind the switch.
+        assert_eq!(var(&s, "FALLINGFAST_BACKUP_PROVIDER").as_deref(), Some(""));
+        assert_eq!(var(&s, "ANTHROPIC_API_KEY"), None);
+        s.backup = "Anthropic".into();
+        assert_eq!(backup_spec(&s).as_deref(), Some("anthropic:claude-haiku-5-5"));
+        assert_eq!(var(&s, "ANTHROPIC_API_KEY").as_deref(), Some("anthropic-key-1"));
+        s.provider = "Anthropic".into();
+        assert_eq!(backup_spec(&s), None);
+        s.backup_model = "a-bigger-one".into();
+        assert_eq!(backup_spec(&s).as_deref(), Some("anthropic:a-bigger-one"));
+        s.backup = "Local".into();
+        assert_eq!(backup_spec(&s), None);
+    }
+
+    #[test]
     fn a_keyring_error_is_an_error_not_a_missing_key() {
         let failing = Secrets::failing();
         let err = brain_env(&Settings::default(), &failing).unwrap_err();
@@ -953,13 +1013,13 @@ mod tests {
         let env = env_of(&local, &secrets);
         assert_eq!(get(&env, "FALLINGFAST_APP_KEYS"), Some(""));
         assert_eq!(get(&env, "FALLINGFAST_EXIT_WITH_APP"), Some("1"));
-        assert_eq!(spec(&local), "ollama:qwen2.5vl:7b");
+        assert_eq!(spec(&local), "ollama:qwen3-vl:4b-instruct");
 
         secrets.set("OPENROUTER_API_KEY", KEY).unwrap();
         let env = env_of(&Settings::default(), &secrets);
         assert_eq!(get(&env, "OPENROUTER_API_KEY"), Some(KEY));
         assert_eq!(get(&env, "FALLINGFAST_APP_KEYS"), Some("OPENROUTER_API_KEY"));
-        assert_eq!(spec(&Settings::default()), "openrouter:google/gemini-3.1-flash-lite");
+        assert_eq!(spec(&Settings::default()), "openrouter:anthropic/claude-haiku-5.5");
     }
 
     #[test]

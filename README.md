@@ -74,7 +74,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 ## Features
 
 **Talk or type**
-- **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#use-any-model). Replies can be read aloud by your desktop's own voice.
+- **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#decision-and-speech-models). Replies can be read aloud by your desktop's own voice.
 - **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use the mouse and keyboard at a time.
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model.
 - **Saved workflows.** Save steps you repeat and run them by name, again without the main model.
@@ -112,6 +112,7 @@ The picture below shows the real panel with example pages and a scripted model. 
 **Any AI, including your own**
 - **Cloud models.** OpenAI, Anthropic, Gemini, OpenRouter and DeepSeek, with your own key.
 - **Local models.** Ollama, LM Studio, vLLM or any OpenAI-compatible server.
+- **Local first, cloud only when stuck.** Let a free model on your own computer do the work, and choose a stronger one that takes over when it gets stuck or cannot answer. You pay for the stronger one only on those tasks. Off until you choose who takes over. [How it works](docs/manual.md#a-stronger-model-when-yours-gets-stuck)
 - **A small local pointer.** Dexter-1 or a small vision model can find the button to click on your own hardware. Settings downloads either one, says the size first, and Auto times what you have and picks.
 - **Other AIs.** Claude Code, Codex, Cursor and [Hermes](docs/manual.md#hermes-agent) can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs. The included [skill](skills/falling-fast/SKILL.md) teaches them to hand over whole tasks, so the big model directs and a small or local one does the clicking.
 
@@ -232,9 +233,10 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 |---|---|
 | The model you picked | Your request, screenshots, and the text of the app in use. DeepSeek also gets your voice if you have no OpenAI key |
 | OpenAI, only if you saved an OpenAI key | Your voice when you hold to talk, and a screenshot for the safety check of an action. **Check for risk on this computer only**, in Settings, stops the second one and saves its tokens. That check cannot see the screen, so it can miss more |
+| The model that takes over when yours gets stuck, only if you chose one | The same as the model you picked, only for the tasks it takes over |
 | Nobody else | There is no telemetry |
 
-With a local model, a speech model on your own computer (or typing only) and no OpenAI key, nothing leaves.
+With a local model, nobody chosen to take over, a speech model on your own computer (or typing only) and no OpenAI key, nothing leaves.
 
 ## Compared
 
@@ -275,7 +277,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Sign the Windows installer and publish a first release
 - [ ] Measure real token use and cost, voice and text
 - [ ] Browser extension: store packages, and starting a browser task from the tray
-- [ ] Let the smartest model direct and a small or local one do the work, picked for you
+- [ ] Measure how often a local model needs the stronger one, on real tasks
 
 ## Credits
 

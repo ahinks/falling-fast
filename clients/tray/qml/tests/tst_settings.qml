@@ -28,7 +28,16 @@ Item {
             ],
             provider: "OpenRouter",
             model: "",
-            default_model: "google/gemini-3.1-flash-lite",
+            default_model: "anthropic/claude-haiku-5.5",
+            backup: {
+                options: ["OpenRouter", "Anthropic"],
+                provider: "",
+                model: "",
+                default_model: "",
+                needs_key: false,
+                key_saved: false,
+                same: false
+            },
             key_hint: "One key for many models: openrouter.ai/keys",
             needs_key: true,
             key_saved: false,
@@ -306,6 +315,24 @@ Item {
             show(view);
             verify(!child("providerKey").visible, "Local needs no key");
             verify(child("localServer").visible, "its server settings show instead");
+        }
+
+        function test_a_stronger_model_can_take_over() {
+            verify(!child("backupModel").visible, "nobody takes over until you choose");
+            verify(!child("backupKey").visible);
+            const alone = child("backupNote").text;
+            const view = root.sample();
+            view.backup.provider = "Anthropic";
+            view.backup.default_model = "claude-haiku-5-5";
+            view.backup.needs_key = true;
+            show(view);
+            verify(child("backupModel").visible);
+            verify(child("backupKey").visible, "its key can be saved here");
+            verify(child("backupNote").text !== alone);
+            verify(child("backupNote").text.indexOf("Anthropic gets the screen") >= 0, "it says who sees the screen");
+            view.backup.same = true;
+            show(JSON.parse(JSON.stringify(view)));
+            verify(child("backupNote").text.indexOf("same model") >= 0);
         }
 
         function test_remote_http_shows_the_warning() {

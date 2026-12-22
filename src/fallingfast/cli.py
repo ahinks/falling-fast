@@ -23,7 +23,7 @@ DEFAULT_PING_MODELS = {
     "openai": "openai:gpt-6-luna",
     "anthropic": "anthropic:claude-haiku-5-5",
     "gemini": "gemini:gemini-3.1-flash-lite",
-    "openrouter": "openrouter:google/gemini-3.1-flash-lite",
+    "openrouter": "openrouter:anthropic/claude-haiku-5.5",
     "deepseek": "deepseek:deepseek-flash",
 }
 
@@ -946,7 +946,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .capture.ring import FrameRing
     from .clock import SessionClock
     from .decide import get_decider
-    from .providers import get_provider
+    from .providers import backup_provider, get_provider
     from .providers._http import aclose_all
     from .safety import KillSwitch, SafetyGate, terminal_confirm
     from .tasks import TaskStore
@@ -1056,6 +1056,7 @@ async def _run_async(args, cfg: Config) -> int:
             show_events=not args.quiet,
         ),
     )
+    brain.backup = backup_provider(cfg)
 
     monitor = None
     if not args.no_tap:

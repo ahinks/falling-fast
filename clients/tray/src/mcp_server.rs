@@ -86,7 +86,11 @@ pub fn snippet(client: McpClient, fallingfast: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     match client {
-        McpClient::ClaudeCode => format!("claude mcp add fallingfast -- {} {}", shell_word(program), args.join(" ")),
+        McpClient::ClaudeCode => format!(
+            "claude mcp add fallingfast -- {} {}",
+            shell_word(program),
+            args.join(" ")
+        ),
         // Its --args takes the rest of the line.
         McpClient::Hermes => format!(
             "hermes mcp add fallingfast --command {} --args {}",

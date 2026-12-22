@@ -36,6 +36,7 @@ Item {
     signal moveRequested
 
     readonly property var local: view.local || ({})
+    readonly property var backup: view.backup || ({})
     readonly property var pointer: view.pointer || ({})
     readonly property var learned: view.learned || null
     readonly property var servers: pointer.servers || []
@@ -214,6 +215,57 @@ Item {
                     checked: settings.local.allow_cleartext || false
                     onToggled: on => settings.changed("local.allow_cleartext", on ? "true" : "false")
                 }
+            }
+
+            Text {
+                text: "When it gets stuck, ask"
+                color: settings.theme.text
+                font.pixelSize: 14
+                font.weight: Font.Medium
+            }
+
+            GlassChoice {
+                objectName: "backupChoice"
+                Layout.fillWidth: true
+                theme: settings.theme
+                options: [
+                    {
+                        value: "",
+                        label: "Nobody"
+                    }
+                ].concat((settings.backup.options || []).map(p => ({
+                            value: p,
+                            label: p
+                        })))
+                current: settings.backup.provider || ""
+                onPicked: value => settings.changed("backup", value)
+            }
+
+            GlassField {
+                objectName: "backupModel"
+                Layout.fillWidth: true
+                visible: (settings.backup.provider || "") !== ""
+                theme: settings.theme
+                placeholder: "Model: " + (settings.backup.default_model || "")
+                accessibleName: "Model that takes over"
+                value: settings.backup.model || ""
+                onCommitted: text => settings.changed("backup_model", text)
+            }
+
+            KeyRow {
+                objectName: "backupKey"
+                Layout.fillWidth: true
+                visible: settings.backup.needs_key || false
+                theme: settings.theme
+                label: (settings.backup.provider || "") + " key"
+                saved: settings.backup.key_saved || false
+                onKeySaved: key => settings.keySaved("backup", key)
+                onKeyRemoved: settings.keyRemoved("backup")
+            }
+
+            Note {
+                objectName: "backupNote"
+                text: settings.backup.same ? "That is the same model. Name a stronger one above, or it does nothing." : settings.backup.provider ? "Your model works first. Only when it gets stuck or cannot answer, " + settings.backup.provider + " gets the screen and finishes the task, once per task." : "Your model works alone. With a stronger one here, a small or local model does most of the work, and the stronger one is only paid for when it is needed."
             }
 
             KeyRow {

@@ -509,6 +509,8 @@ class Brain:
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
         self._blip_sleep = asyncio.sleep  # the wait before planning a turn again after a model blip; tests replace it
         self.last_point = None  # PointResult of the last `point` line
+        self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
+        self._last_turn = self.cfg.max_turns  # the turn this model must finish by
         self.before_turn = None  # async: why no further model turn may start (the daily limit), or None
         self.usage = UsageSink()  # every model call of this task, by kind (the session may share one across runs)
         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
@@ -1810,7 +1812,7 @@ class Brain:
             task=self.task,
             frame=frame,
             turn=turn,
-            max_turns=self.cfg.max_turns,
+            max_turns=self._last_turn,
             held=self.executor.held.describe(),
             confirmed=self.confirmed,
             feedback=self.feedback,
@@ -2451,10 +2453,39 @@ class Brain:
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
-        turn = 0
+        turn = await self._turns(result, 0, start)
+        while self._take_over(result):
+            result = RunResult("max_turns", commands=result.commands)
+            turn = await self._turns(result, turn, start)
+        result.turns = turn
+        # Clocks still waiting for a screen change are not worth waiting for.
+        for w in self._watchers:
+            w.cancel()
+        await asyncio.gather(*self._watchers, return_exceptions=True)
+        self._watchers = []
+        await self._let_go_before_exit(f"run ended: {result.status}")
+        released = self.executor.release_all()
+        if released:
+            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+        result.timings = self.timings
+        for t in self.timings:
+            self._log("timing", **t.to_dict())
+        self._log(
+            "run_done",
+            status=result.status,
+            summary=result.summary,
+            turns=turn,
+            commands=result.commands,
+            error=result.error,
+        )
+        return result
+
+    async def _turns(self, result: RunResult, turn: int, start: float) -> int:
+        """Plan and act until `result` says how it ended; returns the last turn's number."""
+        self._last_turn = turn + self.cfg.max_turns
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         blip_retried = False  # this turn was already planned again after a model blip
-        while turn < self.cfg.max_turns:
+        while turn < self._last_turn:
             if self.killswitch.stopped:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
@@ -2573,6 +2604,9 @@ class Brain:
                         f"stopped ({error_text(exc, limit=200)}). Try again, or pick another model."
                     )
                 if self._model_failed:
+                    # The failed call took these with it; a model that takes over gets them.
+                    self.feedback = feedback_before + [f for f in self.feedback if f not in feedback_before]
+                    self.extra_images = images_before + self.extra_images
                     result.failed_model = str(getattr(self.provider, "name", "") or "the model")[:80]
                 break
             reread = blip_retried = False
@@ -2610,7 +2644,7 @@ class Brain:
                     )
                     if self._after_repeat(changes0, result):
                         break
-                    if turn < self.cfg.max_turns:
+                    if turn < self._last_turn:
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
@@ -2622,6 +2656,7 @@ class Brain:
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:
                     # The action may have succeeded. A missing verdict is no reason to repeat it.
+                    self.backup = None  # nor for another model to
                     result.status, result.summary = "unverified", summary
                     result.error = (
                         f"model said done but the app held the screen until the deadline ({self._verify_held}), "
@@ -2635,7 +2670,7 @@ class Brain:
                     # attempt before a retry, including a skipped last turn.
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
                         break
-                    if not self.cfg.dry_run and turn < self.cfg.max_turns:
+                    if not self.cfg.dry_run and turn < self._last_turn:
                         self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
                         self.feedback.append(
                             f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."
@@ -2663,28 +2698,48 @@ class Brain:
                 break
             if self._after_repeat(changes0, result):
                 break
-        result.turns = turn
-        # Clocks still waiting for a screen change are not worth waiting for.
-        for w in self._watchers:
-            w.cancel()
-        await asyncio.gather(*self._watchers, return_exceptions=True)
-        self._watchers = []
-        await self._let_go_before_exit(f"run ended: {result.status}")
-        released = self.executor.release_all()
-        if released:
-            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
-        result.timings = self.timings
-        for t in self.timings:
-            self._log("timing", **t.to_dict())
-        self._log(
-            "run_done",
-            status=result.status,
-            summary=result.summary,
-            turns=turn,
-            commands=result.commands,
-            error=result.error,
+        return turn
+
+    def _take_over(self, result: RunResult) -> bool:
+        """Hand a task the model could not finish to the backup model the user
+        chose, once. A stop, a question to the user, a finished task and the
+        time limit end the run as always."""
+        why = {
+            "stuck": "got stuck",
+            "max_turns": "ran out of turns",
+            "unverified": "could not show that it was done",
+            "error": "could not answer" if result.failed_model else "",
+        }.get(result.status)
+        if not why or self.backup is None or self.cfg.dry_run or self.killswitch.stopped:
+            return False
+        make, self.backup = self.backup, None
+        first = str(getattr(self.provider, "name", "") or "the model")[:80]
+        try:
+            provider = make()
+        except Exception as exc:
+            problem = f"the backup model could not start: {error_text(exc, limit=200)}"
+            self.print(problem)
+            result.error = f"{result.error}; {problem}" if result.error else problem
+            self._log("take_over", ok=False, why=result.status, error=error_text(exc, limit=500))
+            return False
+        second = str(getattr(provider, "name", "") or "the backup model")[:80]
+        self.provider = provider
+        self.space = coordinate_space(provider, self.cfg.coordinate_space)
+        self._done_summary = None
+        self._loop, self._loop_stopped = LoopGuard(), None
+        self._prev_actions, self._repeat_streak, self._refused_streak = [], 0, 0
+        self.feedback.append(
+            f"Another model worked on this task before you and {why}. What it ran is listed above. Look at the "
+            "current screen, keep what is already done, and finish the task another way. If the user or a safety "
+            "check refused a step, do not look for a way around it: say what you need."
         )
-        return result
+        note = f"{first} {why}, so {second} took over"
+        self.print(note)
+        self._log("take_over", ok=True, why=result.status, first=first, second=second, error=result.error)
+        a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
+        if a is not None:
+            self.tasks.note(note, a.id)
+        return True
 
 
 def timing_table(timings: list[ActionTiming]) -> str:
