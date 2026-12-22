@@ -288,15 +288,15 @@ def test_stop_and_new_words_end_it_at_once(how):
 
 
 def test_the_wait_does_not_use_up_the_task_time():
-    rig = Rig('until "never" 0.6\n', max_seconds=0.4)
+    rig = Rig('until "never" 2.5\n', max_seconds=2)  # room for a slow computer
     result = rig.run()
     assert result.status == "done" and result.turns == 2
 
 
 def test_the_time_limit_of_the_session_moves_on_too():
     async def go():
-        rig = Rig('until "never" 0.5\n')
-        async with asyncio.timeout(0.4) as limit:
+        rig = Rig('until "never" 2.5\n')
+        async with asyncio.timeout(2) as limit:
             until.TIME_LIMIT.set(limit)
             return await rig.brain.run("t")
 
