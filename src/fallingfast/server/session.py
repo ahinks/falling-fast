@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .. import draw, instant, schedule, spend, undo, verdict, workflows
+from .. import draw, instant, schedule, spend, undo, veil, verdict, workflows
 from ..open_links import is_web_address
 from ..workflows import Workflows
 from ..app_notes import AppNotes
@@ -416,6 +416,8 @@ class Session:
         self.ax_windows = []  # target window rects from the last ax.result, frame px
         self.ax_frame = None  # [w, h] of the frame those rects belong to
         self.elements = ElementStore()  # accessibility element tables (ax.elements)
+        self._read_for = None  # the table `secrets` is of
+        self.secrets = []  # boxes of keys and card numbers in the newest table (veil.py)
         self.acted_at = None  # when an MCP `act` ended: the next `observe` shows what came of it
         self.listed = None  # the table the last `observe` gave out: what an MCP client's #N means
         # Acting modes: earlier tasks and how they ended, oldest first, so
@@ -676,17 +678,45 @@ class Session:
         meta = {"client_ts": ts, "display": self.display}
         if self._frame_generation:
             meta["hold_generation"] = self._frame_generation if self.frames_held is None else -1
+        shown = self._veiled(payload, w, h)
         self.ring.push(
             Frame(
-                payload,
+                shown,
                 w,
                 h,
                 self.clock.now(),
-                changed=not prev or prev.jpeg != payload,
+                changed=not prev or (prev.raw or prev.jpeg) != payload,
                 meta=meta,
+                raw=payload if shown is not payload else None,
             ),
             seq=seq,
         )
+
+    def hide_secrets(self):
+        """A list of controls arrived: cover the keys and card numbers it names
+        in the pictures it is about. A turn waits for this list, so no model
+        gets such a picture as it came (veil.py)."""
+        table = self.elements.latest
+        if table is None or table is self._read_for:
+            return  # the same list for a newer picture: covered as it came in
+        self._read_for = table
+        table.hide = self.cfg.hide_secrets
+        was, self.secrets = self.secrets, veil.boxes(table) if table.hide else []
+        if not (self.secrets or was):
+            return
+        for f in self.ring.latest(99):
+            if f.seq >= table.frame_seq and table.fits(f.width, f.height):
+                came = f.raw or f.jpeg
+                f.jpeg = self._veiled(came, f.width, f.height)
+                f.raw = came if f.jpeg is not came else None
+
+    def _veiled(self, jpeg, w, h):
+        """This picture with the boxes of the newest list covered: until its own
+        list arrives, a new picture most likely shows them where they were."""
+        table = self.elements.latest
+        if not self.secrets or table is None or not table.fits(w, h):
+            return jpeg
+        return veil.paint(jpeg, self.secrets)
 
     def guard_tripped(self):
         return self.frame_guard is not None and bool(self.frame_guard.tripped)
@@ -1035,6 +1065,7 @@ class Session:
                 if not self.reads_elements:
                     raise ValueError("element tables need a client with a target app")
                 self.elements.receive(d)
+                self.hide_secrets()
             case "task.activate" | "task.dismiss" | "task.finish":
                 key = int(d["task_id"])
                 if not self.tasks.get(key):

@@ -49,6 +49,7 @@ class Frame:
     diff: float = 0.0  # change score vs previous kept frame (0..255)
     label: str = ""  # e.g. "screen 1 of 2 (cursor here)"
     meta: dict[str, Any] = field(default_factory=dict)
+    raw: bytes | None = None  # as it came, when `jpeg` has a secret painted over (veil.py)
 
     @property
     def mime(self) -> str:

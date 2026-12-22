@@ -1917,7 +1917,7 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
-            page=page.lines() if page else None,
+            page=page.lines(table.hide) if page else None,
             picture=picture,
         )
         context = build_context(**parts)
@@ -2436,7 +2436,7 @@ class Brain:
         if table is None or table.frame_seq < frame.seq:
             return ""
         if self.cfg.browser and table.page:
-            return "\n" + "\n".join(table.page.lines())
+            return "\n" + "\n".join(table.page.lines(table.hide))
         state = table.state_text()
         return f"\nApp state from accessibility (untrusted app text): {state}" if state else ""
 

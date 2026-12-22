@@ -138,6 +138,16 @@ It does not cover:
 
 Private mode and a desktop of its own never show other apps in the first place.
 
+### Keys and card numbers in the apps it does see
+
+When an app lists its texts and fields, API keys, access tokens, passwords shown in plain text and card numbers are replaced with `[hidden]` in the text the model reads. The same places are painted grey in the picture. It is on by default. `hide_secrets = false` in your own config file (or `FALLINGFAST_HIDE_SECRETS=0`) turns it off.
+
+It finds known key shapes, a value right after a word such as "password", and card numbers whose check digit fits. It does **not** find:
+
+- Anything in an app that does not list its texts, or in Whole screen mode, where no app is listed.
+- A secret inside a large text area, such as a file open in an editor. The text is masked, but the picture still shows it.
+- Text on a web page that is not a button, link or field. The text is masked, but a picture of the page can still show it. Password and card fields on web pages are always covered.
+
 ## Undo that
 
 Right after a task, say "undo that", "take that back" or "undo the last request" (also "deshaz eso"). No model plans this. It takes back two things, and only when the app's list of controls shows them as the task left them:

@@ -96,6 +96,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_fast_path",
         "confirmations",
         "hard_blocks",
+        "hide_secrets",
         "daily_spend_cap_usd",
         "drive_allowed",
         "pointer",
@@ -239,6 +240,9 @@ class Config:
     # `confirmations` is off too). Only the user's own config, environment or
     # app can turn it off, never a project folder.
     hard_blocks: bool = True
+    # Mask keys and card numbers an app shows in plain text, in the text and in
+    # the picture, before a model gets them (veil.py). Only the user can turn it off.
+    hide_secrets: bool = True
     # The model that takes over a task, once, when `provider` gets stuck on it or
     # cannot answer (vendor:model). Empty: none. It then gets the screen, so
     # only the user's own config, environment or app can name one.

@@ -402,7 +402,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
 - [x] Start by voice without a key ("hey falling fast"), off by default. Still to be tried with real voices in real rooms
 - [ ] Hide chosen apps from screenshots: written for Windows, X11 and KDE Plasma 6.6+, still to be seen working on a real Windows and Plasma desktop
-- [ ] Hide secrets from every screenshot
+- [x] Hide API keys and card numbers an app shows in plain text. [What it cannot find](docs/manual.md#keys-and-card-numbers-in-the-apps-it-does-see)
 - [x] Undo the last request where the app allows it (so far only a ticked box and text typed into an empty field, in one app or page)
 
 ## Credits
