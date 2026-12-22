@@ -869,6 +869,8 @@ fn core_kbd() -> u16 {
 /// The XTest device.
 pub struct XTest {
     x: X11,
+    /// Keycodes lent to characters the keyboard lacks, oldest first.
+    borrowed: Vec<(u8, u32)>,
 }
 
 impl XTestInput {
@@ -878,7 +880,10 @@ impl XTestInput {
             .map_err(e)?
             .ok_or("the X server lacks XTest")?;
         x.conn.xkb_use_extension(1, 0).map_err(e)?.reply().map_err(e)?;
-        Ok(HidInput::with(XTest { x }))
+        Ok(HidInput::with(XTest {
+            x,
+            borrowed: Vec::new(),
+        }))
     }
 }
 
@@ -986,7 +991,7 @@ impl XTest {
         pressed
     }
 
-    fn key(&self, keysym: u32, press: bool) -> Result<(), String> {
+    fn key(&mut self, keysym: u32, press: bool) -> Result<(), String> {
         let kind = if press {
             xproto::KEY_PRESS_EVENT
         } else {
@@ -1010,34 +1015,55 @@ impl XTest {
             return Ok(());
         }
         // Not on the keyboard: borrow an unused keycode for this keysym, as
-        // xdotool does, and give it back after the release.
+        // xdotool does. It keeps it, so that an app slow to read the key
+        // still finds the character; all are given back at the end.
+        if !press {
+            return Ok(()); // the map was changed meanwhile: nothing of ours is there
+        }
         let (min, per, syms) = self.x.keyboard_map()?;
-        let per_n = per.max(1) as usize;
-        let spare = syms
-            .chunks(per_n)
+        let free = syms
+            .chunks(per.max(1) as usize)
             .enumerate()
             .rev()
             .find(|(_, c)| c.iter().all(|s| *s == 0))
-            .map(|(i, _)| min + i as u8)
-            .ok_or("bad_command: no free keycode for this character")?;
-        let set = |sym: u32| -> Result<(), String> {
-            self.x
-                .conn
-                .change_keyboard_mapping(1, spare, per, &vec![sym; per_n])
-                .map_err(e)?
-                .check()
-                .map_err(e)
+            .map(|(i, _)| min + i as u8);
+        // With none left, the one lent longest ago is lent again.
+        let spare = match free {
+            Some(code) => code,
+            None if !self.borrowed.is_empty() => self.borrowed[0].0,
+            None => return Err("bad_command: no free keycode for this character".into()),
         };
-        if press {
-            set(keysym)?;
-            self.x.conn.sync().map_err(e)?;
-            self.typed(kind, spare, active, keysym)?;
-        } else {
-            self.fake(kind, spare, 0, 0)?;
-            self.x.conn.sync().map_err(e)?;
-            set(0)?;
+        self.borrowed.retain(|(code, _)| *code != spare);
+        self.map_key(spare, keysym)?;
+        self.borrowed.push((spare, keysym));
+        self.x.conn.sync().map_err(e)?;
+        self.typed(kind, spare, active, keysym)
+    }
+
+    /// Give every column of `code` the symbol `keysym` (0: none).
+    fn map_key(&self, code: u8, keysym: u32) -> Result<(), String> {
+        let (_, per, _) = self.x.keyboard_map()?;
+        self.x
+            .conn
+            .change_keyboard_mapping(1, code, per, &vec![keysym; per.max(1) as usize])
+            .map_err(e)?
+            .check()
+            .map_err(e)
+    }
+}
+
+impl Drop for XTest {
+    fn drop(&mut self) {
+        let Ok((min, per, syms)) = self.x.keyboard_map() else {
+            return;
+        };
+        for &(code, keysym) in &self.borrowed {
+            // Only what is still ours: the person may have changed layouts.
+            if syms.get(usize::from(code - min) * usize::from(per)) == Some(&keysym) {
+                let _ = self.map_key(code, 0);
+            }
         }
-        Ok(())
+        let _ = self.x.conn.sync();
     }
 }
 

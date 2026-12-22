@@ -104,5 +104,6 @@ export FALLINGFAST_LINUX_E2E=1
 export FALLINGFAST_FIXTURE_STATUS="$SCRATCH/target.json"
 export FALLINGFAST_OTHER_STATUS="$SCRATCH/other.json"
 cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test xvfb_e2e -- --nocapture
+cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test x11_keys -- --nocapture
 XDG_DATA_HOME="$SCRATCH/data" XDG_RUNTIME_DIR="$RUN" \
   cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test own_desktop_e2e -- --nocapture
