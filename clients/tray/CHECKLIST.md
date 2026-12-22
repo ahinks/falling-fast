@@ -57,6 +57,7 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 ## 5. Background, Private and three assistants (15 minutes)
 
 - [ ] Private: pick one app. Expect: only that app is seen. Open a second window of the same app and one of another app: neither is acted on.
+- [ ] Wayland Private: pick an app with one window, then an XWayland app, then a HiDPI screen. Expect: every listed place matches the picture, or no element list at all.
 - [ ] Background: change a text field while you type elsewhere. Expect: your pointer and focus never move.
 - [ ] Restart. Expect: the app you picked is remembered.
 - [ ] Give a request, then "meanwhile" and a second and a third. Expect: three cards, each with its own reply, and no two using the input at once.

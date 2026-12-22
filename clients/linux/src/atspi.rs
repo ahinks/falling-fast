@@ -174,7 +174,7 @@ pub struct NodeInfo {
     pub description: String,
     pub states: Vec<u32>,
     pub interfaces: Vec<String>,
-    /// Component.GetExtents in screen coordinates, when it has Component.
+    /// Component.GetExtents, when it has Component (see `window_coords`).
     pub extents: Option<[i32; 4]>,
 }
 
@@ -192,6 +192,11 @@ impl NodeInfo {
 /// The D-Bus side of AT-SPI. The walk calls `text` only for nodes that are
 /// not password text.
 pub trait Source {
+    /// Extents count from the corner of the element's own window, not from
+    /// the screen's (Wayland, where an app does not know where it is).
+    fn window_coords(&self) -> bool {
+        false
+    }
     /// Applications registered with the AT-SPI registry (their root objects).
     fn apps(&mut self) -> Result<Vec<ObjRef>, String>;
     /// Unix pid of the D-Bus connection that owns `bus`.
@@ -400,13 +405,33 @@ pub fn read_tree(
         nodes: 0,
         listed: Vec::new(),
     };
-    let mut roots = Vec::new();
-    for app in &apps {
-        if let Some(a) = w.node(app, 0) {
-            roots.push(to_ax(&a, target));
-        }
+    let mut roots: Vec<Accessible> = apps.iter().filter_map(|app| w.node(app, 0)).collect();
+    let mut listed = w.listed;
+    // Window coordinates place an element only when the frame is that window:
+    // one window, the frame's size. Otherwise no element has a place.
+    if w.src.window_coords() && !fills(&roots, frame) {
+        roots.iter_mut().for_each(unplace);
+        listed.iter_mut().for_each(|l| l.rect = NOWHERE);
     }
-    Ok((roots, w.listed))
+    Ok((roots.iter().map(|a| to_ax(a, target)).collect(), listed))
+}
+
+/// Outside every frame, so the element table leaves the element out.
+const NOWHERE: [i64; 4] = [-1, -1, 0, 0];
+
+/// The applications show one window and it covers the frame exactly.
+fn fills(roots: &[Accessible], frame: [u32; 2]) -> bool {
+    let mut windows = roots.iter().flat_map(|app| &app.children);
+    let want = [0, 0, i64::from(frame[0]), i64::from(frame[1])];
+    windows
+        .next()
+        .is_some_and(|w| w.rect.iter().zip(want).all(|(a, b)| (a - b).abs() <= 2))
+        && windows.next().is_none()
+}
+
+fn unplace(a: &mut Accessible) {
+    a.rect = NOWHERE;
+    a.children.iter_mut().for_each(unplace);
 }
 
 /// The listed object an element of the table refers to (same role, title,
@@ -547,6 +572,7 @@ pub mod tests {
     /// A scripted AT-SPI bus: two applications, one of them the target.
     #[derive(Default)]
     pub struct FakeBus {
+        pub window: bool,
         pub pids: HashMap<String, u32>,
         pub nodes: HashMap<ObjRef, (NodeInfo, Vec<ObjRef>, Option<String>)>,
         pub text_reads: Vec<ObjRef>,
@@ -725,6 +751,9 @@ pub mod tests {
     }
 
     impl Source for FakeBus {
+        fn window_coords(&self) -> bool {
+            self.window
+        }
         fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
             let root = "/org/a11y/atspi/accessible/root";
             let mut apps: Vec<ObjRef> = self
@@ -945,6 +974,46 @@ pub mod tests {
         };
         assert_eq!(dialog("OK").as_deref(), Some("Delete report? This cannot be undone."));
         assert_eq!(dialog("Go"), None);
+    }
+
+    #[test]
+    fn window_coordinates_are_listed_only_for_the_one_window_that_is_the_frame() {
+        // Wayland: apps report extents from their own window's corner, and
+        // the frame is the one window the user picked.
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let relative = || {
+            let mut bus = FakeBus::fixture();
+            bus.window = true;
+            for (info, _, _) in bus.nodes.values_mut() {
+                if let Some([x, y, w, h]) = info.extents
+                    && (x, y) != (0, 0)
+                {
+                    info.extents = Some([x - 100, y - 100, w, h]);
+                }
+            }
+            bus
+        };
+        let listed = |mut bus: FakeBus, size: [u32; 2]| {
+            let region = [0.0, 0.0, size[0] as f64, size[1] as f64];
+            let (roots, _) = read_tree(&mut bus, target, &probe, region, size).unwrap();
+            let (table, _) = element_table(&roots, target, size);
+            table
+                .into_iter()
+                .map(|e| (e.title.unwrap(), [e.x, e.y]))
+                .collect::<Vec<_>>()
+        };
+        let go = listed(relative(), [400, 300]).into_iter().find(|e| e.0 == "Go");
+        assert_eq!(go, Some(("Go".into(), [10, 70])));
+        // The picture is not that window (another size, so another window or
+        // a scale we do not know): no places rather than wrong ones.
+        assert_eq!(listed(relative(), [800, 600]), vec![]);
+        // Two windows: which one is in the picture is unknown.
+        let mut bus = relative();
+        bus.add(obj(":1.5", "/w2"), "frame", 23, "Two", [0, 0, 400, 300], vec![], None);
+        let root = obj(":1.5", "/org/a11y/atspi/accessible/root");
+        bus.nodes.get_mut(&root).unwrap().1.push(obj(":1.5", "/w2"));
+        assert_eq!(listed(bus, [400, 300]), vec![]);
     }
 
     #[test]
