@@ -325,18 +325,19 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     assert.doesNotMatch(await map.title(), /^hit/);
   },
   async "changes course while it works, and never does what was to come"() {
-    const before = logged().length, button = () => panel.evaluate(() => document.querySelector("#go").textContent);
-    await start([`open "${at("form")}"`, 'wait 4000\ntype #1 "Ada"\npress #4', 'type #1 "Grace"\npress #4', 'done "greeted Grace"'], "greet Ada");
-    await until("the turn that waits", () => logged().slice(before).filter((e) => "context" in e).length === 2);
+    // By the request: each session logs to a file of its own, so the newest line need not be the last.
+    const request = "greet Ada for the change test", turns = () => logged().filter((e) => e.context?.includes(request)).map((e) => e.context);
+    const button = () => panel.evaluate(() => document.querySelector("#go").textContent);
+    await start([`open "${at("form")}"`, 'wait 4000\ntype #1 "Ada"\npress #4', 'type #1 "Grace"\npress #4', 'done "greeted Grace"'], request);
+    await until("the turn that waits", () => turns().length === 2);
     const words = "actually greet Grace";
     await panel.evaluate((t) => { const box = document.querySelector("#text"); box.value = t; box.dispatchEvent(new Event("input")); }, words);
     assert.equal(await button(), "Add");
     await panel.evaluate(() => document.querySelector("#composer").requestSubmit());
     await finished();
     assert.equal(await (await page("form")).textContent("#out"), "Hello Grace of , Small");
-    const ran = logged().slice(before).filter((e) => "context" in e).map((e) => e.context);
-    assert.ok(!ran[1].includes(words) && ran[2].includes(words), "the next turn reads them");
-    assert.deepEqual((await said()).filter((l) => /^(you|error)/.test(l)).slice(-2), ["you: greet Ada", `you: ${words}`]);
+    assert.deepEqual(turns().map((t) => t.includes(words)), [false, false, true, true], "the next turn reads them");
+    assert.deepEqual((await said()).filter((l) => /^(you|error)/.test(l)).slice(-2), [`you: ${request}`, `you: ${words}`]);
   },
   async "takes tasks from the tray, with its panel closed too"() {
     // The tray's side of a session in Browser mode, as clients/core sends it.
