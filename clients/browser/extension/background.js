@@ -402,7 +402,9 @@ function helper(n) {
     const tab = await chrome.tabs.get(tabId);
     const captured = now();
     let page, image = null;
+    const barred = blocked(tab.url); // it is on its way out of the tab: never read or pictured
     if (dialog()) page = dialogPage(dialog(), tab);
+    else if (barred) page = { url: tab.url, title: "", text: "(a site on the user's never-touch list: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null };
     else if (!web(tab.url)) page = { url: tab.url || "about:blank", title: tab.title, text: "(an empty tab: open an address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null };
     else {
       await input.attach(tabId);
@@ -445,11 +447,11 @@ function helper(n) {
     send("ax.elements", {
       table: id, frame_seq: seq, frame: size, truncated: page.controls.length >= 130,
       elements: [...others, ...page.controls.map(({ rect, ...c }) => ({ ...c, ...box(rect, size) }))],
-      page: { url: page.url.slice(0, 500), title: page.title || "", text: page.text, more: page.more, picture: page.picture || (!image && web(tab.url) && !dialog()) },
+      page: { url: page.url.slice(0, 500), title: page.title || "", text: page.text, more: page.more, picture: page.picture || (!image && !barred && web(tab.url) && !dialog()) },
     });
     const [x, y] = input.mouse.get(tabId) || [0, 0];
     send("client.state", { held: heldButton ? [`mouse_${heldButton}`] : [], frontmost_app: TARGET, pointer: { x: x * scale, y: y * scale }, ...(page.focus ? { ax_focus: { ...page.focus, ...(ran ? { after_cmd: ran } : {}) } } : {}) });
-    lastSeen = web(tab.url) && !dialog() ? await onPage(tabId, "signature").catch(() => "") : "";
+    lastSeen = web(tab.url) && !barred && !dialog() ? await onPage(tabId, "signature").catch(() => "") : "";
   }
   const box = ([x, y, w, h], [W, H]) => {
     const l = Math.max(0, Math.floor(x * scale)), t = Math.max(0, Math.floor(y * scale));
