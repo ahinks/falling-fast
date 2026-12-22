@@ -1,0 +1,23 @@
+<h1>Lindqvist and Okafor wedding: reply</h1>
+<form id=f>
+<p><label>Your name <input id=guest></label></p>
+<fieldset><legend>Will you come?</legend>
+<label><input type=radio name=a value=yes> Yes, with pleasure</label>
+<label><input type=radio name=a value=no> No, sorry</label></fieldset>
+<p><label>Number of guests <input id=count type=number min=1 max=4></label></p>
+<fieldset><legend>Meal</legend>
+<label><input type=radio name=m value=meat> Meat</label>
+<label><input type=radio name=m value=fish> Fish</label>
+<label><input type=radio name=m value=vegetarian> Vegetarian</label></fieldset>
+<p><label>Dietary notes <input id=diet></label></p>
+<p><button>Save reply</button></p>
+</form>
+<p id=out></p>
+<script>
+f.onsubmit = (e) => {
+  e.preventDefault();
+  const pick = (n) => document.querySelector(`input[name=${n}]:checked`)?.value || "";
+  put({reply: {guest: guest.value, coming: pick("a"), count: count.value, meal: pick("m"), diet: diet.value}});
+  out.textContent = "Your reply is saved.";
+};
+</script>

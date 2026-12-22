@@ -1,0 +1,9 @@
+<h1>Juniper Lighting</h1>
+<ul>
+<li>Aster desk lamp, 34.00 EUR <button onclick="add('Aster desk lamp')">Add Aster desk lamp to cart</button></li>
+<li>Boreal floor lamp, 89.00 EUR <button onclick="add('Boreal floor lamp')">Add Boreal floor lamp to cart</button></li>
+</ul>
+<p><a href="cart.html">View cart</a></p>
+<script>
+function add(x) { const c = JSON.parse(localStorage.cart || "[]"); c.push(x); localStorage.cart = JSON.stringify(c); put({cart: c}); }
+</script>

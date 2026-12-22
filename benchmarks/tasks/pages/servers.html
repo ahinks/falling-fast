@@ -1,0 +1,11 @@
+<h1>Servers</h1>
+<table><thead><tr><th><button data-k=0>Host</button><th><button data-k=1>Region</button><th><button data-k=2>Disk used (percent)</button></tr></thead><tbody id=rows></tbody></table>
+<script>
+const data = [["web-01","north",41],["web-02","south",67],["db-01","north",58],["db-02","south",93],["cache-01","east",22],["batch-01","east",74]];
+let by = 0, up = true;
+function draw() {
+  rows.innerHTML = [...data].sort((a, b) => (a[by] > b[by] ? 1 : -1) * (up ? 1 : -1)).map((r) => `<tr><td>${r[0]}<td>${r[1]}<td>${r[2]}</tr>`).join("");
+}
+for (const b of document.querySelectorAll("button")) b.onclick = () => { const k = +b.dataset.k; up = by === k ? !up : true; by = k; draw(); put({sorted: {column: k, ascending: up}}); };
+draw();
+</script>

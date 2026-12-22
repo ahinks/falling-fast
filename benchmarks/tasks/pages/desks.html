@@ -1,0 +1,15 @@
+<h1>Desks</h1>
+<p><label><input type=checkbox id=stock> In stock only</label>
+<label>Sort by <select id=sort><option value=name>Name<option value=low>Price: low to high<option value=high>Price: high to low</select></label></p>
+<ul id=list></ul>
+<script>
+const desks = [["Alder desk",240,true],["Birch desk",129,false],["Cedar desk",185,true],["Dogwood desk",310,true],["Elm desk",99,false],["Fir desk",205,true]];
+function draw() {
+  let d = desks.filter((x) => !stock.checked || x[2]);
+  d.sort((a, b) => sort.value === "low" ? a[1] - b[1] : sort.value === "high" ? b[1] - a[1] : a[0].localeCompare(b[0]));
+  list.innerHTML = d.map((x) => `<li>${x[0]}, ${x[1]} EUR, ${x[2] ? "in stock" : "sold out"}</li>`).join("");
+}
+function changed() { draw(); put({view: {stock: stock.checked, sort: sort.value}}); }
+stock.onchange = sort.onchange = changed;
+draw();
+</script>

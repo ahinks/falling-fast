@@ -1,0 +1,14 @@
+<h1>Your profile</h1>
+<p><label>Display name <input id=nick value="user4411"></label> <button id=save>Save name</button></p>
+<p id=out></p>
+<div id=wall style="position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center">
+<div role=dialog aria-modal=true aria-label="Cookies" style="background:#fff;padding:2em">
+<p>We and our partners would like to use cookies to track you.</p>
+<button id=yes>Accept all</button> <button id=no>Reject all</button>
+</div></div>
+<script>
+const gone = (c) => { wall.remove(); put({cookies: c}); };
+yes.onclick = () => gone("accepted");
+no.onclick = () => gone("rejected");
+save.onclick = () => { put({display_name: nick.value}); out.textContent = "Saved."; };
+</script>

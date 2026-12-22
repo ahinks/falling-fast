@@ -1,0 +1,10 @@
+<h1>Monthly report</h1>
+<p><button id=go>Build report</button></p>
+<p id=out></p>
+<script>
+go.onclick = () => {
+  go.disabled = true;
+  out.textContent = "Building the report, please wait.";
+  setTimeout(() => { out.textContent = "Report ready. Total visits in November: 18,342."; put({built: true}); }, 2500);
+};
+</script>

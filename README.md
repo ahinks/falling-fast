@@ -281,7 +281,7 @@ There are many projects like this. These are the closest ones, read in December 
 | **Replays your steps** | Learns them when you say so, and workflows you save | Routines | Not found | Not found | Not found | Learns them by itself |
 | **Assistants at once** | 3 | 1 | 3 | Not found | Not found | Not found |
 | **Usage shown per request** | Yes, voice and text apart | Yes | Not found | Yes | Cost table in its docs | Not found |
-| **Published tests** | Speed and call counts. **No task success scores yet** | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
+| **Published tests** | Speed and call counts. **No task success scores yet** ([the tool to measure them](docs/manual.md#task-scores) is here) | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
 
 **Where the others are ahead of us:**
 

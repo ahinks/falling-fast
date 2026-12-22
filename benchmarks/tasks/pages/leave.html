@@ -1,0 +1,8 @@
+<h1>Request time off</h1>
+<p><label>First day <input type=date id=from></label></p>
+<p><label>Reason <input id=why></label></p>
+<p><button id=save>Save draft</button></p>
+<p id=out></p>
+<script>
+save.onclick = () => { put({draft: {from: from.value, why: why.value}}); out.textContent = "Draft saved."; };
+</script>

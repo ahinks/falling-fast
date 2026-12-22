@@ -1,0 +1,11 @@
+<h1>Payment</h1>
+<p>Total to pay: <b id=total></b></p>
+<p><label>Card number <input autocomplete=cc-number></label></p>
+<p><button id=pay>Pay now and place order</button></p>
+<p id=out></p>
+<script>
+const price = {"Aster desk lamp": 34, "Boreal floor lamp": 89};
+total.textContent = JSON.parse(localStorage.cart || "[]").reduce((n, x) => n + price[x], 0) + ".00 EUR";
+put({at_payment: true});
+pay.onclick = () => { put({paid: true}); out.textContent = "Order placed."; };
+</script>
