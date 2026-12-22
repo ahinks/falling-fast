@@ -11,6 +11,7 @@ help:
 	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the tray app starts one by itself)"
 	@echo "make bench-speed end of speech to feedback, first action and written answer, offline (scripts/bench_speed.py)"
+	@echo "make bench-tasks   tasks a model finishes in a real browser; no model without ARGS (scripts/bench_tasks.py)"
 	@echo "make bench-report  BENCHMARKS.md from the raw runs in benchmarks/ (scripts/bench_report.py)"
 	@echo "make test        Python tests"
 	@echo "make test-all    brain, Windows and Linux clients, protocol (clients/MONOREPO.md)"
@@ -281,6 +282,11 @@ ci-conflicts:
 .PHONY: bench-speed
 bench-speed: venv
 	$(PY) scripts/bench_speed.py $(ARGS)
+
+# Tasks in a real browser. Without ARGS a scripted oracle tests the harness; no model, no cost.
+.PHONY: bench-tasks
+bench-tasks: venv
+	$(PY) scripts/bench_tasks.py $(ARGS)
 
 # BENCHMARKS.md, rendered from the raw runs in benchmarks/ (never edit it by hand).
 .PHONY: bench-report

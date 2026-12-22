@@ -1,6 +1,25 @@
 # Benchmarks
 
-Except for the first section, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+Except for the first two sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+
+## App turns without the screenshot
+
+Falling Fast's own numbers. When an app names its controls well, a turn sends that list and leaves the screenshot out. It comes back when the list says too little, when a step fails, or when the model asks. Six everyday screens (`benchmarks/pointer`), tokens for one turn:
+
+| Screen | Controls | With the screenshot | Without | Less, Claude | Less, OpenAI | With the instructions, Claude | With the instructions, OpenAI |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| settings | 24 | 479 + picture | **297** | **84%** | **82%** | 45% | 43% |
+| mail | 63 | 1,392 + picture | **1,005** | **63%** | **61%** | 40% | 38% |
+| toolbar | 15 | 386 + picture | **337** | **80%** | **79%** | 42% | 40% |
+| table | 81 | 1,542 + picture | **1,215** | **58%** | **56%** | 37% | 35% |
+| calendar | 34 | 638 + picture | **380** | **81%** | **79%** | 45% | 43% |
+| dialog | 10 | 236 + picture | **173** | **89%** | **88%** | 45% | 42% |
+
+- **Counted, not billed.** Text with the open Qwen tokenizer, the picture by each vendor's published rule for 1280 by 800: 1,334 for Claude and 1,200 for OpenAI. Their own text counts differ a little.
+- **The instructions** (1,379 tokens, 1,450 without the screenshot) are the same every turn, so most services bill them at their lower cached price. The last columns count them at full price.
+- **Cost only.** No model was asked, so this does not say how well one does without the picture.
+
+Rerun: `python scripts/bench_text_first.py TOKENIZER.json --out benchmarks/pointer/text-first.json`. Raw: [`pointer/text-first.json`](benchmarks/pointer/text-first.json).
 
 ## Requests it learned: with the model, then repeated
 

@@ -1,0 +1,19 @@
+<h1>Court booking</h1>
+<p id=banner></p>
+<ul id=list></ul>
+<p id=out></p>
+<script>
+// Rows come in one order, then the list is loaded again in another.
+function draw(order) {
+  list.replaceChildren(...order.map((c) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.textContent = "Book";
+    b.setAttribute("aria-label", `Book ${c} court`);
+    b.onclick = () => { put({booked: c}); out.textContent = `Booked: ${c} court.`; };
+    li.append(`${c} court, 18:00 `, b);
+    return li;
+  }));
+}
+draw(["Green", "Red", "Blue"]);
+setTimeout(() => { banner.textContent = "Times were updated just now."; draw(["Blue", "Green", "Red"]); }, 600);
+</script>

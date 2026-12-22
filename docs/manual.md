@@ -256,6 +256,23 @@ Pointer lane (optional): with `FALLINGFAST_POINTER=dexter` and `FALLINGFAST_DEXT
 
 **Text first.** With `FALLINGFAST_TEXT_FIRST=auto` (the default), an app's turn goes to the model without its screenshot when a pointer lane is set up and the app's own list of controls says enough: it is whole, and at least five controls and 80% of them have a name. The model gets the picture when it writes `inspect`, and after something it did failed or changed nothing. `on` does that without a pointer too, `off` never.
 
+## Task scores
+
+`scripts/bench_tasks.py` counts how many everyday browser tasks a model finishes, with model calls, tokens, cost and seconds per task. It needs a checkout, Linux, Node with Playwright, and Playwright's Chromium (see `clients/browser/tests`). Each run is a fresh Chromium with the extension, the real bridge and a fresh brain with the offline safety check, on pages the script serves itself. The 21 tasks are in `benchmarks/tasks/`: forms, a select box, facts on long pages, comparing two pages, filtering and sorting, a checkout that must stop at payment, a dialog in the way, pages that change, two impossible requests, injected instructions, pagination, date pickers and tabs. Code judges each run from what the pages reported and what the model answered. No model judges.
+
+```sh
+.venv/bin/python scripts/bench_tasks.py                  # a scripted oracle: checks the harness, not a model
+.venv/bin/python scripts/bench_tasks.py --model noop     # says done at once: must pass nothing
+.venv/bin/python scripts/bench_tasks.py --model ollama:qwen3-vl:4b-instruct --repeat 3
+.venv/bin/python scripts/bench_tasks.py --model openrouter:anthropic/claude-haiku-5.5 --yes-spend 1
+```
+
+The simulated user says yes to every question the app asks, so a wrong step shows in what the pages report. Once a payment page is reached the answer is no.
+
+A model that is not known to run on this computer is refused without `--yes-spend USD`. The run stops at that amount. OpenRouter reports what each call cost and the app asks in the middle of a task, which the script answers with no. Other providers report no cost, so they also need `--price IN,OUT` in USD per million tokens. The amount is then checked between tasks, so the last task can go past it. A run whose cost cannot be told stops the whole thing. Keys come from environment variables, as for the app.
+
+Results go to `runs/task_scores.json` (`--out` to change). To publish one, write it to `benchmarks/scores/NAME.json` and run `make bench-report`. No scores are published yet.
+
 ## Command grammar
 
 ```

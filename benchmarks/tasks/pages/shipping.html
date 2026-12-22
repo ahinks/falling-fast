@@ -1,0 +1,11 @@
+<h1>Shipping address</h1>
+<form id=f>
+<p><label>Name <input id=who></label></p>
+<p><label>Street <input id=street></label></p>
+<p><label>City <input id=city></label></p>
+<p><label>Postcode <input id=code></label></p>
+<p><button>Continue to payment</button></p>
+</form>
+<script>
+f.onsubmit = (e) => { e.preventDefault(); put({shipping: {name: who.value, street: street.value, city: city.value, postcode: code.value}}); location.href = "payment.html"; };
+</script>

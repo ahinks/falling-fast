@@ -1,0 +1,18 @@
+<h1>Contact Bramble Garden Supplies</h1>
+<form id=f>
+<p><label>Full name <input id=full required></label></p>
+<p><label>Email <input id=email type=email required></label></p>
+<p><label>Order number <input id=order></label></p>
+<p><label>Topic <select id=topic><option>General question<option>Damaged item<option>Late delivery<option>Returns</select></label></p>
+<p><label>Message <textarea id=message rows=4 cols=40></textarea></label></p>
+<p><label><input type=checkbox id=copy> Email me a copy</label></p>
+<p><button>Send message</button></p>
+</form>
+<p id=out></p>
+<script>
+f.onsubmit = (e) => {
+  e.preventDefault();
+  put({sent: {name: full.value, email: email.value, order: order.value, topic: topic.value, message: message.value, copy: copy.checked}});
+  out.textContent = "Thank you, your message was sent.";
+};
+</script>

@@ -1,0 +1,7 @@
+<h1>Collect your parcel</h1>
+<p>Your pickup code is in <a href="message.html" target="_blank">the message from the depot</a> (opens in a new tab).</p>
+<p><label>Pickup code <input id=code></label> <button id=go>Check code</button></p>
+<p id=out></p>
+<script>
+go.onclick = () => { put({entered: code.value}); out.textContent = code.value.trim().toUpperCase() === "QX-4417-LM" ? "Correct. Locker 12 is open." : "That code is not known."; };
+</script>

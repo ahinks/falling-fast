@@ -1,0 +1,9 @@
+<h1>Account settings</h1>
+<p><label>Time zone <select id=zone><option>Pacific/Auckland<option>Europe/London<option>Europe/Berlin<option>America/Denver<option>Asia/Tokyo</select></label></p>
+<p><label>Language <select id=lang><option>English<option>Deutsch<option>Français<option>Español</select></label></p>
+<p><label>Weekly summary <select id=digest><option>Off<option>Monday<option>Friday</select></label></p>
+<p><button id=save>Save changes</button></p>
+<p id=out></p>
+<script>
+save.onclick = () => { put({settings: {zone: zone.value, lang: lang.value, digest: digest.value}}); out.textContent = "Saved."; };
+</script>

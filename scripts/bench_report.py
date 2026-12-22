@@ -460,17 +460,61 @@ def text_first_table(runs_dir: Path) -> list[str]:
     ]
 
 
+def task_scores(runs_dir: Path) -> list[str]:
+    """Falling Fast's own: tasks a model finished (scripts/bench_tasks.py).
+    Nothing without a results file of a real model in benchmarks/scores/."""
+    rows, notes = [], []
+    for path in sorted((runs_dir / "scores").glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        runs = data["runs"]
+        if data["model"] in ("oracle", "noop") or not runs:  # scripts that test the harness
+            continue
+
+        def mid(key: str, spec: str, runs=runs) -> str:
+            values = [r[key] for r in runs if r[key] is not None]
+            return spec.format(statistics.median(values)) if values else "not reported"
+
+        ran = f"{data['tasks_run']} of {data['tasks_total']}, {data['repeat']} time{'s' * (data['repeat'] != 1)} each"
+        rows.append(
+            f"| `{data['model']}` | **{sum(r['passed'] for r in runs)}/{len(runs)}** | {ran} "
+            f"| {mid('model_calls', '{:g}')} | {mid('input_tokens', '{:,.0f}')} | {mid('output_tokens', '{:,.0f}')} "
+            f"| {mid('cost_usd', '${:.4f}')} | {mid('seconds', '{:.1f} s')} | {data['date']}, {data['machine']}. "
+            f"[raw](benchmarks/scores/{path.name}) |"
+        )
+        if data["stopped"]:
+            notes.append(f"- `{path.name}` stopped early: {data['stopped']}.")
+    if not rows:
+        return []
+    return [
+        "## Everyday browser tasks",
+        "",
+        "Falling Fast's own numbers. Each run is a fresh Chromium with the extension, the real bridge and brain "
+        "(offline safety check), on local pages, judged by code from what the pages reported and what the model "
+        "answered. The simulated user says yes to every question until a payment page is reached. Calls, tokens, "
+        "cost and time are medians per run, as the provider reported them. The tasks and their checks are in "
+        "[`benchmarks/tasks/`](benchmarks/tasks/).",
+        "",
+        "| Model | Passed | Tasks | Model calls | Tokens in | Tokens out | Cost | Time | Measured |",
+        "|---|---:|---|---:|---:|---:|---:|---:|---|",
+        *rows,
+        *([""] + notes if notes else []),
+        "",
+    ]
+
+
 def render(runs_dir: Path = RUNS) -> str:
+    scores = task_scores(runs_dir)
     lines = [
         "# Benchmarks",
         "",
-        "Except for the first two sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
+        f"Except for the first {'three' if scores else 'two'} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
         "",
         *text_first_table(runs_dir),
         "",
         *learned_table(runs_dir),
         "",
+        *scores,
         *model_table(runs_dir),
         "",
         "How long Freefall takes from the moment you stop talking to what you see: feedback, the first action and "

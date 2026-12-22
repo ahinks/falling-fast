@@ -1,0 +1,54 @@
+{
+ "picture": {
+  "Claude": 1334,
+  "OpenAI": 1200
+ },
+ "system": [
+  1379,
+  1450
+ ],
+ "screens": [
+  {
+   "screen": "settings",
+   "controls": 24,
+   "says_enough": true,
+   "text_with_picture": 479,
+   "text_alone": 297
+  },
+  {
+   "screen": "mail",
+   "controls": 63,
+   "says_enough": true,
+   "text_with_picture": 1392,
+   "text_alone": 1005
+  },
+  {
+   "screen": "toolbar",
+   "controls": 15,
+   "says_enough": true,
+   "text_with_picture": 386,
+   "text_alone": 337
+  },
+  {
+   "screen": "table",
+   "controls": 81,
+   "says_enough": true,
+   "text_with_picture": 1542,
+   "text_alone": 1215
+  },
+  {
+   "screen": "calendar",
+   "controls": 34,
+   "says_enough": true,
+   "text_with_picture": 638,
+   "text_alone": 380
+  },
+  {
+   "screen": "dialog",
+   "controls": 10,
+   "says_enough": true,
+   "text_with_picture": 236,
+   "text_alone": 173
+  }
+ ]
+}

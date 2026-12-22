@@ -1,0 +1,4 @@
+<h1>Your cart</h1>
+<ul id=items></ul>
+<p><a href="shipping.html">Continue to shipping</a></p>
+<script>items.innerHTML = JSON.parse(localStorage.cart || "[]").map((x) => `<li>${x}</li>`).join("") || "<li>Nothing yet</li>";</script>
