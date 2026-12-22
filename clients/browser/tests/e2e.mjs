@@ -516,6 +516,20 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     assert.match((await said()).at(-1), /^done: next/);
   },
+  async "keeps off a blocked site however it is written"() {
+    await panel.evaluate(() => { const f = document.querySelector("#never form"); f.site.value = "localhost"; f.requestSubmit(); });
+    await until("listed", () => panel.evaluate(() => document.querySelectorAll("#never ul li").length === 1));
+    await start([`open "${at("prices").replace("127.0.0.1", "localhost.")}"`, 'say "I may not use that site."'], "the dotted address");
+    await finished();
+    const read = ctx.pages().some((p) => p.url().startsWith("http://localhost."));
+    await panel.evaluate(() => document.querySelector("#never ul button").click());
+    // A name with other letters is listed as the browser writes it in an address.
+    await panel.evaluate(() => { const f = document.querySelector("#never form"); f.site.value = "büro.example/x"; f.requestSubmit(); });
+    await until("listed", () => panel.evaluate(() => document.querySelectorAll("#never ul li").length === 1));
+    const listed = await panel.evaluate(() => document.querySelector("#never ul li span").textContent);
+    await panel.evaluate(() => document.querySelector("#never ul button").click());
+    assert.deepEqual([read, listed], [false, "xn--bro-hoa.example"]);
+  },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());
     await start([`open "${at("form")}"`, "wait 8000", 'done "late"']);

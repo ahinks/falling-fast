@@ -54,10 +54,12 @@ function keep() {
   if (now !== keeping) { keeping = now; chrome.storage.session.set({ kept }); }
 }
 
+// A name as addresses spell it: "büro.example" in punycode, no dot at the end.
+const hostName = (name) => { try { return new URL(`http://${name}`).hostname.replace(/\.+$/, ""); } catch { return name; } };
 const blocked = (url) => {
   let host = "";
-  try { host = new URL(url).hostname; } catch { return false; }
-  return settings.blocked.some((b) => host === b || host.endsWith("." + b));
+  try { host = hostName(new URL(url).hostname); } catch { return false; }
+  return settings.blocked.map(hostName).some((b) => host === b || host.endsWith("." + b));
 };
 
 function show() {
@@ -724,7 +726,7 @@ const actions = {
     await watchForGuests();
   },
   async block(m) {
-    const host = String(m.site).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/[/?#:].*$/, "");
+    const host = hostName(String(m.site).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/[/?#:].*$/, ""));
     if (host && !settings.blocked.includes(host)) settings.blocked = [...settings.blocked, host].sort();
     await chrome.storage.local.set({ blocked: settings.blocked });
     for (const h of helpers) for (const [id, t] of h.s.tabs) if (blocked(t.url)) h.release(id);
