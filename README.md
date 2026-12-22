@@ -198,6 +198,8 @@ What keeps it low:
 
 All 45 runs ended right, also with other words and when a button was renamed. When the page changed it was 0.7 to 2.5 s slower than starting fresh. [Method and raw numbers](BENCHMARKS.md#requests-it-learned-with-the-model-then-repeated)
 
+**Reading a web page costs less.** With no picture attached, buttons and links that have a name of their own go to the model without their screen position. On five public pages (Wikipedia, Hacker News, MDN, Arch Linux packages, Python docs) that is **10% to 22% fewer tokens** for the page in each turn, counted with one open tokenizer. Other models count a little differently, and whether it changes the answers is not measured with a real model yet.
+
 **Real token and dollar savings: not measured yet.** That needs a run with real, paid models. The benchmark for it is ready (`bench.py --real`), and its results will go here, for voice and for text.
 
 **Speed and weight**, measured on a 4 core cloud machine with no graphics card, with stand-in models (21 December 2026):

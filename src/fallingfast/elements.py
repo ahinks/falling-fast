@@ -19,6 +19,7 @@ import asyncio
 import time
 import unicodedata
 from collections.abc import Iterator
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -146,11 +147,13 @@ class ElementTable:
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)
 
-    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS) -> list[str]:
+    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS, picture: bool = True) -> list[str]:
         """Compact prompt lines: `#2 button "Search" @734,144`.
 
         The point is the element's centre in the coordinate space the model
         writes (pixels or the 0-1000 grid), so it can match ids to the image.
+        Without a picture (a web page read as text) only controls that read the
+        same keep it, to tell them apart: it is about 40% of the list.
         """
         out = []
         for n, el in list(self.elements.items())[:limit]:
@@ -168,8 +171,9 @@ class ElementTable:
                 line += " (disabled)"
             if el.get("layer"):
                 line += f" (in open {el['layer']})"
-            out.append(f"{line} @{cx},{cy}")
-        return out
+            out.append((n, line, f" @{cx},{cy}"))
+        alike = Counter(line.removeprefix(f"#{n} ") for n, line, _ in out)
+        return [line + at if picture or alike[line.removeprefix(f"#{n} ")] > 1 else line for n, line, at in out]
 
     def state_text(self, limit: int = 40) -> str:
         """Names and values for a decision question ("App state ...")."""

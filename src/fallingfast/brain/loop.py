@@ -1823,7 +1823,7 @@ class Brain:
             hints=self.hints,
             dry_run=self.cfg.dry_run,
             space=self.space,
-            elements=table.lines(self.space) if table else None,
+            elements=table.lines(self.space, picture=picture) if table else None,
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,

@@ -64,6 +64,11 @@ beside desktop tasks and beside other browser tasks.
 - **Only what changed** since the last turn, when that is smaller.
 - **Element numbers, not coordinates**, so a small or local text model can do
   the work. Dexter only aims a mouse, so it is not needed here.
+- **Positions only where they help.** Without a picture, only controls that read
+  the same carry one. Five public pages, 22 December 2026, tokens for the page
+  part of a turn with a Qwen tokenizer: Wikipedia 3,277 to 2,688, Hacker News
+  3,981 to 3,102, Arch packages 3,233 to 2,894, MDN 2,346 to 1,912, Python docs
+  1,368 to 1,193.
 - Checked on this computer without a model: focusing or typing one line into
   an ordinary field, as on Linux today.
 
@@ -130,4 +135,4 @@ ignore them, and alert boxes have to be answered by hand. Extensions cannot act 
 2. Many tabs and several tasks side by side (done); screenshots only when
    needed (done); token counts with and without them.
 3. Firefox. Edge check.
-4. Handing work over from MCP (done) and the tray; installer steps; store packages.
+4. Handing work over from MCP and the tray (done); installer steps; store packages.

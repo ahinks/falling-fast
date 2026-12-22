@@ -17,7 +17,7 @@ import pytest
 from fallingfast.browser import channel, host, install
 from fallingfast.brain.prompt import build_context, system_prompt
 from fallingfast.types import Frame
-from fallingfast.elements import MAX_PAGE_TEXT, parse_page
+from fallingfast.elements import MAX_PAGE_TEXT, parse_page, parse_table
 
 EXTENSION = Path(__file__).resolve().parents[1] / "clients/browser/extension"
 
@@ -154,6 +154,30 @@ def test_page_text_is_bounded_and_cannot_be_a_wrong_type():
     )
     assert len(page.text) <= MAX_PAGE_TEXT + 1 and page.more
     assert parse_page(None) is None
+
+
+def test_without_a_picture_only_controls_that_look_alike_say_where_they_are():
+    def control(n, title, y, **more):
+        return {"n": n, "role": "AXButton", "title": title, "x": 10, "y": y, "w": 20, "h": 10, **more}
+
+    table = parse_table(
+        {
+            "table": "t1",
+            "frame_seq": 1,
+            "frame": [1280, 800],
+            "elements": [control(1, "Save", 0), control(2, "Delete", 100), control(3, "Delete", 200)],
+        }
+    )
+    assert table.lines() == ['#1 button "Save" @20,5', '#2 button "Delete" @20,105', '#3 button "Delete" @20,205']
+    assert table.lines(picture=False) == [
+        '#1 button "Save"',
+        '#2 button "Delete" @20,105',
+        '#3 button "Delete" @20,205',
+    ]
+    frame = Frame(jpeg=b"", width=1280, height=800, t=0.0)
+    kw = dict(task="t", frame=frame, turn=1, max_turns=6, held="none", confirmed=[], feedback=[], page=["Page: x"])
+    assert "@ = centre in px, where names repeat)" in build_context(elements=["#1"], picture=False, **kw)
+    assert "@ = centre in px)" in build_context(elements=["#1"], picture=True, **kw)
 
 
 def test_a_browser_turn_says_whether_a_picture_is_there():
