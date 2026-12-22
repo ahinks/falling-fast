@@ -541,7 +541,8 @@
     return { done: true };
   }
 
-  const secretFocused = () => { const el = active(); return !!el && secret(el); };
+  // "frame": the focus is in a frame of another site, which only the browser can look into.
+  const secretFocused = () => { const el = active(); return el?.localName === "iframe" || el?.localName === "frame" ? "frame" : !!el && secret(el); };
   const secretAt = (x, y) => { const el = deepest(document, x, y); return !!el && secret(el); };
   const signature = () => `${location.href}|${document.body?.innerText.length}|${document.getElementsByTagName("*").length}|${scrollY}`;
   globalThis.__fallingFast = { read, press, prepare, scroll, seek, changes, pointer, insert, key, secretFocused, secretAt, signature,

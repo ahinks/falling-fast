@@ -135,16 +135,21 @@ function replayed(l, u) {
   return "";
 }
 
-// In every frame of the tab, other sites' too and shadow roots included: is
-// there a field only the user may fill in a frame?
-async function secretFrames(tabId) {
-  const func = () => {
+// In every frame of the tab, other sites' too: is there a field only the user
+// may fill in a frame, or (`focused`) is one what keys would go into?
+async function secretFrames(tabId, focused = false) {
+  const func = (focused) => {
     const secret = (el) => (el.localName === "input" || el.localName === "textarea") &&
       (el.type === "password" || /(^|\s)(cc-|one-time-code|current-password|new-password)/i.test(el.getAttribute("autocomplete") || ""));
+    if (focused) {
+      let el = document.activeElement;
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return !!el && secret(el);
+    }
     const any = (root) => [...root.querySelectorAll("*")].some((el) => secret(el) || (!!el.shadowRoot && any(el.shadowRoot)));
     return window !== top && any(document);
   };
-  const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func }).catch(() => [{ result: true }]);
+  const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func, args: [focused] }).catch(() => [{ result: true }]);
   return seen.some((r) => r.result);
 }
 // The page's own alert or confirm box: it stops the page, so it is all there is to see.
@@ -344,6 +349,11 @@ function helper(n) {
     else if (method === "Page.javascriptDialogClosed") s.dialog = null;
   }
   const dialog = () => (s.dialog?.tabId === s.current ? s.dialog : null);
+  // Would keys go into a password, card or code field, in whatever frame?
+  async function secretFocus(tabId) {
+    const here = await onPage(tabId, "secretFocused");
+    return here === "frame" ? secretFrames(tabId, true) : !!here;
+  }
   // A page with a box open runs no script, and says nothing until it is
   // answered: the call is let go of, so the line goes on. It answers {}.
   function onPage(tabId, name, ...args) {
@@ -533,7 +543,7 @@ function helper(n) {
         return now();
       }
       case "type":
-        if (await onPage(tabId, "secretFocused")) throw new Error("secure_field");
+        if (await secretFocus(tabId)) throw new Error("secure_field");
         return posted(() => input.type(tabId, a.text));
       case "click": case "double": {
         const [x, y] = css(target.x, target.y);
@@ -578,7 +588,7 @@ function helper(n) {
         if (!k) throw new Error("bad_command: that key does nothing in a page");
         // Keys that write, and those that change what is there: delete, cut, paste, undo.
         const writes = k.text || /^(Backspace|Delete)$/.test(k.code) || (k.modifiers & 6 && /^Key[VXZ]$/.test(k.code));
-        if (writes && (await onPage(tabId, "secretFocused"))) throw new Error("secure_field");
+        if (writes && (await secretFocus(tabId))) throw new Error("secure_field");
         return posted(() => input.key(tabId, k));
       }
     }

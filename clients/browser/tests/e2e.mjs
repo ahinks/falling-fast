@@ -496,6 +496,13 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     await blackAt(300, 150);
   },
+  async "never types into a password field of another site's frame"() {
+    PAGES.outer = `<iframe src="${at("door").replace("127.0.0.1", "localhost")}" style="width:600px;height:300px;border:0;display:block;position:fixed;left:0;top:0"></iframe>`;
+    await start([`open "${at("outer")}"`, "press tab\ntype \"secret\"", 'say "Please sign in yourself."']);
+    await finished();
+    const frame = (await page("outer")).frames().find((f) => f.url().includes("door"));
+    assert.equal(await frame.inputValue("#pw"), "hunter2");
+  },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());
     await start([`open "${at("form")}"`, "wait 8000", 'done "late"']);
