@@ -416,12 +416,58 @@ def learned_table(runs_dir: Path) -> list[str]:
     ]
 
 
+def text_first_table(runs_dir: Path) -> list[str]:
+    """What an app turn costs with the screenshot and with only the list of controls."""
+    data = json.loads((runs_dir / "pointer/text-first.json").read_text(encoding="utf-8"))
+    vendors, (system, system_alone) = data["picture"], data["system"]
+
+    def less(row: dict, vendor: str, whole: bool) -> float:
+        before = row["text_with_picture"] + vendors[vendor] + whole * system
+        return 1 - (row["text_alone"] + whole * system_alone) / before
+
+    rows = [
+        f"| {r['screen']} | {r['controls']} | {r['text_with_picture']:,} + picture | **{r['text_alone']:,}** | "
+        + " | ".join(f"**{less(r, v, False):.0%}**" for v in vendors)
+        + " | "
+        + " | ".join(f"{less(r, v, True):.0%}" for v in vendors)
+        + " |"
+        for r in data["screens"]
+    ]
+    sizes = " and ".join(f"{n:,} for {v}" for v, n in vendors.items())
+    return [
+        "## App turns without the screenshot",
+        "",
+        "Falling Fast's own numbers. When an app names its controls well, a turn sends that list and leaves the "
+        "screenshot out. It comes back when the list says too little, when a step fails, or when the model asks. "
+        "Six everyday screens (`benchmarks/pointer`), tokens for one turn:",
+        "",
+        "| Screen | Controls | With the screenshot | Without | "
+        + " | ".join(f"Less, {v}" for v in vendors)
+        + " | "
+        + " | ".join(f"With the instructions, {v}" for v in vendors)
+        + " |",
+        "|---|---:|---:|---:|" + "---:|" * (2 * len(vendors)),
+        *rows,
+        "",
+        f"- **Counted, not billed.** Text with the open Qwen tokenizer, the picture by each vendor's published rule for "
+        f"1280 by 800: {sizes}. Their own text counts differ a little.",
+        f"- **The instructions** ({system:,} tokens, {system_alone:,} without the screenshot) are the same every turn, so "
+        "most services bill them at their lower cached price. The last columns count them at full price.",
+        "- **Cost only.** No model was asked, so this does not say how well one does without the picture.",
+        "",
+        "Rerun: `python scripts/bench_text_first.py TOKENIZER.json --out benchmarks/pointer/text-first.json`. "
+        "Raw: [`pointer/text-first.json`](benchmarks/pointer/text-first.json).",
+    ]
+
+
 def render(runs_dir: Path = RUNS) -> str:
     lines = [
         "# Benchmarks",
         "",
-        "Except for the first section, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
+        "Except for the first two sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
+        "",
+        *text_first_table(runs_dir),
         "",
         *learned_table(runs_dir),
         "",
