@@ -145,7 +145,7 @@ This is off until you turn on **Let other AIs hand it tasks** in the side panel,
 
 ### Skill and tools
 
-The skill in [`skills/falling-fast`](../skills/falling-fast/SKILL.md) teaches the AI that calls these tools to hand over whole tasks, pick the cheapest worker and wait without polling. For Claude Code, copy that folder to `~/.claude/skills/`.
+The skill in [`skills/falling-fast`](../skills/falling-fast/SKILL.md) teaches the AI that calls these tools to hand over whole tasks, pick the cheapest worker and wait without polling. For Claude Code, press **Add the skill to Claude Code** in Settings, under Other AIs, or copy that folder to `~/.claude/skills/`. An older version it finds there is kept as `SKILL.md.old`.
 
 Tools:
 

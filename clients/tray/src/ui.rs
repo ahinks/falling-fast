@@ -43,6 +43,7 @@ use crate::pointer_auto::{self, Choice, Timings};
 use crate::secrets::Secrets;
 use crate::settings::{self, AutoPick, Look, PointerMode, Settings};
 use crate::settings_edit::{self, RestartGate, SettingsController};
+use crate::skill;
 use crate::voice::{self, Voice};
 
 /// Every card says this while its brain is away (and the popover's headline).
@@ -1651,6 +1652,10 @@ pub mod qobject {
         #[qinvokable]
         fn copy_text(self: Pin<&mut AssistantsModel>, kind: &QString);
 
+        /// "Add skill to Claude Code" (skill.rs).
+        #[qinvokable]
+        fn add_skill(self: Pin<&mut AssistantsModel>);
+
         /// "Test now": times every Dexter server again.
         #[qinvokable]
         fn test_pointer(self: Pin<&mut AssistantsModel>);
@@ -2429,6 +2434,12 @@ impl qobject::AssistantsModel {
             }
             Err(why) => self.as_mut().rust_mut().controller.say(&why),
         }
+        self.publish_settings();
+    }
+
+    fn add_skill(mut self: Pin<&mut Self>) {
+        let why = skill::add(skill::claude_folder().as_deref()).err();
+        self.as_mut().rust_mut().controller.say(why.as_deref().unwrap_or(""));
         self.publish_settings();
     }
 

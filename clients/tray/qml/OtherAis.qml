@@ -16,6 +16,7 @@ ColumnLayout {
     signal changed(string field, string value)
     signal newTokenRequested
     signal linkRequested(string url)
+    signal skillRequested
 
     spacing: 10
 
@@ -63,6 +64,24 @@ ColumnLayout {
             label: "Add to the Hermes app"
             onClicked: other.linkRequested(other.mcp.hermes_link)
         }
+        // Teaches it to hand over whole tasks instead of steering each click.
+        GlassButton {
+            objectName: "addSkill"
+            visible: other.mcp.skill === "add" || other.mcp.skill === "update"
+            theme: other.theme
+            label: other.mcp.skill === "update" ? "Update the skill in Claude Code" : "Add the skill to Claude Code"
+            onClicked: other.skillRequested()
+        }
+    }
+
+    Text {
+        objectName: "skillThere"
+        Layout.fillWidth: true
+        visible: other.mcp.skill === "current"
+        text: "Claude Code has the skill for handing over whole tasks."
+        color: other.theme.textSecondary
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
     }
 
     GlassToggle {

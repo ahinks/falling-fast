@@ -17,6 +17,7 @@ use crate::secrets::Secrets;
 use crate::settings::{
     self, CLEARTEXT_COPY, LOCAL_VENDORS, Look, PROVIDERS, PointerMode, Settings, dexter_key_account,
 };
+use crate::skill;
 
 /// Copy under the pointer model switch.
 pub const POINTER_NOTE: &str = "Works in Private mode. Frames of the chosen app go to this server.";
@@ -206,6 +207,7 @@ impl SettingsController {
                 "error": self.mcp_error,
                 "token_saved": saved(mcp_server::TOKEN_ACCOUNT),
                 "hermes_link": mcp_server::hermes_link(&self.fallingfast),
+                "skill": skill::state(skill::claude_folder().as_deref()),
             },
             "speak_replies": s.speak_replies,
             "confirmations": s.confirmations,

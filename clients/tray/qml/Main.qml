@@ -242,9 +242,11 @@ Window {
         height: 600
         color: "black"
 
+        readonly property string view: visible ? backend.deskView : ""
+
         Image {
             anchors.fill: parent
-            source: deskWindow.visible ? backend.deskView : ""
+            source: deskWindow.view
             retainWhileLoading: true
             asynchronous: true
             mipmap: true
@@ -322,6 +324,7 @@ Window {
                 onEngineRemoveRequested: kind => backend.engineRemove(kind)
                 onLearnedEdited: (id, what, value) => backend.learnedSet(id, what, value)
                 onLinkRequested: url => Qt.openUrlExternally(url)
+                onSkillRequested: backend.addSkill()
                 onCloseRequested: settingsWindow.hide()
                 onMoveRequested: settingsWindow.startSystemMove()
             }

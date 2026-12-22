@@ -28,6 +28,7 @@ Item {
     signal engineCancelRequested(string kind)
     signal engineRemoveRequested(string kind)
     signal linkRequested(string url)
+    signal skillRequested
     // What it learned: `what` is "on", "auto", "name" or "remove"; `id` is
     // empty for all of it.
     signal learnedEdited(string id, string what, string value)
@@ -488,6 +489,7 @@ Item {
                 onChanged: (field, value) => settings.changed(field, value)
                 onNewTokenRequested: settings.newTokenRequested()
                 onLinkRequested: url => settings.linkRequested(url)
+                onSkillRequested: settings.skillRequested()
             }
 
             // ---------------------------------------------------------- Voice

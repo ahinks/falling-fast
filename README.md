@@ -140,7 +140,7 @@ It is new and off until you turn it on. We tested it with a small test app, not 
 - **Local models.** Ollama, LM Studio, vLLM or any OpenAI-compatible server.
 - **Local first, cloud only when stuck.** Let a free model on your own computer do the work, and choose a stronger one that takes over when it gets stuck or cannot answer. You pay for the stronger one only on those tasks. Off until you choose who takes over. [How it works](docs/manual.md#a-stronger-model-when-yours-gets-stuck)
 - **A small local pointer.** Dexter-1 or a small vision model can find the button to click on your own hardware. Settings downloads either one, says the size first, and Auto times what you have and picks.
-- **Other AIs.** Claude Code, Codex, Cursor and [Hermes](docs/manual.md#hermes-agent) can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs. The included [skill](skills/falling-fast/SKILL.md) teaches them to hand over whole tasks, so the big model directs and a small or local one does the clicking.
+- **Other AIs.** Claude Code, Codex, Cursor and [Hermes](docs/manual.md#hermes-agent) can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs. The included [skill](skills/falling-fast/SKILL.md), one button away for Claude Code, teaches them to hand over whole tasks, so the big model directs and a small or local one does the clicking.
 
 **Made to look at home**
 - **Liquid Glass or Smoked glass**, following your desktop's light or dark setting. The text is tested for contrast of at least 4.5 to 1, over busy wallpapers too.
@@ -308,6 +308,12 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Measure real token use and cost, voice and text
 - [ ] Browser extension: store packages
 - [ ] Measure how often a local model needs the stronger one, on real tasks
+- [ ] Run a public set of tasks with real models and publish how many succeed
+- [ ] Own desktop: try everyday apps on a real computer, then learned requests there and a Windows version
+- [ ] Keep small local models to valid commands while they write
+- [ ] Start by voice without a key (wake word), off by default
+- [ ] Hide chosen apps and secrets from every screenshot
+- [ ] Undo the last request where the app allows it
 
 ## Credits
 

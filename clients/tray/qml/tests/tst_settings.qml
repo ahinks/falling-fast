@@ -171,6 +171,11 @@ Item {
     }
 
     SignalSpy {
+        id: skillAsked
+        target: window
+        signalName: "skillRequested"
+    }
+    SignalSpy {
         id: link
         target: window
         signalName: "linkRequested"
@@ -494,10 +499,14 @@ Item {
             compare(changed.signalArguments[0][1], "true");
 
             const view = root.sample();
+            view.mcp.skill = "add";
             view.mcp.hermes_link = "hermes://mcp/install?name=fallingfast&config=e30";
             view.mcp.on = true;
             view.mcp.running = true;
             show(view);
+            child("addSkill").clicked();
+            compare(skillAsked.count, 1);
+            verify(!child("skillThere").visible);
             verify(child("mcpDetails").visible);
             compare(child("mcpUrl").text, "http://127.0.0.1:8766/mcp");
             mouseClick(child("copyHeader"));
