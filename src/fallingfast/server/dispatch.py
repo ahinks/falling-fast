@@ -413,6 +413,8 @@ RECOVERY_HINTS = {
     "that tab, then stop.",
     "blocked_site": "the user does not let you use that site. Do the task without it, or tell them with say.",
     "element_choice": 'that is a list of choices. Pick one with type #N "its name", exactly as the page lists it.',
+    "value_not_accepted": "that field did not take the value. Write a date as YYYY-MM-DD, a time as HH:MM, "
+    "a month as YYYY-MM, a week as YYYY-Www, a colour as #rrggbb and a slider as a number in its range.",
     "not_a_field": "that control does not take text. Press it, or use another one from this turn's list.",
     "page_failed": "the page did not load. Check the address, or try another site.",
     "words_not_found": "those words are not on this page. Try fewer or other words, or another page.",
@@ -435,7 +437,9 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    # A browser session retries only a value a field would not hold: a wrong
+    # format, which the hint puts right.
+    if not isinstance(error, str) or not (mode in ("background", "dry-run") or (mode, error) == ("browser", "value_not_accepted")):
         return None
     return RECOVERY_HINTS.get(error.split(":")[0].strip())
 

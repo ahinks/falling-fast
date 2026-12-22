@@ -510,6 +510,7 @@ function helper(n) {
       }
       case "type":
         if (await inPage(tabId, "secretFocused")) throw new Error("secure_field");
+        if (good(await inPage(tabId, "chooseFocused", a.text))?.done) return now();
         return posted(() => input.type(tabId, a.text));
       case "click": case "double": {
         const [x, y] = css(target.x, target.y);
