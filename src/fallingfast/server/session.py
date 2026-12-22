@@ -179,7 +179,7 @@ def log(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def slow_local_hint(cfg, platform) -> str:
+def slow_local_hint(cfg, platform, browser=False) -> str:
     """What helps when a model on this computer timed out (public #1225): it is
     usually slow on a large screenshot. "" for a hosted model."""
     from ..safety.egress import is_local
@@ -190,7 +190,7 @@ def slow_local_hint(cfg, platform) -> str:
         local = False
     if not local:
         return ""
-    if platform == "linux":
+    if platform == "linux" and not browser:  # --max-width is the desktop client's
         return (
             " The model on this computer is too slow for this screenshot size: start the Linux client "
             "with --max-width 1280 to send smaller screenshots, or pick a smaller model."
@@ -1567,13 +1567,13 @@ class Session:
                 if isinstance(routine, Replay) and result.status != "stopped":
                     self.missed(routine)
                 if result.status == "timeout" or timed_out(result.error or ""):
-                    message = with_hint(message, slow_local_hint(self.cfg, self.platform))
+                    message = with_hint(message, slow_local_hint(self.cfg, self.platform, self.browser))
                 self.tasks.note(failure_note(result, message), t.id)
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
         except TimeoutError:
-            message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform))
+            message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform, self.browser))
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
@@ -1685,7 +1685,7 @@ class Session:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
         message = f"Task failed: {error_text(exc)}"[:300]
         if timed_out(type(exc).__name__):  # httpx ReadTimeout, ConnectTimeout... (public #1225)
-            message = with_hint(message, slow_local_hint(self.cfg, getattr(self, "platform", None)))
+            message = with_hint(message, slow_local_hint(self.cfg, getattr(self, "platform", None), self.browser))
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
         log(f"task {t.id} failed: {message}")
