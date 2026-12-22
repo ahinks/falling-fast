@@ -90,9 +90,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.13"
       - name: Rust toolchain (pinned)
         shell: bash
         run: |
@@ -104,6 +101,10 @@ jobs:
           version: "6.10.2"
           arch: win64_msvc2022_64
           modules: qtmultimedia qtspeech qtshadertools
+      # After Qt: its action sets up another Python of its own.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
       - name: Build the MSI
         shell: pwsh
         env:
