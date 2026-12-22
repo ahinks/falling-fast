@@ -289,3 +289,23 @@ def test_another_ai_cannot_use_the_apps_browser_mode(tmp_path, monkeypatch):
                 assert not tabs.all("handover.request")
 
     asyncio.run(go())
+
+
+def test_words_for_a_task_the_browser_does_without_a_model_are_not_swallowed(tmp_path, monkeypatch):
+    async def go():
+        async with open_hub(tmp_path, monkeypatch) as (hub, app, browser), browser() as tabs:
+            held = asyncio.Event()
+
+            async def hold(kind, data):  # the page is still loading
+                if kind == "computer.commands":
+                    await held.wait()
+                await End.heard(tabs, kind, data)
+
+            tabs.heard = lambda kind, data: asyncio.create_task(hold(kind, data))
+            await ask(app, "open example.com")
+            await tabs.until("computer.commands")
+            await send(app.ws, "input.text.append", text="and then read it", add=True)
+            await app.until("error", code="cannot_add")
+            held.set()
+
+    asyncio.run(go())
