@@ -159,7 +159,7 @@ class Recording:
     steps: list[Step] = field(default_factory=list)
     eligible: bool = True
 
-    def acknowledge(self, cmd: Command, hit: dict | None = None) -> None:
+    def acknowledge(self, cmd: Command, hit: dict | None = None, table: ElementTable | None = None) -> None:
         if not self.eligible or cmd.verb not in MUTATING:
             return
         if len(self.steps) >= MAX_STEPS or cmd.verb == "type" or "dictation_id" in cmd.args:

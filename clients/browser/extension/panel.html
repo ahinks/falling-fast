@@ -34,12 +34,25 @@
     <p></p>
     <div class="row"><button id="yes" class="main">Allow</button><button id="no">Don't</button><span id="left"></span></div>
   </section>
+
+  <section id="keep" hidden aria-labelledby="keepTitle">
+    <h2 id="keepTitle"></h2>
+    <ol></ol>
+    <p class="hint"></p>
+    <div class="row"><button id="keepYes" class="main">Keep</button><button id="keepNo">No</button></div>
+  </section>
 </main>
 
 <footer>
   <details id="mine">
     <summary>Let it use your open tabs</summary>
     <p class="hint">It can read and act only in the tabs you turn on here. It never closes them.</p>
+    <ul></ul>
+  </details>
+  <details id="learned" hidden>
+    <summary>What it learned</summary>
+    <label class="switch"><input type="checkbox" id="learning"><i></i>Repeat what you keep, without the model</label>
+    <p class="hint">Kept on this computer only. It still asks before it sends, pays or deletes.</p>
     <ul></ul>
   </details>
   <details id="never">

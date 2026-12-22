@@ -18,6 +18,7 @@ const settings = { follow: false, blocked: [] };
 const s = {
   link: "off", // off | connecting | offline | missing | ready
   label: "", model: "", tasks: [], log: [], ask: null,
+  offer: null, learned: null, // a finished task it could repeat without a model; what it may repeat
   tabs: new Map(), // tab id -> {mine, title, url}
   current: null, group: null, dialog: null,
 };
@@ -56,7 +57,7 @@ const blocked = (url) => {
 function show() {
   loaded.then(keep);
   const state = {
-    link: s.link, label: s.label, model: s.model, busy: busy(), ask: s.ask, log: s.log.slice(-60),
+    link: s.link, label: s.label, model: s.model, busy: busy(), ask: s.ask, offer: s.offer, learned: s.learned, log: s.log.slice(-60),
     tabs: [...s.tabs].map(([id, t]) => ({ id, ...t, current: id === s.current })),
     follow: settings.follow, blocked: settings.blocked, preview, firefox: FIREFOX,
   };
@@ -82,7 +83,7 @@ function connect() {
       send("session.create", {
         client: "FallingFast.browser/0.1", modes: ["dry-run", "background"], mode: "background", target_app: TARGET,
         capture: "app", platform: /win/i.test(navigator.userAgent) ? "windows" : /mac/i.test(navigator.userAgent) ? "macos" : "linux",
-        capabilities: ["ax.elements"], displays: [{ id: 1, width_pt: VIEW, height_pt: 800, scale: 1, origin: [0, 0] }],
+        capabilities: ["ax.elements", "learned"], displays: [{ id: 1, width_pt: VIEW, height_pt: 800, scale: 1, origin: [0, 0] }],
       });
     } else if (m.state === "offline") s.link = "offline";
     else if (typeof m.t === "string") heard(JSON.parse(m.t));
@@ -95,7 +96,7 @@ function connect() {
     if (s.link !== "offline") s.link = /not found|forbidden|no such native/i.test(why) ? "missing" : "offline";
     if (busy()) log("error", "Falling Fast closed, so the task stopped.");
     s.tasks = [];
-    s.ask = null;
+    s.ask = s.offer = s.learned = null;
     rest();
     show();
   });
@@ -103,7 +104,11 @@ function connect() {
 function send(type, data) { port?.postMessage({ t: JSON.stringify({ type, id: crypto.randomUUID(), ts: now(), data }) }); }
 
 function heard({ type, data }) {
-  if (type === "session.created") { s.link = "ready"; s.model = data.provider || ""; }
+  if (type === "session.created") {
+    s.link = "ready";
+    s.model = data.provider || "";
+    if (data.learned) send("learned.set", {});
+  } else if (type === "learned.list") s.learned = data;
   else if (type === "computer.label.updated") s.label = data.label;
   else if (type === "say") log("say", data.text);
   else if (type === "error") log("error", data.message);
@@ -115,7 +120,9 @@ function heard({ type, data }) {
     t.running = data.state === "active";
     if (was && !t.running) {
       s.ask = null;
-      if (data.state === "done" && data.notes?.length) log("done", data.notes.at(-1) + used(data.usage));
+      if (data.state === "done" && data.notes?.length) log("done", data.notes.at(-1) + used(data.usage) + replayed(data.learned, data.usage));
+      if (data.learned?.state === "offer") s.offer = { task: data.task_id, ...data.learned };
+      else if (data.learned) send("learned.set", {}); // its count went up
       line(rest);
     }
   }
@@ -127,6 +134,12 @@ function used(u) {
   if (u.input_tokens != null) parts.splice(1, 0, `${(u.input_tokens + (u.output_tokens || 0)).toLocaleString()} tokens`);
   if (u.cost_usd != null) parts.push(`$${u.cost_usd.toFixed(4)}`);
   return `\n${parts.join(", ")}`;
+}
+
+function replayed(l, u) {
+  if (l?.state === "replayed") return u?.model_calls ? "\nRepeated the steps you kept. The model only did the end." : "\nReplayed. No model used.";
+  if (l?.state === "took_over") return `\nThe page changed after ${l.steps} of ${l.of} steps, so the model took over.`;
+  return "";
 }
 
 // One thing at a time, in order; a failure never stops the line.
@@ -494,6 +507,7 @@ async function ask(text) {
   for (let i = 0; i < 100 && s.link === "connecting"; i++) await sleep(50);
   if (s.link !== "ready") return log("error", "Falling Fast is not running on this computer. Open it, then try again.");
   if (busy()) return log("error", "It is still working. Press Stop first.");
+  s.offer = null;
   log("you", text.trim());
   await line(async () => {
     if (s.current == null) await newTab("about:blank");
@@ -506,6 +520,8 @@ async function ask(text) {
 const actions = {
   ask: (m) => ask(m.text), stop, use: (m) => use(m.tab), release: (m) => release(m.tab), show: (m) => bring(m.tab), closeMine,
   answer(m) { if (s.ask?.id === m.id) { send("confirm.reply", { confirm_id: m.id, approved: m.yes === true }); s.ask = null; } },
+  keep(m) { if (s.offer) send("learned.set", { task_id: s.offer.task, keep: m.yes === true }); s.offer = null; },
+  learned(m) { send("learned.set", m.set); },
   async follow(m) {
     settings.follow = m.on === true;
     await chrome.storage.local.set({ follow: settings.follow });

@@ -53,6 +53,14 @@ port.onMessage.addListener((s) => {
     down();
     $("#no").focus(); // Enter must not approve something by accident
   }
+  $("#keep").hidden = !s.offer || s.busy;
+  if (s.offer && was?.offer?.task !== s.offer.task) {
+    $("#keep h2").textContent = { "": "Next time I can do this without the model", answer: "Next time I need the model only for the answer", rest: `Next time I can do the first ${s.offer.steps} steps without the model` }[s.offer.ends];
+    $("#keep ol").replaceChildren(...s.offer.plan.map((t) => el("li", { textContent: t })));
+    $("#keep .hint").textContent = "It keeps these steps on this computer, and nothing from the page.";
+    down();
+  }
+  if (JSON.stringify(was?.learned) !== JSON.stringify(s.learned)) listLearned(s.learned);
   $("#go").textContent = s.busy ? "Stop" : "Start";
   $("#go").disabled = s.link !== "ready";
 
@@ -63,6 +71,22 @@ port.onDisconnect.addListener(() => location.reload());
 setInterval(() => tell("awake"), 10000); // while you look at it, it stays awake
 
 setInterval(() => { if (state?.ask) $("#left").textContent = `${Math.max(0, Math.round((state.ask.until - Date.now()) / 1000))} s`; }, 250);
+
+const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
+function listLearned(l) {
+  $("#learned").hidden = !l;
+  if (!l) return;
+  $("#learning").checked = l.on;
+  const open = new Set([...document.querySelectorAll("#learned li.one details[open]")].map((d) => d.dataset.id));
+  $("#learned > ul").replaceChildren(...l.learned.map((r) => {
+    const set = (more) => tell("learned", { set: { id: r.id, ...more } });
+    const name = el("input", { type: "text", value: r.name || r.request, title: r.request, ariaLabel: "Name", maxLength: 80, onchange: () => set({ name: name.value.trim() === r.request ? "" : name.value.trim() }) });
+    const on = el("input", { type: "checkbox", checked: r.on, ariaLabel: "Use it", onchange: () => set({ on: on.checked }) });
+    const steps = el("details", { open: open.has(r.id) }, el("summary", { textContent: [plural(r.steps.length, "step"), `used ${plural(r.uses, "time")}`, ...(r.saved_tokens ? [`about ${plural(r.saved_tokens, "token")} saved`] : [])].join(", ") }), el("ol", {}, ...r.steps.map((t) => el("li", { textContent: t, style: "display:list-item;min-height:0;padding:0" }))));
+    steps.dataset.id = r.id;
+    return el("li", { className: "one" }, name, steps, el("div", { className: "row" }, el("label", { className: "switch" }, on, el("i")), el("button", { className: "quiet", textContent: "Forget", onclick: () => set({ remove: true }) })));
+  }));
+}
 
 async function listMine() {
   if (!mineOpen) return;
@@ -91,6 +115,9 @@ $("#this").onclick = async () => {
 };
 $("#yes").onclick = () => tell("answer", { id: state.ask.id, yes: true });
 $("#no").onclick = () => tell("answer", { id: state.ask.id, yes: false });
+$("#keepYes").onclick = () => tell("keep", { yes: true });
+$("#keepNo").onclick = () => tell("keep", { yes: false });
+$("#learning").onchange = (e) => tell("learned", { set: { on: e.target.checked } });
 $("#preview").onclick = () => { const t = state.tabs.find((x) => x.current); if (t) tell("show", { tab: t.id }); };
 $("#follow").onchange = (e) => tell("follow", { on: e.target.checked });
 $("#close").onclick = () => tell("closeMine");

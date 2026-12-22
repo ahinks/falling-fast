@@ -29,6 +29,7 @@ from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..tasks.learned import Recorder
 from ..tasks.routines import Recording
 
 
@@ -439,7 +440,7 @@ def client_to_session(at, frame):
 
 
 class SessionBrain(Brain):
-    recording: Recording | None = None
+    recording: Recording | Recorder | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
@@ -606,7 +607,7 @@ class SessionBrain(Brain):
                 if cmd.verb in COORD_VERBS:
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
-                self.recording.acknowledge(cmd, hit)
+                self.recording.acknowledge(cmd, hit, self.table)
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused

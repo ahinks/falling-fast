@@ -160,6 +160,8 @@
 
   function read(table) {
     const refs = [], out = [], secrets = [], frames = [];
+    const unseen = new Set(); // controls out of view, by role and name
+    const called = (role, n) => `${role}\n${(n.title || n.label || n.placeholder || n.help || n.id || "").toLowerCase()}`;
     let text = "", more = false, covered = 0;
     const W = innerWidth, H = innerHeight;
     const say = (s) => {
@@ -234,6 +236,7 @@
       const block = BLOCK.test(tag);
       // Above the view: already scrolled past. Fixed bars are never above it.
       const past = r.bottom <= 0 && r.right > r.left && r.bottom > r.top;
+      if (role && (past || r.top >= H) && unseen.size < 2000) unseen.add(called(role, names(el, role)));
       if (past && (role || !el.childElementCount)) return;
       if (block) say("\n");
       const listed = role && !past && r.top < H && area(r) > 0 && control(el, role, dx, dy);
@@ -245,6 +248,7 @@
       if (block) say("\n");
     }
     walk(document.body || document.documentElement, 0, 0);
+    for (const c of out) if (unseen.has(called(c.role, c))) c.twin = true;
     text = text.replace(/[ \t]+/g, " ").replace(/ ?\n[\n ]*/g, "\n").trim();
     tables.set(table, refs);
     while (tables.size > KEEP_TABLES) tables.delete(tables.keys().next().value);

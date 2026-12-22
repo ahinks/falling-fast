@@ -223,6 +223,8 @@ def parse_table(data: dict) -> ElementTable:
             el["enabled"] = False
         if e.get("single_line") is True:
             el["single_line"] = True
+        if e.get("twin") is True:
+            el["twin"] = True  # the page has another one by this name, out of view
         if e.get("layer") in LAYERS:
             el["layer"] = e["layer"]
         out[n] = el

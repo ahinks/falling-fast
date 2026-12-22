@@ -41,6 +41,7 @@ from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
+from ..tasks.learned import LearnedError, Recorder, Replay, Store, site
 from ..tasks.routines import Recording
 from ..usage import TaskRun, UsageSink
 from ..elements import ElementStore
@@ -408,6 +409,10 @@ class Session:
         self.runs = {}  # task id -> TaskRun: usage and time of tasks run in this session
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
         self.routines = {}  # supplied by this client only, never read from another session
+        self.learned = Store(cfg.data_dir)
+        self.offers = {}  # task id -> Learned: worth keeping, waiting for the user's Keep
+        self.declined = set()  # requests the user said No to, in this session
+        self.replays = {}  # task id -> {"state", "steps", ...} of a task that was replayed, or could be
         self.displays = {}  # display id -> session.create display info (origin, size in points)
         self.verdicts = {}  # task id -> Verdict of its last instant step (verdict.py)
         self.last_scroll = None  # (brain clock, dx, dy) of the last scroll that ran: "again"
@@ -529,6 +534,7 @@ class Session:
             # "your voice stays on this Mac" only when its brain reports this.
             voice_local=voice_stays_local(self.cfg),
             **({"routines": True} if "routines" in self.capabilities else {}),
+            **({"learned": True} if self.learns else {}),
             **({"owner_proof": self.owner_proof} if self.owner_proof else {}),
         )
         await self.emit("computer.label.updated", label=self.status)
@@ -925,6 +931,8 @@ class Session:
                 if "routines" not in self.capabilities:
                     raise ValueError("routines unavailable")
                 self.routines = routines.catalog(d)
+            case "learned.set":
+                await self.change_learned(d)
             case "memory.set":
                 text = d.get("text")
                 if not isinstance(text, str) or len(text) > MAX_MEMORY_CHARS:
@@ -1005,6 +1013,8 @@ class Session:
             out["usage"] = run.wire()
         if v := self.verdicts.get(t.id):
             out["verdict"] = v.wire()  # additive: older apps ignore it
+        if r := self.replays.get(t.id):
+            out["learned"] = r
         return out
 
     def begin_run(self, t, instant, spoken=None):
@@ -1258,6 +1268,7 @@ class Session:
                 intent = None  # not one of the user's workflows: "run the CI workflow and email me" is a task
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, spoken=spoken)
+            routine = self.recall(text, mode or self.mode) if user else None
         self.require_key(provider or self.cfg.provider)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
@@ -1282,6 +1293,8 @@ class Session:
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
+        elif user and self.can_learn(self.mode):
+            b.recording = Recorder(t.title, self.target_app, self.browser)
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
 
@@ -1396,6 +1409,7 @@ class Session:
 
     async def plan(self, b, t, routine=None):
         candidate = None
+        clean = False
         try:
             await self.publish_tasks()
             await self.label("Thinking")
@@ -1407,6 +1421,12 @@ class Session:
                         result = await b.run(t.title)
                     else:
                         result = await routines.replay(b, routine)
+                        steps = sum(not m.extra.get("error") for m in b.timings)
+                        clean = result is not None or (isinstance(routine, Replay) and steps == len(routine.steps))
+                        if isinstance(routine, Replay) and (steps or result is not None):
+                            self.replays[t.id] = dict(
+                                state="replayed" if clean else "took_over", steps=steps, of=len(routine.steps)
+                            )
                         if result is None:
                             if self.guard_tripped() or self.stopping:
                                 raise ValueError("capture stopped")
@@ -1415,6 +1435,7 @@ class Session:
                             # The same task goes on: one count, the same hold.
                             b.usage, b.acting_hold = replayed.usage, replayed.acting_hold
                             b.before_turn = replayed.before_turn
+                            b.recording = replayed.recording
                             b.gate.confirmations = replayed.gate.confirmations
                             b.gate.hard_blocks = replayed.gate.hard_blocks
                             self.planning = b
@@ -1443,10 +1464,15 @@ class Session:
                 self.tasks.note(result.summary or result.status, t.id)
                 if result.status == "asked":
                     self.asked.add(t.id)
-                if getattr(b, "recording", None) is not None:
-                    candidate = b.recording.candidate(result.status)
+                recording = getattr(b, "recording", None)
+                if isinstance(recording, Recording):
+                    candidate = recording.candidate(result.status)
+                elif recording is not None and result.status == "done":
+                    self.learn(t, b, result, routine, clean)
             else:
                 message = failure_message(result)
+                if isinstance(routine, Replay) and result.status != "stopped":
+                    self.missed(routine)
                 if result.status == "timeout" or timed_out(result.error or ""):
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform))
                 self.tasks.note(failure_note(result, message), t.id)
@@ -1475,6 +1501,80 @@ class Session:
         self.current = None
         await self.publish_tasks(t.id, candidate)
         await self.label("Listening")
+
+    # ------------------------------------------------- what it did before
+    @property
+    def learns(self):
+        """May this client replay kept requests, and see them? Only the user's own app or browser."""
+        return "learned" in self.capabilities and (self.owner or self.browser) and not self.local
+
+    def can_learn(self, mode):
+        return self.learns and self.private_capture and mode in ("background", "drive")
+
+    def recall(self, text, mode):
+        """The kept request `text` repeats, ready to replay, or None."""
+        if not self.can_learn(mode):
+            return None
+        try:
+            on, _ = self.learned.load()
+            found = self.learned.find(text, self.learned_place()) if on else None
+        except LearnedError as exc:
+            log(str(exc))
+            return None
+        return Replay(found[0], text, found[1]) if found and found[0].on else None
+
+    def learned_place(self):
+        return site(self.elements.latest) if self.browser else self.target_app
+
+    def learn(self, t, b, result, replay, clean):
+        """A task the user asked for is done: offer to keep how, or note how the replay went."""
+        run = self.runs.get(t.id)
+        used = run.wire() if run else {}
+        tokens = (used.get("input_tokens") or 0) + (used.get("output_tokens") or 0)
+        told = "" if result.summary.startswith("verified complete by") else result.summary  # not the model's words
+        made = b.recording.result(f"{told} {' '.join(b.said)}", self.elements.latest, tokens)
+        try:
+            if replay is not None:
+                return self.learned.ran(replay.learned, clean, tokens, None if clean else made)
+            if made is None or t.title in self.declined or not self.learned.load()[0]:
+                return
+            if self.learned.find(made.request, made.where or self.learned_place()):
+                return  # kept, and turned off
+        except LearnedError as exc:
+            log(str(exc))
+            return
+        self.offers = {t.id: made}  # one question at a time
+        self.replays[t.id] = dict(state="offer", steps=len(made.steps), ends=made.ends, plan=made.wire()["steps"])
+
+    def missed(self, replay):
+        """The model took over from a replay and did not get there either."""
+        try:
+            self.learned.ran(replay.learned, False, 0)
+        except LearnedError as exc:
+            log(str(exc))
+
+    async def change_learned(self, d):
+        """learned.set: Keep or No, the list's switches, or just the list. Answers with learned.list."""
+        if not self.learns:
+            raise ValueError("learned requests unavailable")
+        task, ident, on, name = d.get("task_id"), d.get("id"), d.get("on"), d.get("name")
+        if any(v is not None and not isinstance(v, k) for v, k in ((ident, str), (on, bool), (name, str))):
+            raise ValueError("invalid learned.set")
+        try:
+            if task is not None:
+                offer = self.offers.pop(task, None) if isinstance(task, (int, str)) else None
+                self.replays.pop(task, None)
+                if offer is not None and d.get("keep") is True:
+                    self.learned.keep(offer)
+                elif offer is not None:
+                    self.declined.add(offer.request)
+            elif ident is not None or on is not None:
+                self.learned.change(ident, on=on, name=name, remove=d.get("remove") is True)
+            all_on, rows = self.learned.load()
+        except LearnedError as exc:
+            await self.emit("error", code="learned", message=str(exc))
+            return
+        await self.emit("learned.list", on=all_on, learned=[r.wire() for r in rows])
 
     async def task_crashed(self, t, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""

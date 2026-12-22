@@ -140,6 +140,51 @@ const tests = {
     await finished();
     assert.equal(await (await page("long")).title(), "found");
   },
+  async "keeps what worked, and repeats it with other words and no model"() {
+    const greet = (name) => `show the greeting for ${name} of Paris please`;
+    const turns = [`open "${at("form")}"`, 'type #1 "Ada"\ntype #2 "Paris"\npress #4', 'done "Greeted"'];
+    await start(turns, greet("Ada"));
+    await finished();
+    await until("the offer", () => panel.evaluate(() => !document.querySelector("#keep").hidden));
+    assert.deepEqual(await panel.evaluate(() => [...document.querySelectorAll("#keep li")].map((l) => l.textContent)), [`Open ${new URL(at("form")).host}/form`, 'Type "Ada" into "Name"', 'Type "Paris" into "City"', 'Press "Show greeting"']);
+    await panel.evaluate(() => document.querySelector("#keepYes").click());
+    await until("kept", () => panel.evaluate(() => document.querySelectorAll("#learned li.one").length === 1));
+    await clear();
+    const before = logged().filter((e) => e.type === "turn").length;
+    await start(['done "the model was asked"'], greet("Grace"));
+    await finished();
+    assert.equal(await (await page("form")).textContent("#out"), "Hello Grace of Paris, Small");
+    assert.match((await said()).at(-1), /Replayed\. No model used/);
+    assert.equal(logged().filter((e) => e.type === "turn").length, before);
+    await until("counted", () => panel.evaluate(() => /used 1 time/.test(document.querySelector("#learned li.one").textContent)));
+    await clear();
+    // The button has another name now: the model goes on from there, and its steps are kept instead.
+    const was = PAGES.form;
+    PAGES.form = was.replace("Show greeting", "Greet");
+    await start(["press #4", 'done "Greeted"'], greet("Ada"));
+    await finished();
+    PAGES.form = was;
+    assert.equal(await (await page("form")).textContent("#out"), "Hello Ada of Paris, Small");
+    assert.match((await said()).at(-1), /after 3 of 4 steps, so the model took over/);
+    assert.match(await panel.evaluate(() => document.querySelector("#learned li.one ol").textContent), /Press "Greet"/);
+    if (shots) { await panel.evaluate(() => (document.querySelector("#learned").open = true)); await panel.setViewportSize({ width: 380, height: 860 }); await panel.screenshot({ path: join(shots, "learned-list.png") }); }
+    await panel.evaluate(() => [...document.querySelectorAll("#learned li.one button")].at(-1).click());
+    await until("forgotten", () => panel.evaluate(() => !document.querySelector("#learned li.one")));
+  },
+  async "does not repeat a press when the page has two by that name"() {
+    PAGES.shop = `<button onclick="out.textContent='one'">Pick</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;
+    await start([`open "${at("shop")}"`, "press #1", 'done "Picked"'], "get me the thing again");
+    await finished();
+    await until("the offer", () => panel.evaluate(() => !document.querySelector("#keep").hidden));
+    if (shots) { await panel.setViewportSize({ width: 380, height: 860 }); await panel.screenshot({ path: join(shots, "keep-card.png") }); }
+    await panel.evaluate(() => document.querySelector("#keepYes").click());
+    await clear();
+    PAGES.shop += `<div style="height:3000px"></div><button>Pick</button>`; // far below, out of sight
+    await start(['say "There are two of them now."'], "get me the thing again");
+    await finished();
+    assert.equal(await (await page("shop")).textContent("#out"), "");
+    await panel.evaluate(() => [...document.querySelectorAll("#learned li.one button")].forEach((b) => b.click()));
+  },
   async "works in an open tab you hand over, and leaves it open"() {
     const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));
     await panel.evaluate(() => (document.querySelector("#mine").open = true));

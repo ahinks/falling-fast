@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..brain.loop import RunResult
 from ..clock import ActionTiming
+from ..tasks.learned import SLOW_S, Bound, Replay, signature
 from ..tasks.routines import Routine, RoutineError
 from .dispatch import recoverable
 
@@ -50,7 +51,7 @@ def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Ro
     return routines.get(name.removesuffix("."))
 
 
-async def replay(brain, routine: Routine) -> RunResult | None:
+async def replay(brain, routine: Routine | Replay) -> RunResult | None:
     """None means the planner can take over. Never retry a possibly posted action.
     A replay posts input like a run, so it holds the acting lock (safety/acting.py)."""
     with brain.acting():
@@ -74,7 +75,32 @@ def _stopped(session, brain) -> bool:
     return _halted(session, brain) or brain.interrupted.is_set()
 
 
-async def _replay(brain, routine: Routine) -> RunResult | None:
+async def _screen(brain):
+    """The newest frame and the table read with it, or None twice."""
+    frame = brain.ring.newest()
+    if frame is None or brain.elements is None:
+        return None, None
+    table = await brain.elements.wait_for(frame.seq, frame.width, frame.height)
+    frame = brain.ring.newest()
+    if table is None or frame is None or table.frame_seq != frame.seq or not table.fits(frame.width, frame.height):
+        return None, None
+    return frame, table
+
+
+async def _later(brain, wait_s: float, good):
+    """`good(frame, table)` on the newest screen, and on newer ones for up to `wait_s`."""
+    until = brain.clock.now() + wait_s
+    while True:
+        frame, table = await _screen(brain)
+        found = good(frame, table) if table is not None else None
+        left = until - brain.clock.now()
+        if found or left <= 0 or _stopped(brain.executor.s, brain):
+            return found, frame, table
+        seq = frame.seq if frame else -1
+        await brain.ring.wait_for(lambda f, seq=seq: f.seq > seq, left)
+
+
+async def _replay(brain, routine: Routine | Replay) -> RunResult | None:
     session = brain.executor.s
     brain.task = routine.request
     if not await brain.ring.wait_first():
@@ -89,16 +115,14 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
             return RunResult("stopped")  # _wait_frames gives up on the kill switch too: a stop, not a hold
         if why is not None:
             return RunResult("error", error=f"the app stopped sending the screen: {why}")
-        frame = brain.ring.newest()
-        if not frame or not brain.elements or step.action == "plan":
+        if step.action == "plan":
             return None
-        table = await brain.elements.wait_for(frame.seq, frame.width, frame.height)
+        learned = isinstance(step, Bound)
+        cmd, frame, table = await _later(
+            brain, SLOW_S if learned else 0, lambda _, t, step=step: step.resolve(t, routine.request)
+        )
         if _stopped(session, brain):
             return RunResult("stopped")
-        frame = brain.ring.newest()
-        if not table or not frame or table.frame_seq != frame.seq or not table.fits(frame.width, frame.height):
-            return None
-        cmd = step.resolve(table, routine.request)
         if cmd is None:
             return None
         brain.table = table
@@ -127,15 +151,25 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
             # A changed or unchanged table must correspond to a subsequent frame.
             if not await brain.ring.wait_for(lambda f, seq=frame.seq: f.seq > seq, brain.cfg.app_response_timeout_s):
                 return RunResult("stopped") if _stopped(session, brain) else None
+        if learned and step.changed and not brain.cfg.dry_run:
+            was = signature(table)
+            seen, *_ = await _later(brain, SLOW_S, lambda _, t, was=was: signature(t) != was)
+            if not seen:
+                return RunResult("stopped") if _stopped(session, brain) else None  # it did nothing this time
     if _stopped(session, brain):
         return RunResult("stopped")  # after the last step: never reported as done
-    result = RunResult("done", "Routine finished", commands=len(routine.steps), timings=brain.timings)
+    if getattr(routine, "ends", ""):
+        return None  # the model reads the answer, or does the rest
+    summary = "Done, the same way as last time." if isinstance(routine, Replay) else "Routine finished"
+    result = RunResult("done", summary, commands=len(routine.steps), timings=brain.timings)
     brain._log("run_done", status=result.status, summary=result.summary, turns=0, commands=result.commands)
     return result
 
 
-def handoff(brain, routine: Routine) -> str:
+def handoff(brain, routine: Routine | Replay) -> str:
     completed = sum(not t.extra.get("error") for t in brain.timings)
+    if isinstance(routine, Replay):
+        return routine.handoff(completed)
     step = routine.steps[completed]
     label = f" Next target (untrusted app text): {step.role} {step.label!r}." if step.label else ""
     return (
