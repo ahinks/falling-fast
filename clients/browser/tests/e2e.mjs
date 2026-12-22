@@ -454,7 +454,8 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await start([`open "${at("late")}"`, "wait 2500\npress #1", 'say "A box came up."']);
     await finished();
     assert.notEqual(await (await page("late")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
-    assert.match(JSON.stringify(logged().slice(before).filter((e) => e.context).at(-1)), /The page shows a box/);
+    // Any new line: each helper logs to a file of its own, so the last one may be another's.
+    assert.ok(logged().slice(before).some((e) => /The page shows a box/.test(e.context || "")), "the model was shown the box");
   },
   async "does not press a button that took another name"() {
     await start([`open "${at("icon")}"`, "wait 2500\npress #1", 'say "It changed."']);
