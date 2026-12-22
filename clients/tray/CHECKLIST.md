@@ -64,6 +64,9 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 - [ ] Run one instant command ("scroll down") and one model request, then open Activity. Expect: the instant one has an **Instant** badge and says "Done", "Sent" or "Not checked", never more than it knows; the model one shows its tokens.
 - [ ] Save a workflow and run it. Expect: it runs, and a risky step in it still asks.
 
+- [ ] Load the [browser extension](../browser/README.md), pick **Browser**, close its panel and ask for something on a website. Expect: a tab opens behind yours, your own tab stays in front, no screen sharing dialog, and the answer shows in the tray.
+- [ ] Ask it to press a harmless button named Delete. Expect: the question shows in the tray and in the panel; answering one closes the other.
+
 Known gap: opening an app by name is refused on Linux and Windows for now.
 
 ## 6. Local models and other AIs (20 minutes, plus downloads)

@@ -179,6 +179,7 @@ pub fn check_mode(session_mode: Mode, cmd_mode: Option<Mode>, drive_consent: boo
         // Defense in depth: the brain never sends acting lines in guide, and
         // the client refuses them anyway (like the Swift Executor).
         Mode::Guide => Err("bad_command: guide mode never acts".into()),
+        Mode::Browser => Err("bad_command: a browser task never acts here".into()),
         Mode::Background if !bound => Err("no_target_app".into()),
         Mode::Background => Ok(()),
         Mode::Drive if !drive_consent => Err("bad_command: drive needs consent".into()),

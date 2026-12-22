@@ -28,6 +28,11 @@ front; it is off at first.
 be read and acted in until it is taken back. It is never closed, and tabs that
 were not handed over are out of reach.
 
+**From the tray.** Browser is one of the tray's modes. The brain gives the
+request to a helper in the browser and shows what it says, asks and used on the
+tray's own card. Nothing of the screen is captured for it. The extension stays
+connected with its panel closed and looks for the brain each minute.
+
 Other AIs (a director such as Claude Code) can hand it work through MCP, once the
 user allows that in the panel.
 

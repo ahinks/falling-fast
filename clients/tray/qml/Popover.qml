@@ -82,10 +82,11 @@ Item {
             "dry-run": "Plans every click and key. Posts nothing.",
             "guide": "Points and explains. Never clicks or types.",
             "background": "Works inside the target app. Your pointer stays put.",
+            "browser": "Works in its own browser tabs. You keep yours.",
             "drive": "Takes the pointer and keyboard. Asks before risky steps."
         })
 
-    implicitWidth: 360
+    implicitWidth: 392
     implicitHeight: (consentAsked ? consentSheet.implicitHeight : (activityShown ? activityView.implicitHeight : column.implicitHeight)) + 36
 
     onDriveConsentChanged: if (driveConsent)
@@ -483,6 +484,7 @@ Item {
                 Rectangle {
                     id: privateChip
                     objectName: "private"
+                    visible: popover.mode !== "browser"
                     implicitWidth: privateLabel.implicitWidth + 22
                     implicitHeight: 28
                     radius: 14
@@ -515,7 +517,7 @@ Item {
             TargetPicker {
                 objectName: "targetPicker"
                 Layout.fillWidth: true
-                visible: popover.mode === "background" || popover.privateMode
+                visible: popover.mode === "background" || (popover.privateMode && popover.mode !== "browser")
                 theme: popover.theme
                 targetName: popover.targetName
                 onChoose: popover.chooseTarget()

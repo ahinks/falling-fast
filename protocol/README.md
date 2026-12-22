@@ -130,7 +130,7 @@ newest first.
   (done) and `of` (in total).
 - `took_over`: some kept steps ran, then the model went on. Has `steps` and `of`.
 
-## Tasks from other AIs in the browser
+## Tasks in the browser from other AIs and from the tray
 
 A session of the browser extension advertises `handover`. When another AI asks
 for a browser task over MCP, the brain sends `handover.request` with
@@ -143,3 +143,18 @@ for a browser task over MCP, the brain sends `handover.request` with
 
 The brain gives up after 20 s. It refuses `handover.reply` from any session
 that is not the browser extension's.
+
+In mode `browser` a request of the user goes the same way. The app then sends
+no frame and gets no command: it gets the helper's `say`, labels, errors and
+questions, and one `task.updated` of its own with the notes and usage. A user's
+`handover.request` has two more fields:
+
+- `sender`: `user`, only for the app that proved the owner token. Any other
+  client is treated like another AI.
+- `again`: true for the session that did the app's last task, so it can go on
+  in the same tabs.
+
+`confirm.request` then reaches both the app and the extension. The first answer
+counts, and `confirm.closed` with its `confirm_id` takes the question down in
+both. A task ends with the browser session that does it, and the other way
+round. MCP cannot act, look or start tasks in a session in mode `browser`.

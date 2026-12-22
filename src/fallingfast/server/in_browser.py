@@ -1,0 +1,91 @@
+"""A request the user made in the app, done by a helper in their browser.
+
+The app's session (mode `browser`) keeps a task of its own and follows the
+helper's: what it says and asks, how it ends and what it used. The app then
+needs nothing new for its cards, approvals, stop, queue and usage. Nothing of
+the screen is captured for it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import suppress
+
+from websockets.exceptions import ConnectionClosed
+
+from .dispatch import MissingKey
+
+ONLY_THE_USER = (
+    "the Falling Fast app is set to Browser, for the user's own requests. Use place='browser' to hand the browser a "
+    "task, or ask the user to pick another mode for the screen"
+)
+CLOSED = "Your browser closed, so the task stopped."
+STOPPED = "Stopped in the browser."
+FOLLOWED = {"say", "error", "confirm.request", "confirm.closed"}
+OWN_ERRORS = {"bad_event", "learned"}  # about the browser panel itself, not the task
+
+
+async def follow(helper, kind, data) -> None:
+    """Pass on what `helper` sends its browser, to the app that asked for the task."""
+    if kind in FOLLOWED and not (kind == "error" and data.get("code") in OWN_ERRORS):
+        with suppress(ConnectionClosed):  # the app is going: its session stops the task
+            await helper.follower.emit(kind, **data)
+
+
+async def run(s, t, spoken=None) -> None:
+    """The job of session `s` for its task `t`."""
+    helper = theirs = None
+    try:
+        await s.publish_tasks()
+        await s.label("Thinking")
+        helper = await s.lend(s, t.title)
+        s.helper, helper.follower = helper, s
+        s.declined = helper.declined  # a No in the app holds for the helper that would offer again
+        theirs = (await helper.start(t.title, user=True, spoken=spoken))["task_id"]
+        s.runs[t.id] = helper.runs[theirs]
+        await asyncio.wait([helper.job])
+        while helper.stopping:  # its own stop says so only at the end
+            await asyncio.sleep(0.01)
+        await finish(s, t, helper, theirs)
+    except asyncio.CancelledError:
+        await s._cancelled_job(t)
+        raise
+    except MissingKey as exc:
+        await failed(s, t, "missing_key", str(exc))
+    except ValueError as exc:
+        await failed(s, t, "browser", str(exc))
+    except Exception as exc:
+        await s.task_crashed(t, exc)
+    finally:
+        if helper is not None:
+            helper.follower = None
+            if theirs is not None and helper.current == theirs:
+                await helper.stop()
+    s.tasks.done(t.id)
+    s.end_run(t.id)
+    s.current = None
+    await s.publish_tasks()
+    await s.label("Listening")
+
+
+async def finish(s, t, helper, theirs) -> None:
+    """How the helper's task ended is how this one does."""
+    if helper.closed:
+        return await failed(s, t, "browser", CLOSED)
+    notes = helper.tasks.notes(theirs)
+    if theirs in helper.stopped and not notes:
+        return await failed(s, t, "browser", STOPPED)
+    for note in notes[-1:]:
+        s.tasks.note(note, t.id)
+    for ours, those in ((s.stopped, helper.stopped), (s.asked, helper.asked)):
+        if theirs in those:
+            ours.add(t.id)
+    for ours, those in ((s.replays, helper.replays), (s.offers, helper.offers), (s.verdicts, helper.verdicts)):
+        if theirs in those:
+            ours[t.id] = those[theirs]
+
+
+async def failed(s, t, code, message) -> None:
+    s.stopped.add(t.id)
+    s.tasks.note(message, t.id)
+    await s.emit("error", code=code, message=message)

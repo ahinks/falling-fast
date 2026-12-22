@@ -630,7 +630,7 @@ mod tests {
         use std::time::Duration;
 
         // Wayland without GlobalShortcuts, or a cancelled bind dialog: no monitor.
-        for mode in [Mode::DryRun, Mode::Guide] {
+        for mode in [Mode::DryRun, Mode::Guide, Mode::Browser] {
             let (client_end, mut brain) = mem_pair();
             let created = r#"{"type":"session.created","id":"e","session":"s_1","ts":1.0,"data":{"session":"s_1","brain":"fallingfast/0.2"}}"#;
             brain.send_text(created.into()).unwrap();
@@ -646,7 +646,9 @@ mod tests {
                     "{} poll {frame}",
                     mode.as_str()
                 );
-                assert!(c.capture_once().unwrap(), "{} frame {frame} sent", mode.as_str());
+                // A browser task gets nothing of the screen.
+                let sent = c.capture_once().unwrap();
+                assert_eq!(sent, mode != Mode::Browser, "{} frame {frame}", mode.as_str());
             }
             assert!(!c.stopped());
         }

@@ -415,8 +415,8 @@ impl<T: Transport> Client<T> {
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
-        if self.stopped || self.guard.tripped().is_some() {
-            return Ok(false);
+        if self.stopped || self.cfg.mode == Mode::Browser || self.guard.tripped().is_some() {
+            return Ok(false); // the task is in the browser: nothing of the screen is for it
         }
         // Live layout first (#748): bounds, windows and input must agree
         // with the OS right now, not with startup coordinates.
@@ -585,6 +585,9 @@ impl<T: Transport> Client<T> {
                 let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
                 self.log.push(format!("confirm {:?}: {}", approved, r.summary));
                 self.reply_confirm(&r.confirm_id, approved)?;
+            }
+            BrainEvent::ConfirmClosed(c) => {
+                self.pending_confirm.take_if(|r| r.confirm_id == c.confirm_id);
             }
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
@@ -891,11 +894,11 @@ impl<T: Transport> Client<T> {
     /// session for good; other user input NACKs what is in flight.
     ///
     /// Takeover follows the macOS client: it applies while commands are in
-    /// flight or the agent holds a key or button, and not in background or
-    /// guide mode (the user keeps working elsewhere there). Esc twice applies
-    /// in every mode. Both let go of whatever the agent holds.
+    /// flight or the agent holds a key or button, and not in background, guide
+    /// or browser mode (the user keeps working elsewhere there). Esc twice
+    /// applies in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
-        let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
+        let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide | Mode::Browser);
         let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);
         let scope = match d {

@@ -90,6 +90,15 @@ NOT_TAKEN = {
     "busy": "all its helpers in the browser are busy: wait for one of your tasks to end",
     "failed": "the browser could not open a tab for this task",
 }
+BROWSER_WAIT_S = 70  # the extension looks for the brain each minute
+BROWSER_SAY_S = 3  # that long before asking the user to open it
+OPEN_BROWSER = "Your browser is not connected yet. Open it, and I will start there."
+NO_BROWSER = "Your browser did not connect. Open it, and check that the Falling Fast extension is on."
+NOT_TAKEN_FROM_YOU = {
+    "off": "Your browser does not take tasks from the tray. Turn that on in its Falling Fast panel, under Tray and other AIs.",
+    "busy": "All three helpers in your browser are working. Wait for one to finish, or stop one.",
+    "failed": "Your browser could not open a tab for this.",
+}
 
 
 def _task_id_start() -> int:
@@ -152,6 +161,7 @@ class Hub:
         s = Session(self.cfg, ws, task_ids=self.task_ids)
         s.browser = browser
         s.on_hand_over = self.taken
+        s.lend = None if browser else self.lend
         sessions = self.browsers if browser else self.sessions
         try:
             async with asyncio.timeout(10):
@@ -263,12 +273,47 @@ class Hub:
         makes a helper with a tab of its own ready, or says why not."""
         if not isinstance(text, str) or not text.strip():
             raise ValueError("empty task")
+        helper, why = await self.ready(text)
+        if helper is not None:
+            started = await helper.call("run_task", text=text, **args)
+            helper.handed.add(started["task_id"])
+            return await helper.call("task_status", id=started["task_id"], wait_s=wait_s)
+        if why is None:
+            raise ValueError("the browser is not connected: the user opens the Falling Fast side panel there first")
+        raise ValueError(NOT_TAKEN.get(why, NOT_TAKEN["failed"]))
+
+    def helpers(self) -> list:
+        return [s for s in self.browsers if "handover" in s.capabilities]
+
+    async def lend(self, app, text):
+        """A helper for what the user asked for in `app`, the one it had
+        before if it can. Only the app that started the brain speaks for the
+        user; any other needs the switch for other AIs."""
+        clock = asyncio.get_running_loop().time
+        since, told = clock(), False
+        while not self.helpers():
+            if clock() - since > BROWSER_WAIT_S:
+                raise ValueError(NO_BROWSER)
+            if not told and clock() - since > BROWSER_SAY_S:
+                told = True
+                await app.emit("say", text=OPEN_BROWSER)
+            await asyncio.sleep(0.1)
+        says = NOT_TAKEN_FROM_YOU if app.owner else NOT_TAKEN
+        helper, why = await self.ready(text, app.helper, **({"sender": "user"} if app.owner else {}))
+        if helper is None:
+            raise ValueError(says.get(why, says["failed"]))
+        return helper
+
+    async def ready(self, text, before=None, **sender) -> tuple:
+        """(helper, None): a browser session with a tab ready for `text`.
+        (None, why): there is none; why is None without a browser."""
         why = None
-        for asked in [s for s in self.browsers if "handover" in s.capabilities]:
+        for asked in sorted(self.helpers(), key=lambda s: s is not before):
             key = secrets.token_hex(8)
             answer = self._hand_overs[key] = asyncio.get_running_loop().create_future()
             try:
-                await asked.emit("handover.request", request_id=key, text=text.strip()[:2000])
+                again = {"again": True} if asked is before else {}
+                await asked.emit("handover.request", request_id=key, text=text.strip()[:2000], **sender, **again)
                 async with asyncio.timeout(HAND_OVER_S):
                     helper, why = await answer
             except (TimeoutError, ConnectionClosed):
@@ -277,12 +322,8 @@ class Hub:
             finally:
                 self._hand_overs.pop(key, None)
             if helper is not None:
-                started = await helper.call("run_task", text=text, **args)
-                helper.handed.add(started["task_id"])
-                return await helper.call("task_status", id=started["task_id"], wait_s=wait_s)
-        if why is None:
-            raise ValueError("the browser is not connected: the user opens the Falling Fast side panel there first")
-        raise ValueError(NOT_TAKEN.get(why, NOT_TAKEN["failed"]))
+                return helper, None
+        return None, why
 
     def taken(self, session, request_id, why) -> None:
         """handover.reply: `session` is ready for the task, or `why` nobody is."""

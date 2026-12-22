@@ -51,7 +51,11 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         match flag.as_str() {
             "--brain" => a.brain = value()?,
             "--text" => a.text = Some(value()?),
-            "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
+            "--mode" => {
+                a.mode = Mode::parse(&value()?)
+                    .filter(|m| *m != Mode::Browser) // the tray's: it proves to the brain that the user asks
+                    .ok_or("mode is dry-run, background, guide or drive")?
+            }
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,

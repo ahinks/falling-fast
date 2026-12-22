@@ -14,7 +14,7 @@ const now = () => performance.now() / 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const web = (url) => /^https?:/i.test(url || "");
 
-const settings = { follow: false, blocked: [], guests: false }; // guests: other AIs may hand it tasks
+const settings = { follow: false, blocked: [], guests: false, tray: true }; // guests: other AIs may hand it tasks; tray: you may, from the tray
 
 // ------------------------------------------------------------------- shared
 const helpers = [];
@@ -39,7 +39,7 @@ const loaded = (async () => {
     s.current = s.tabs.has(k.current) ? k.current : [...s.tabs.keys()].at(-1) ?? null;
     s.group = k.group;
     s.title = k.title;
-    s.guest = k.guest;
+    s.guest = k.guest === true ? "ai" : k.guest || "";
     s.log.unshift(...k.log);
   }
   if (!helpers.length) helper(1);
@@ -65,7 +65,7 @@ function show() {
   const state = {
     n, link: s.link, label: s.label, model: s.model, busy: busy(), ask: s.ask, offer: s.offer, learned, log: s.log.slice(-60),
     tabs: [...s.tabs].map(([id, t]) => ({ id, ...t, current: id === s.current })),
-    follow: settings.follow, guests: settings.guests, blocked: settings.blocked, preview: s.preview, firefox: FIREFOX,
+    follow: settings.follow, guests: settings.guests, tray: settings.tray, blocked: settings.blocked, preview: s.preview, firefox: FIREFOX,
     helpers: helpers.map((h) => ({ n: h.n, title: h.s.title, busy: h.busy(), ask: !!h.s.ask })), more: helpers.length < MOST,
     taken: helpers.filter((h) => h !== chosen).flatMap((h) => [...h.s.tabs.keys()]),
   };
@@ -154,24 +154,28 @@ function addHelper() {
   return helper(n);
 }
 
-// ------------------------------------------------------- tasks from other AIs
-// The brain asks for a helper; the one that answers gets the task. It is one
-// that did such tasks before, an unused one, or a new one, never one you talk to.
-async function takeOver(asked, { request_id, text }) {
+// --------------------------------------- tasks from the tray and from other AIs
+// The brain asks for a helper; the one that answers gets the task. A follow-up
+// from the tray goes on where it was. Else it is one that did such tasks before,
+// an unused one, or a new one. One you talk to here only takes yours.
+async function takeOver(asked, { request_id, text, sender, again }) {
   const no = (reason) => asked.send("handover.reply", { request_id, reason });
-  if (!settings.guests) return no("off");
-  const free = (h) => !h.busy() && !h.s.promised;
-  const h = helpers.find((h) => free(h) && h.s.guest) || helpers.find((h) => free(h) && !h.s.log.length && !h.s.tabs.size) || (helpers.length < MOST ? addHelper() : null);
+  const yours = sender === "user", from = yours ? "tray" : "ai";
+  if (!(yours ? settings.tray : settings.guests)) return no("off");
+  const free = helpers.filter((h) => !h.busy() && !h.s.promised);
+  const h = (again && free.includes(asked) && asked) || free.find((h) => h.s.guest === from) || free.find((h) => !h.s.log.length && !h.s.tabs.size)
+    || (helpers.length < MOST ? addHelper() : null) || (yours && free[0]);
   if (!h) return no("busy");
   h.s.promised = true;
   setTimeout(() => { h.s.promised = false; }, 20000);
-  if (!(await h.host(request_id, text))) { h.s.promised = false; no("failed"); }
+  if (!(await h.host(request_id, text, from))) { h.s.promised = false; no("failed"); }
 }
-// With that allowed, it stays connected while the panel is closed, and looks
+// With either allowed, it stays connected while the panel is closed, and looks
 // again each minute for a Falling Fast that was not running.
-const stayReady = () => settings.guests && helpers.every((h) => !["ready", "connecting"].includes(h.s.link)) && chosen.start();
+const outside = () => settings.guests || settings.tray;
+const stayReady = () => outside() && helpers.every((h) => !["ready", "connecting"].includes(h.s.link)) && chosen.start();
 async function watchForGuests() {
-  if (settings.guests) await chrome.alarms.create("ready", { periodInMinutes: 1 });
+  if (outside()) await chrome.alarms.create("ready", { periodInMinutes: 1 });
   else await chrome.alarms.clear("ready");
   stayReady();
 }
@@ -187,11 +191,12 @@ function helper(n) {
     offer: null, // a finished task it could repeat without a model
     tabs: new Map(), // tab id -> {mine, title, url}
     current: null, group: null, dialog: null, preview: null,
-    guest: false, promised: false, // its tasks come from another AI; one is about to
+    guest: "", promised: false, // its tasks come from the "tray" or another "ai"; one is about to
   };
   let port = null, seq = 0, table = 0, scale = 1;
   let ran = null; // the last command that ran, named with what has focus since
   let queue = Promise.resolve(); // commands and looks at the page, one at a time
+  let turn = 0; // goes up when a task ends: what it still had to do never runs
   let lastSeen = "", heldButton = null;
   const openTabs = new Map(); // table -> {n: tab id}
   const busy = () => s.tasks.some((t) => t.running);
@@ -225,6 +230,7 @@ function helper(n) {
       const why = chrome.runtime.lastError?.message || p.error?.message || "";
       if (port !== p) return;
       port = null;
+      turn++;
       if (s.link !== "offline") s.link = /not found|forbidden|no such native/i.test(why) ? "missing" : "offline";
       if (busy()) log("error", "Falling Fast closed, so the task stopped.");
       s.tasks = [];
@@ -247,13 +253,15 @@ function helper(n) {
     else if (type === "say") log("say", data.text);
     else if (type === "error") log("error", data.message);
     else if (type === "confirm.request") s.ask = { id: data.confirm_id, text: data.summary, until: Date.now() + data.countdown_s * 1000 };
-    else if (type === "computer.commands") for (const c of data.cmds) line(() => run(c));
+    else if (type === "confirm.closed") { if (s.ask?.id === data.confirm_id) s.ask = null; }
+    else if (type === "computer.commands") { const its = turn; for (const c of data.cmds) line(() => its === turn && run(c)); }
     else if (type === "task.updated") {
       const t = s.tasks.find((x) => x.id === data.task_id) || s.tasks[s.tasks.push({ id: data.task_id }) - 1];
       const was = t.running;
       t.running = data.state === "active";
       if (t.running) s.promised = false;
       if (was && !t.running) {
+        turn++;
         s.ask = null;
         if (data.state === "done" && data.notes?.length) log("done", data.notes.at(-1) + used(data.usage) + replayed(data.learned, data.usage));
         if (["offer", "kept"].includes(data.learned?.state)) s.offer = { task: data.task_id, ...data.learned };
@@ -456,7 +464,7 @@ function helper(n) {
       await sleep(80); // until the tab says it is loading
       return at;
     }
-    if (verb === "wait") { await sleep(a.ms); return null; }
+    if (verb === "wait") { for (const its = turn, end = Date.now() + a.ms; its === turn && Date.now() < end;) await sleep(Math.min(50, end - Date.now())); return null; }
     if (verb === "inspect") return null;
     const tabId = s.current;
     if (tabId == null) throw new Error("no_target_app");
@@ -566,6 +574,7 @@ function helper(n) {
   }
   function stop() {
     heldButton = null;
+    turn++;
     send("computer.input.nack", { scope: "escape", cmd_ids: [], released: [] });
   }
 
@@ -574,13 +583,13 @@ function helper(n) {
     for (let i = 0; i < 100 && s.link === "connecting"; i++) await sleep(50);
     return s.link === "ready";
   }
-  async function host(request_id, text) { // a task from another AI: a tab and a look at it, then the brain starts it
+  async function host(request_id, text, from) { // a task from outside: a tab and a look at it, then the brain starts it
     if (!(await ready())) return false;
     let done = false;
-    s.guest = true;
+    s.guest = from;
     s.offer = null;
     s.title = text.slice(0, 80);
-    log("guest", text);
+    log(from === "tray" ? "you" : "guest", text);
     await line(async () => {
       if (s.current == null) await newTab("about:blank");
       await look();
@@ -593,7 +602,7 @@ function helper(n) {
     if (!text.trim()) return;
     if (!(await ready())) return log("error", "Falling Fast is not running on this computer. Open it, then try again.");
     if (busy() || s.promised) return log("error", "It is still working. Press Stop first.");
-    s.guest = false;
+    s.guest = "";
     s.offer = null;
     s.title = text.trim().slice(0, 80);
     log("you", text.trim());
@@ -649,9 +658,10 @@ const actions = {
     await chrome.storage.local.set({ follow: settings.follow });
     if (settings.follow && s.current != null && busy()) await bring(s.current);
   },
-  async guests(m) {
-    settings.guests = m.on === true;
-    await chrome.storage.local.set({ guests: settings.guests });
+  async outside(m) { // which of the two switches, and how
+    if (!["guests", "tray"].includes(m.who)) return;
+    settings[m.who] = m.on === true;
+    await chrome.storage.local.set({ [m.who]: settings[m.who] });
     await watchForGuests();
   },
   async block(m) {

@@ -33,6 +33,7 @@ SCENES = {
     "hero": ("light", "dark"),
     "popover": ("light", "dark"),
     "learn": ("light", "dark"),
+    "browser": ("light", "dark"),
     "confirm": ("light", "dark"),
     "activity": ("light", "dark"),
     "settings": ("light", "dark"),

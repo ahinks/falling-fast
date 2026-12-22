@@ -874,12 +874,12 @@ mod tests {
                 1 => (id.clone(), any::<bool>()).prop_map(|(i, on)| Op::Hover(i, on)),
                 1 => (id.clone(), any::<bool>()).prop_map(|(i, on)| Op::Draft(i, on)),
                 1 => (id.clone(), any::<bool>()).prop_map(|(i, on)| Op::Showing(i, on)),
-                1 => (id.clone(), 0u8..4).prop_map(|(i, m)| Op::SetMode(i, m)),
+                1 => (id.clone(), 0u8..5).prop_map(|(i, m)| Op::SetMode(i, m)),
                 1 => id.prop_map(Op::Close),
             ]
         }
 
-        const MODES: [Mode; 4] = [Mode::DryRun, Mode::Guide, Mode::Background, Mode::Drive];
+        const MODES: [Mode; 5] = [Mode::DryRun, Mode::Guide, Mode::Background, Mode::Browser, Mode::Drive];
         const STATES: [AssistantState; 8] = [
             AssistantState::Idle,
             AssistantState::Queued,

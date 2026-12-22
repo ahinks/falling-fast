@@ -96,7 +96,7 @@ impl Input for ElementsOnly {
         match mode {
             Mode::Background => Err(BACKGROUND_REFUSAL.into()),
             Mode::Drive => Err("bad_command: drive mode was not set up for this session".into()),
-            Mode::DryRun | Mode::Guide => Err("bad_command: this mode posts nothing".into()),
+            Mode::DryRun | Mode::Guide | Mode::Browser => Err("bad_command: this mode posts nothing".into()),
         }
     }
 }

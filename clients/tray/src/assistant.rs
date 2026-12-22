@@ -27,7 +27,7 @@ use fallingfast_client_core::backend::{Accessibility, Backends};
 use fallingfast_client_core::lines::{self, Line};
 use fallingfast_client_core::privacy::ProcessProbe;
 use fallingfast_client_core::protocol::{
-    BrainEvent, ConfirmRequest, KindUsage, LearnedList, LearnedSet, Target, TaskUpdated,
+    BrainEvent, ConfirmRequest, KindUsage, LearnedList, LearnedSet, Mode, Target, TaskUpdated,
 };
 use fallingfast_client_core::safety::{UserEvent, UserEventKind};
 use fallingfast_client_core::session::{ANOTHER_FALLINGFAST, NOT_OURS};
@@ -72,6 +72,8 @@ pub enum AssistantEvent {
     Answered {
         approved: bool,
     },
+    /// The person answered this question in their browser: its pill goes.
+    ConfirmClosed(String),
     /// An ink line to draw (or Clear), in global points.
     Ink(Mark),
     /// Where a command acts, for the drop: in global points (mapped through
@@ -406,7 +408,7 @@ pub fn on_event(
             coordinator.set_state(id, AssistantState::WaitingForApproval);
             None
         }
-        AssistantEvent::Answered { approved: true } => {
+        AssistantEvent::Answered { approved: true } | AssistantEvent::ConfirmClosed(_) => {
             coordinator.set_state(id, AssistantState::Running);
             None
         }
@@ -655,7 +657,7 @@ impl Worker {
         }
         loop {
             // The next frame, or commands held back by a `wait` line.
-            let frame = s.task.running().then_some(s.next_frame);
+            let frame = (s.task.running() && self.captures()).then_some(s.next_frame);
             let msg = match frame.into_iter().chain(s.client.due()).min() {
                 Some(at) => match self.rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(msg) => Some(msg),
@@ -688,7 +690,7 @@ impl Worker {
             {
                 return end;
             }
-            if s.task.running() && Instant::now() >= s.next_frame {
+            if s.task.running() && self.captures() && Instant::now() >= s.next_frame {
                 self.capture(s, generation);
             }
         }
@@ -750,6 +752,11 @@ impl Worker {
         self.capture(s, generation);
     }
 
+    /// A browser task needs no frame of the screen.
+    fn captures(&self) -> bool {
+        self.cfg.mode != Mode::Browser
+    }
+
     /// Send a frame now and plan the next one on the shared tick. A capture
     /// that fails is reported; a lost brain shows up on the socket.
     fn capture(&self, s: &mut Session, generation: &Cell<u64>) {
@@ -794,6 +801,7 @@ impl Worker {
                 usage: t.usage,
             }),
             BrainEvent::ConfirmRequest(r) => emit(AssistantEvent::Confirm(r)),
+            BrainEvent::ConfirmClosed(c) => emit(AssistantEvent::ConfirmClosed(c.confirm_id)),
             BrainEvent::Learned(list) => emit(AssistantEvent::Learned(list)),
             BrainEvent::Commands(c) => {
                 // Ink went to the overlay as it ran; the drop follows the rest.

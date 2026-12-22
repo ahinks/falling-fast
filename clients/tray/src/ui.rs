@@ -254,6 +254,9 @@ impl Slot {
                 self.confirm = Some(request.clone());
             }
             AssistantEvent::Answered { .. } => self.confirm = None,
+            AssistantEvent::ConfirmClosed(id) => {
+                self.confirm.take_if(|r| r.confirm_id == *id);
+            }
             AssistantEvent::Task(task) => {
                 if !task.title.is_empty() {
                     self.title = task.title.clone();
@@ -420,7 +423,7 @@ impl Assistants {
             return None;
         }
         self.refusal = None;
-        if self.private && self.target.is_none() {
+        if self.private && self.mode != Mode::Browser && self.target.is_none() {
             // Without an app, a Private session would see the whole screen.
             self.refuse_aloud(NO_APP_CHOSEN, aloud);
             return None;
@@ -1024,7 +1027,8 @@ impl Assistants {
     /// The session `id` must have now: its mode, and the app when bound.
     fn spec_for(&self, id: AssistantId) -> SessionSpec {
         let mode = self.coordinator.assistant(id).map_or(self.mode, |a| a.mode());
-        let bound = mode == Mode::Background || self.private;
+        // A browser task sees its own tabs, never the screen or an app on it.
+        let bound = mode == Mode::Background || (self.private && mode != Mode::Browser);
         SessionSpec {
             mode,
             target: if bound { self.target.clone() } else { None },
@@ -1090,12 +1094,12 @@ impl Assistants {
     /// Run `request` on `id`, which the coordinator has set running: in a
     /// session that fits its mode, once the input it needs is free.
     fn start(&mut self, id: AssistantId, request: String, now: f64) {
-        if self.private && self.target.is_none() {
+        let spec = self.spec_for(id);
+        if self.private && spec.mode != Mode::Browser && self.target.is_none() {
             // A request queued before Private was turned on, and no app yet.
             self.fail(id, NO_APP_CHOSEN.into(), now);
             return;
         }
-        let spec = self.spec_for(id);
         if self.slots.get(&id).is_none_or(|s| s.spec != spec)
             && let Err(e) = self.open(id, spec.clone())
         {
@@ -1313,7 +1317,7 @@ fn lock(lease: &Mutex<Lease>) -> MutexGuard<'_, Lease> {
 }
 
 fn mode_from(name: &str) -> Option<Mode> {
-    [Mode::DryRun, Mode::Guide, Mode::Background, Mode::Drive]
+    [Mode::DryRun, Mode::Guide, Mode::Background, Mode::Browser, Mode::Drive]
         .into_iter()
         .find(|m| m.as_str() == name)
 }
@@ -1418,7 +1422,7 @@ pub mod qobject {
     #[auto_cxx_name]
     extern "RustQt" {
         /// What the popover shows. Cards are JSON (see `Card`); `mode` is
-        /// "dry-run", "guide", "background" or "drive"; `look` is the
+        /// "dry-run", "guide", "background", "browser" or "drive"; `look` is the
         /// Settings value; `next_close_ms` is -1 while nothing counts down
         /// (an extra assistant's automatic close, a finished task's ink).
         /// `overlay` is JSON (see `OverlayView`); `confirm_seconds` is the

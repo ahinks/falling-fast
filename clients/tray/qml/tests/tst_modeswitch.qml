@@ -44,9 +44,9 @@ Item {
             modes.drivePlatform = true;
         }
 
-        function test_four_modes_in_order() {
-            const names = ["dry-run", "guide", "background", "drive"];
-            const labels = ["Dry run", "Guide", "Background", "Drive"];
+        function test_five_modes_in_order() {
+            const names = ["dry-run", "guide", "background", "browser", "drive"];
+            const labels = ["Dry run", "Guide", "Background", "Browser", "Drive"];
             for (let i = 0; i < names.length; ++i) {
                 const segment = findChild(modes, "mode-" + names[i]);
                 verify(segment, names[i]);

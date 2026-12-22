@@ -60,6 +60,7 @@ pub mod ev {
     pub const AX_QUERY: &str = "ax.query";
     pub const LEARNED_LIST: &str = "learned.list";
     pub const HANDOVER_REQUEST: &str = "handover.request";
+    pub const CONFIRM_CLOSED: &str = "confirm.closed";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 21] = [
@@ -85,7 +86,7 @@ pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 17] = [
+pub const BRAIN_TO_CLIENT: [&str; 18] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -103,6 +104,7 @@ pub const BRAIN_TO_CLIENT: [&str; 17] = [
     ev::AX_QUERY,
     ev::LEARNED_LIST,
     ev::HANDOVER_REQUEST,
+    ev::CONFIRM_CLOSED,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
@@ -130,6 +132,9 @@ pub enum Mode {
     /// Explain, point and draw; never act. The client refuses every
     /// input-posting command itself, whatever the brain sends.
     Guide,
+    /// The brain hands the request to the user's browser extension. The
+    /// client sends no frame and runs no command.
+    Browser,
 }
 
 impl Mode {
@@ -139,6 +144,7 @@ impl Mode {
             Mode::Background => "background",
             Mode::Drive => "drive",
             Mode::Guide => "guide",
+            Mode::Browser => "browser",
         }
     }
     pub fn parse(s: &str) -> Option<Mode> {
@@ -147,12 +153,13 @@ impl Mode {
             "background" => Some(Mode::Background),
             "drive" => Some(Mode::Drive),
             "guide" => Some(Mode::Guide),
+            "browser" => Some(Mode::Browser),
             _ => None,
         }
     }
     /// Modes where nothing is ever posted to an app.
     pub fn posts_nothing(self) -> bool {
-        matches!(self, Mode::DryRun | Mode::Guide)
+        matches!(self, Mode::DryRun | Mode::Guide | Mode::Browser)
     }
 }
 
@@ -520,7 +527,13 @@ pub struct LearnedSet {
     pub remove: Option<bool>,
 }
 
-/// The browser is ready for another AI's task, or `reason` it is not.
+/// The question was answered in the browser: it needs no answer here.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ConfirmClosed {
+    pub confirm_id: String,
+}
+
+/// The browser is ready for the task, or `reason` it is not.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct HandoverReply {
@@ -641,6 +654,7 @@ pub enum BrainEvent {
     Label(LabelUpdated),
     Commands(Commands),
     ConfirmRequest(ConfirmRequest),
+    ConfirmClosed(ConfirmClosed),
     Say(Say),
     Error(ErrorEvent),
     AxQuery(AxQuery),
@@ -671,6 +685,7 @@ impl BrainEvent {
                 BrainEvent::Commands(batch)
             }
             ev::CONFIRM_REQUEST => BrainEvent::ConfirmRequest(data(&env)?),
+            ev::CONFIRM_CLOSED => BrainEvent::ConfirmClosed(data(&env)?),
             ev::SAY => BrainEvent::Say(data(&env)?),
             ev::ERROR => BrainEvent::Error(data(&env)?),
             ev::AX_QUERY => BrainEvent::AxQuery(data(&env)?),

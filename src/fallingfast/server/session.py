@@ -47,12 +47,12 @@ from ..usage import TaskRun, UsageSink
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
-from . import routines
+from . import in_browser, routines
 
 HEADER = struct.Struct(">BdI")
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
 ACTION_TIMES_KEPT = 200
-MODES = {"dry-run", "background", "drive", "guide"}
+MODES = {"dry-run", "background", "drive", "guide", "browser"}  # browser: in_browser.py
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 # Planners with a local process to start before the first request (Codex's
 # app-server). HTTP providers already reuse one pooled connection.
@@ -277,6 +277,10 @@ class Session:
     # says: this session acts in browser tabs of its own.
     browser = False
     on_hand_over = None  # the Hub's, for the browser's answers to handover.request
+    lend = None  # the Hub's: a helper in the user's browser for what they asked in the app
+    helper = None  # the browser session that did this app session's last browser task
+    follower = None  # the app session whose task this browser session does now
+    closed = False
 
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -426,6 +430,8 @@ class Session:
             self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
 
     async def emit(self, kind, **data):
+        if self.follower is not None:
+            await in_browser.follow(self, kind, data)
         if self.ws is not None:
             await self.ws.send(
                 json.dumps(
@@ -449,6 +455,8 @@ class Session:
     async def label(self, value):
         if value in ("Paused", "Listening"):
             self.held.clear()
+        if self.follower is not None and value not in ("Paused", "Listening"):
+            await self.follower.label(value)
         if value != self.status:
             self.status = value
             await self.emit("computer.label.updated", label=value)
@@ -458,11 +466,14 @@ class Session:
         try:
             await self.emit(kind, **data)
             async with asyncio.timeout(timeout):
-                return await future
+                answer = await future
         except TimeoutError:
             return None
         finally:
             self.pending.pop(key, None)
+        if kind == "confirm.request" and self.follower is not None:
+            await self.emit("confirm.closed", confirm_id=key)  # asked in the browser and the app, answered in one
+        return answer
 
     def resolve(self, key, value):
         future = self.pending.get(key)
@@ -926,6 +937,8 @@ class Session:
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
+                    if self.helper is not None and self.helper.follower is self:
+                        self.helper.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
                 await self.stop()
                 if d.get("scope") == "escape":
@@ -1251,6 +1264,8 @@ class Session:
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
+        if (mode or self.mode) == "browser":
+            return self.start_in_browser(text, key, user, spoken)
         routine = None
         if user and key is None and provider is None:
             routine = routines.match(self.routines, text)
@@ -1308,6 +1323,20 @@ class Session:
         elif user and self.can_learn(self.mode):
             b.recording = Recorder(t.title, self.target_app, self.browser)
         self.job = asyncio.create_task(self.plan(b, t, routine))
+        return self.describe(t)
+
+    def start_in_browser(self, text, key, user, spoken):
+        if not user or self.lend is None:
+            raise ValueError(in_browser.ONLY_THE_USER)
+        self.require_key(self.cfg.provider)
+        self.mode = "browser"
+        t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
+        self.user_tasks.add(t.id)
+        self.stopped.discard(t.id)
+        self.asked.discard(t.id)
+        self.drop_offer()
+        self.current = t.id
+        self.job = asyncio.create_task(in_browser.run(self, t, spoken))
         return self.describe(t)
 
     def note_frames_held(self, reason):
@@ -2158,6 +2187,7 @@ class Session:
             await self.publish_tasks()
 
     async def close(self):
+        self.closed = True
         async with AsyncExitStack() as cleanup:
             if self.telemetry:
                 cleanup.callback(self.telemetry.close)
@@ -2175,6 +2205,8 @@ class Session:
         wait_s = args.pop("wait_s", 0)
         if isinstance(wait_s, bool) or not isinstance(wait_s, (int, float)) or not 0 <= wait_s <= MAX_WAIT_S:
             raise ValueError(f"wait_s must be from 0 to {MAX_WAIT_S}")
+        if "browser" in self.modes and op in ("act", "observe", "decide", "run_task", "set_mode"):
+            raise ValueError(in_browser.ONLY_THE_USER)
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:

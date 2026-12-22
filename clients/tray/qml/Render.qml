@@ -23,7 +23,7 @@ Window {
     color: "black"
     readonly property bool overlay: component === "overlay"
     readonly property bool settings: component === "settings"
-    width: overlay ? 720 : (settings ? 560 + 2 * 80 : 360 + 2 * 80)
+    width: overlay ? 720 : (settings ? 560 + 2 * 80 : 392 + 2 * 80)
     height: overlay ? 500 : (settings ? settingsPanel.implicitHeight + 40 + 120 : popover.implicitHeight + 40 + 120)
 
     Image {
@@ -49,7 +49,7 @@ Window {
         visible: !scene.overlay && !scene.settings
         x: 80
         y: 40
-        width: 360
+        width: 392
         height: implicitHeight
         theme: looks
         mode: "background"

@@ -1,4 +1,4 @@
-// The mode switch: Dry run, Guide, Background, Drive. It only asks
+// The mode switch: Dry run, Guide, Background, Browser, Drive. It only asks
 // (`picked`); the assistants' side decides and sets `mode`. Drive stays
 // locked unless the person consented and Drive is unlocked on this platform;
 // picking it then asks for consent instead (`lockedPicked`).
@@ -10,7 +10,7 @@ Rectangle {
     id: modes
 
     property Theme theme: Theme {}
-    // "dry-run", "guide", "background" or "drive".
+    // "dry-run", "guide", "background", "browser" or "drive".
     property string mode: "dry-run"
     property bool driveConsent: false
     // Drive's real-desktop checks passed on this platform (platform_flags.rs).
@@ -29,7 +29,7 @@ Rectangle {
     RowLayout {
         anchors.fill: parent
         anchors.margins: 4
-        spacing: 4
+        spacing: 2
 
         Repeater {
             model: [
@@ -44,6 +44,10 @@ Rectangle {
                 {
                     name: "background",
                     label: "Background"
+                },
+                {
+                    name: "browser",
+                    label: "Browser"
                 },
                 {
                     name: "drive",
@@ -70,7 +74,7 @@ Rectangle {
                 objectName: "mode-" + name
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: row.implicitWidth + 16
+                Layout.preferredWidth: row.implicitWidth + 12
                 radius: 14
                 color: active ? modes.theme.segment : "transparent"
                 border.width: activeFocus ? 2 : 0
@@ -105,7 +109,7 @@ Rectangle {
                     Text {
                         text: segment.label
                         color: segment.active ? modes.theme.segmentText : modes.theme.segmentIdleText
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }
 

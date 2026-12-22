@@ -32,7 +32,7 @@ pub enum LeaseDecision {
     /// Someone else holds input this task needs; show this label and ask
     /// again when a holder releases.
     Wait(&'static str),
-    /// The task posts nothing: Dry run, Guide, or Background with no bound
+    /// The task posts nothing here: Dry run, Guide, Browser, or Background with no bound
     /// app (core refuses its input lines before they reach a backend).
     NotNeeded,
 }
@@ -362,10 +362,10 @@ mod tests {
     }
 
     #[test]
-    fn dry_run_and_guide_need_no_lease() {
+    fn dry_run_guide_and_browser_need_no_lease() {
         let mut l = Lease::new();
         assert_eq!(l.request(FIRST, Mode::Drive, None), LeaseDecision::Granted);
-        for mode in [Mode::DryRun, Mode::Guide] {
+        for mode in [Mode::DryRun, Mode::Guide, Mode::Browser] {
             assert_eq!(l.request(SECOND, mode, None), LeaseDecision::NotNeeded);
             assert_eq!(l.request(SECOND, mode, Some(MAIL)), LeaseDecision::NotNeeded);
             assert!(!l.allows(SECOND, mode, None), "nothing to post in {mode:?}");
@@ -692,7 +692,7 @@ mod tests {
 
         const IDS: [AssistantId; 3] = [FIRST, SECOND, THIRD];
         const APPS: [TargetBinding; 2] = [MAIL, NOTES];
-        const MODES: [Mode; 4] = [Mode::DryRun, Mode::Guide, Mode::Background, Mode::Drive];
+        const MODES: [Mode; 5] = [Mode::DryRun, Mode::Guide, Mode::Background, Mode::Browser, Mode::Drive];
 
         #[derive(Clone, Debug)]
         enum Op {

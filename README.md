@@ -65,7 +65,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-popover-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-popover-light.png">
-    <img src="assets/falling-fast-popover-light.png" alt="The Falling Fast popover with a field to ask, the four modes and three assistants: one working, one waiting for approval, one done." width="760">
+    <img src="assets/falling-fast-popover-light.png" alt="The Falling Fast popover with a field to ask, the five modes and three assistants: one working, one waiting for approval, one done." width="760">
   </picture>
 </p>
 
@@ -97,11 +97,20 @@ It works in the browser, and in the tray when **Private** is on. A request that 
 
 **Works in your browser while you do something else**
 - **A side panel for Chrome, Edge and Firefox.** It opens tabs of its own behind yours and works there. Your mouse, your keyboard and the tab in front stay yours.
+- **Ask from the tray, by typing or by voice.** Pick **Browser** there and your request runs in a tab of its own, with the panel closed too. The answer and any question show in the tray, and nothing of your screen is captured for it.
 - **Up to three tasks side by side.** Each has its own tabs, its own tab group and its own questions. One can wait for your answer while the others work on.
 - **Watch or ignore it.** The panel shows a live picture of what it does and a list of its tabs. Click one to go there, or turn on Follow along.
 - **Your open tabs, when you say so.** Turn on a tab in the panel and it can work in that one too. It never closes your tabs and cannot reach the others.
 - **Other AIs can use it too, if you allow it.** Claude Code or Hermes plans, and hands browser tasks to the panel. Each gets tabs of its own, and the panel still asks you before it sends, pays or deletes. Off until you turn it on.
 - **Text first.** It reads pages as text and sends the model a picture only when the text says too little.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-browser-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-browser-light.png">
+    <img src="assets/falling-fast-browser-light.png" alt="The Falling Fast popover with Browser chosen. One request compares train sites while a second one waits for a yes before it presses Send." width="600">
+  </picture>
+</p>
 
 The picture below shows the real panel with example pages and a scripted model. It is an early version that you [load by hand](clients/browser/README.md). In Firefox some sites ignore its clicks, because Firefox gives extensions no real mouse or keyboard input.
 
@@ -217,6 +226,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 | **Dry run** | Plans and shows every step. Clicks nothing |
 | **Guide** | Explains, points and draws on the screen. Never acts |
 | **Background** | Works inside the app you chose. Your mouse stays yours |
+| **Browser** | Works in tabs of its own in your browser. Your mouse stays yours. Needs the [extension](clients/browser/README.md) |
 | **Drive** | Uses your real mouse and keyboard. **Locked for now** |
 
 - **It asks before what you cannot undo:** sending, deleting, paying, entering passwords. If you do not answer, that means no.

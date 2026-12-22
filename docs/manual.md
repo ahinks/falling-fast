@@ -120,12 +120,13 @@ hermes skills install ahinks/falling-fast/skills/falling-fast
 
 Another AI can hand tasks to the [browser extension](../clients/browser/README.md), with `place` set to `browser` in `fallingfast_run_task`. They run in tabs of their own, behind yours, up to three at once.
 
-This is off until you turn on **Let other AIs hand it tasks** in the side panel, under **Other AIs**. Think before you do: the work happens in your own browser, where you are signed in.
+This is off until you turn on **Let other AIs hand it tasks** in the side panel, under **Tray and other AIs**. Think before you do: the work happens in your own browser, where you are signed in.
 
 - The panel asks you before it sends, pays or deletes. The other AI cannot answer for you. With the panel closed, a question shows as **!** on the extension's button.
 - Sites it must never touch stay out of reach.
 - The other AI gets the outcome and notes of its own tasks. It cannot see or stop the ones you started in the panel.
 - Browser tasks use the model you picked in Falling Fast.
+- With **Browser** chosen in the tray, the other AI can only use `place` set to `browser`. The rest of the tools say no, so they cannot get around that switch.
 
 ### Skill and tools
 
@@ -142,7 +143,7 @@ Tools:
 | `fallingfast_decide` | Ask the decision model typed questions about the current frame |
 | `fallingfast_point` | Hand one mouse step (`Click the "Apply" button`) to the optional pointer lane |
 | `fallingfast_stop` | Stop the planner and cancel pending commands |
-| `fallingfast_set_mode` | Switch between `dry-run`, `background`, `drive` and `guide` while idle |
+| `fallingfast_set_mode` | Switch between `dry-run`, `background`, `drive` and `guide` while idle. **Browser** is for you only |
 
 Run `fallingfast serve` with the app connected and the MCP server drives the app through the same brain. With no app connected, it captures the screen itself and runs in dry-run only.
 

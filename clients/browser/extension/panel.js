@@ -44,6 +44,7 @@ port.onMessage.addListener((s) => {
     ...(t.mine ? [] : [el("span", { className: "tag", textContent: "yours" }), el("button", { className: "quiet", textContent: "Take back", onclick: () => tell("release", { tab: t.id }) })]))));
   $("#follow").checked = s.follow;
   $("#guests").checked = s.guests;
+  $("#tray").checked = s.tray;
   $("#followHint").textContent = s.follow ? "The tab it works in comes to the front of your window." : "It works behind your own tab.";
   $("#close").disabled = !s.tabs.some((t) => t.mine);
 
@@ -145,6 +146,6 @@ $("#learning").onchange = (e) => tell("learned", { set: { on: e.target.checked }
 $("#auto").onchange = (e) => tell("learned", { set: { auto: e.target.checked } });
 $("#preview").onclick = () => { const t = state.tabs.find((x) => x.current); if (t) tell("show", { tab: t.id }); };
 $("#follow").onchange = (e) => tell("follow", { on: e.target.checked });
-$("#guests").onchange = (e) => tell("guests", { on: e.target.checked });
+for (const who of ["tray", "guests"]) $(`#${who}`).onchange = (e) => tell("outside", { who, on: e.target.checked });
 $("#close").onclick = () => tell("closeMine");
 $("#never form").addEventListener("submit", (e) => { e.preventDefault(); tell("block", { site: e.target.site.value }); e.target.reset(); });

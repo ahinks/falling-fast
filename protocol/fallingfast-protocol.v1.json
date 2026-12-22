@@ -21,7 +21,7 @@
     },
     "frame_meta_event": "media.frame.meta"
   },
-  "x-modes": ["dry-run", "background", "drive", "guide"],
+  "x-modes": ["dry-run", "background", "drive", "guide", "browser"],
   "x-default-mode": "dry-run",
   "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "learned", "handover", "acting.shared"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
@@ -76,7 +76,7 @@
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set", "learned.set", "handover.reply",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query", "learned.list", "handover.request"
+          "live.state", "live.transcript", "live.activity", "ax.query", "learned.list", "handover.request", "confirm.closed"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -108,6 +108,7 @@
         {"if": {"properties": {"type": {"const": "computer.commands"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Commands"}}}},
         {"if": {"properties": {"type": {"enum": ["computer.safety.started", "computer.safety.finished"]}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SafetyEvent"}}}},
         {"if": {"properties": {"type": {"const": "confirm.request"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmRequest"}}}},
+        {"if": {"properties": {"type": {"const": "confirm.closed"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmClosed"}}}},
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
         {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
@@ -154,8 +155,8 @@
       "properties": {
         "client": {"type": "string", "maxLength": 128},
         "displays": {"type": "array", "items": {"$ref": "#/$defs/Display"}},
-        "modes": {"type": "array", "items": {"enum": ["dry-run", "background", "drive", "guide"]}},
-        "mode": {"enum": ["dry-run", "background", "drive", "guide"]},
+        "modes": {"type": "array", "items": {"enum": ["dry-run", "background", "drive", "guide", "browser"]}},
+        "mode": {"enum": ["dry-run", "background", "drive", "guide", "browser"]},
         "input_backend": {"type": "string", "maxLength": 64},
         "target_app": {"type": ["string", "null"], "maxLength": 256},
         "capabilities": {"type": "array", "items": {"type": "string"}, "description": "From x-capabilities. acting.shared: this app runs several sessions and hands input to one of them at a time itself. Only sessions that also prove the owner token (owner_nonce, owner_proof) then hold the acting lock together, as one agent on this computer; without the proof it is ignored and the sessions exclude each other."},
@@ -233,10 +234,10 @@
     },
     "HandoverRequest": {
       "x-events": ["handover.request"], "x-direction": "brain-to-client",
-      "description": "Another AI on this computer (over MCP) has a task for the browser extension. Only to a browser session with the handover capability. The extension answers with handover.reply from the session that will do it, once that one has a tab of its own and has sent a frame of it; the brain then starts the task there.",
+      "description": "A task for the browser extension: from another AI on this computer (over MCP), or, with sender user, from the user in the app that started the brain (mode browser). again: this session did the user's last one, so the tabs it has are the place to go on. Only to a browser session with the handover capability. The extension answers with handover.reply from the session that will do it, once that one has a tab of its own and has sent a frame of it; the brain then starts the task there.",
       "type": "object", "required": ["request_id", "text"], "additionalProperties": false,
-      "properties": {"request_id": {"type": "string", "minLength": 1, "maxLength": 64}, "text": {"type": "string", "minLength": 1, "maxLength": 2000}},
-      "examples": [{"request_id": "5f0c1a2b3c4d5e6f", "text": "Find the cheapest train to Porto on Friday"}]
+      "properties": {"request_id": {"type": "string", "minLength": 1, "maxLength": 64}, "text": {"type": "string", "minLength": 1, "maxLength": 2000}, "sender": {"enum": ["user"]}, "again": {"type": "boolean"}},
+      "examples": [{"request_id": "5f0c1a2b3c4d5e6f", "text": "Find the cheapest train to Porto on Friday"}, {"request_id": "5f0c1a2b3c4d5e6f", "text": "Now sort them by price", "sender": "user", "again": true}]
     },
     "HandoverReply": {
       "x-events": ["handover.reply"], "x-direction": "client-to-brain",
@@ -494,7 +495,7 @@
         "line": {"type": "string"},
         "seq": {"type": "integer", "minimum": 0},
         "frame_seq": {"type": "integer", "minimum": 0},
-        "mode": {"enum": ["dry-run", "background", "drive", "guide"]},
+        "mode": {"enum": ["dry-run", "background", "drive", "guide", "browser"]},
         "target": {"type": "object", "required": ["x", "y"], "additionalProperties": false,
                    "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "display": {"$ref": "#/$defs/DisplayId"}}},
         "element": {"type": "object", "required": ["table", "n"], "additionalProperties": false,
@@ -540,6 +541,13 @@
         "countdown_s": {"type": "number"}
       },
       "examples": [{"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60}]
+    },
+    "ConfirmClosed": {
+      "x-events": ["confirm.closed"], "x-direction": "brain-to-client",
+      "description": "A question asked in two places was answered in one: take it down in the other. Only for a task the user started in the app and a browser helper does (mode browser), where the first answer counts.",
+      "type": "object", "required": ["confirm_id"], "additionalProperties": false,
+      "properties": {"confirm_id": {"type": "string"}},
+      "examples": [{"confirm_id": "0004"}]
     },
     "InkDraw": {
       "x-events": ["ink.draw"], "x-direction": "brain-to-client", "x-swift": "InkDraw",

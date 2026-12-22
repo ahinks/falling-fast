@@ -22,6 +22,7 @@ Item {
             "hero": [1600, 800],
             "popover": [900, 830],
             "learn": [900, 760],
+            "browser": [900, 640],
             "confirm": [1200, 640],
             "activity": [900, 600],
             "settings": [900, 1000],
@@ -150,6 +151,40 @@ Item {
             closable: true,
             instant: false,
             replay: "Replayed",
+            offer: "",
+            kept: false,
+            plan: ""
+        }
+    ]
+    readonly property var browserCards: [
+        {
+            aid: 0,
+            number: 1,
+            title: "Find a train to Porto on Friday",
+            status: "Working",
+            tone: "running",
+            detail: "Comparing two sites",
+            queued: 0,
+            busy: true,
+            closable: false,
+            instant: false,
+            replay: "",
+            offer: "",
+            kept: false,
+            plan: ""
+        },
+        {
+            aid: 1,
+            number: 2,
+            title: "Sign me up for the workshop",
+            status: "Waiting for you",
+            tone: "approval",
+            detail: "Press \"Send\"",
+            queued: 0,
+            busy: true,
+            closable: true,
+            instant: false,
+            replay: "",
             offer: "",
             kept: false,
             plan: ""
@@ -290,7 +325,7 @@ Item {
             visible: scene.name === "hero" && scene.glassShown
             x: 1170
             y: 250
-            width: 360
+            width: 392
             height: implicitHeight
             theme: looks
             mode: "background"
@@ -348,7 +383,7 @@ Item {
             visible: scene.name === "popover" && scene.glassShown
             x: 450
             y: 90
-            width: 380
+            width: 392
             height: implicitHeight
             theme: looks
             mode: "background"
@@ -376,7 +411,7 @@ Item {
             visible: scene.name === "learn" && scene.glassShown
             x: 450
             y: 40
-            width: 380
+            width: 392
             height: implicitHeight
             theme: looks
             mode: "background"
@@ -385,6 +420,33 @@ Item {
             headline: "Ready"
             headlineTone: "idle"
             cards: scene.learnCards
+        }
+    }
+
+    // Two requests at work in the browser, asked for in the tray
+    Item {
+        anchors.fill: parent
+        visible: scene.name === "browser"
+
+        AppWindow {
+            visible: scene.propsShown
+            x: 40
+            y: 60
+            width: 620
+            height: 480
+            dark: scene.dark
+        }
+        Popover {
+            visible: scene.name === "browser" && scene.glassShown
+            x: 450
+            y: 40
+            width: 392
+            height: implicitHeight
+            theme: looks
+            mode: "browser"
+            headline: "Waiting for you"
+            headlineTone: "approval"
+            cards: scene.browserCards
         }
     }
 
@@ -585,7 +647,7 @@ Item {
         Popover {
             x: 220
             y: 120
-            width: 380
+            width: 392
             height: implicitHeight
             theme: liquid
             mode: "background"
@@ -597,7 +659,7 @@ Item {
         Popover {
             x: 1000
             y: 120
-            width: 380
+            width: 392
             height: implicitHeight
             theme: smoked
             mode: "background"

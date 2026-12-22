@@ -23,7 +23,7 @@ Item {
         id: popover
         y: 300
         theme: looks
-        width: 360
+        width: 392
         mode: "dry-run"
     }
 

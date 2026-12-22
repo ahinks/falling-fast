@@ -63,7 +63,7 @@ Item {
     Popover {
         id: popover
         theme: looks
-        width: 360
+        width: 392
         height: implicitHeight
     }
 

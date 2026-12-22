@@ -295,7 +295,7 @@ impl Input for WinInput {
         match mode {
             Mode::Background => background(events, target.ok_or("no_target_app")?),
             Mode::Drive => self.drive(events, target),
-            Mode::DryRun | Mode::Guide => Err("bad_command: nothing is posted in this mode".into()),
+            Mode::DryRun | Mode::Guide | Mode::Browser => Err("bad_command: nothing is posted in this mode".into()),
         }
     }
 

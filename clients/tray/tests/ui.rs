@@ -44,6 +44,7 @@ const APP: TargetBinding = TargetBinding {
 /// `draw` circles (100, 100) and clicks (50, 60) on the last frame and is
 /// done at the next frame (`drawclear`: then sends `clear` with no frame at
 /// the next frame, and is done at the one after), `confirm` asks before "Delete 12 files" (7 s).
+/// `elsewhere` asks the same, and is answered in the browser soon after.
 /// Records each session's messages.
 struct Brain {
     url: String,
@@ -198,6 +199,12 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                     } else if title.starts_with("confirm") {
                         let ask = json!({"confirm_id": "k1", "summary": "Delete 12 files", "countdown_s": 7.0});
                         send(&mut ws, "confirm.request", ask)
+                    } else if title.starts_with("elsewhere") {
+                        let ask = json!({"confirm_id": "k2", "summary": "Delete 12 files", "countdown_s": 7.0});
+                        send(&mut ws, "confirm.request", ask).and_then(|()| {
+                            thread::sleep(Duration::from_millis(300));
+                            send(&mut ws, "confirm.closed", json!({"confirm_id": "k2"}))
+                        })
                     } else {
                         Ok(())
                     }
@@ -677,6 +684,30 @@ fn drive_and_private_refuse_each_other_where_drive_needs_the_whole_screen() {
     assert!(!h.ui.private(), "Drive stays on the whole screen");
     assert_eq!(h.ui.refusal(), Some(DRIVE_NEEDS_FULL_SCREEN));
     assert!(!DRIVE_NEEDS_FULL_SCREEN.contains('\u{2014}'));
+}
+
+/// A browser task sees tabs of its own: no frame of the screen leaves, no app
+/// is bound or asked for, and a question answered there is gone here.
+#[test]
+fn a_browser_task_sends_nothing_of_the_screen() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.ui.set_private(true);
+    assert!(h.ui.set_mode(Mode::Browser, false));
+    h.submit("elsewhere tidy up");
+    assert_eq!(h.ui.refusal(), None, "Private is about the screen");
+    h.overlay_until("the question", |o| !o.pills.is_empty());
+    h.overlay_until("answered in the browser", |o| o.pills.is_empty());
+    h.until("still at work", |c| c[0].status == "Working");
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(brain.mode_of("elsewhere tidy up").as_deref(), Some("browser"));
+    assert!(
+        brain.got("media.frame.meta").is_empty() && brain.got("ax.elements").is_empty(),
+        "nothing of the screen"
+    );
+    assert!(brain.got("confirm.reply").is_empty(), "it was answered in the browser");
+    let (_, spec) = h.opened().last().cloned().expect("opened");
+    assert_eq!(spec.target, None);
 }
 
 #[test]

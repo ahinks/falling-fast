@@ -3,6 +3,7 @@
 //   node clients/browser/tests/e2e.mjs [name...]     (needs playwright and the brain's Python)
 // BROWSER=/path/to/msedge runs another Chromium browser, HEADED=1 shows the window.
 import { spawn, execFile, execFileSync } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -22,6 +23,7 @@ const PAGES = {
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
   members: `<label>Email <input id=e type=email></label><label>Password <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p><div style="position:fixed;inset:auto 0 0 0;height:9px"></div>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
+  reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
   long: `<p>${"Top words. ".repeat(20)}</p><div style="height:3000px"></div><button onclick="document.title='found'">At the end</button>`,
 };
@@ -57,7 +59,8 @@ if (process.env.BENCH) {
   await new Promise((r) => model.once("listening", r));
   env.FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL = `http://127.0.0.1:${model.address().port}/v1`;
 }
-const brain = spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", process.env.BENCH ? "openai-compatible:stand-in" : "fake:test", "--decider", "local", "--runs-dir", runs], { env, stdio: ["ignore", "ignore", "pipe"] });
+const owner = randomBytes(32).toString("hex"); // the tray hands the brain it starts such a token
+const brain = spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", process.env.BENCH ? "openai-compatible:stand-in" : "fake:test", "--decider", "local", "--runs-dir", runs], { env: { ...env, FALLINGFAST_OWNER_TOKEN: owner }, stdio: ["ignore", "ignore", "pipe"] });
 let brainLog = "";
 brain.stderr.on("data", (d) => (brainLog += d));
 
@@ -249,7 +252,6 @@ const tests = {
     assert.ok(await panel.evaluate(() => document.querySelector("#helpers").hidden));
   },
   async "takes a task from another AI once you allow it, in tabs of its own"() {
-    PAGES.reports = `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;
     const mcp = (args) => new Promise((done) => execFile(python, ["-c", `
 import asyncio, json, sys
 from fallingfast.mcp import Bridge
@@ -290,9 +292,75 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     assert.equal((await mcp(["task_status", { id: task_id, wait_s: 5 }])).outcome, "stopped");
     await panel.evaluate(() => document.querySelector("#guests").click());
     assert.match((await hand("again")).error, /has not let other AIs/);
-    assert.equal(await alarm(), false);
+    assert.equal(await alarm(), true, "the tray may still hand it tasks");
     await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
     await until("closed", async () => !(await pills())[1]);
+  },
+  async "runs nothing that was still to come after a stop"() {
+    await start([`open "${at("map")}"`, "wait 1500\nclick 400 300"]);
+    const map = await page("map");
+    await new Promise((r) => setTimeout(r, 400));
+    await panel.evaluate(() => document.querySelector("#composer").requestSubmit()); // Stop
+    await finished();
+    const t0 = Date.now();
+    await start([`open "${at("form")}"`, 'done "next"'], "the next one");
+    await finished();
+    assert.ok(Date.now() - t0 < 1200, `the next one starts at once, not after the wait: ${Date.now() - t0} ms`);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.doesNotMatch(await map.title(), /^hit/);
+  },
+  async "takes tasks from the tray, with its panel closed too"() {
+    // The tray's side of a session in Browser mode, as clients/core sends it.
+    const got = [], nonce = randomBytes(32).toString("hex");
+    const tray = new WebSocket(`ws://127.0.0.1:${freePort}/v1/session`);
+    const send = (type, data) => tray.send(JSON.stringify({ type, id: randomBytes(8).toString("hex"), ts: 1, data }));
+    tray.onmessage = (m) => got.push(JSON.parse(m.data));
+    await new Promise((r) => (tray.onopen = r));
+    send("session.create", { client: "fallingfast-tray/0.1", modes: ["dry-run", "browser"], mode: "browser", owner_nonce: nonce, owner_proof: createHmac("sha256", owner).update("fallingfast owner app\n" + nonce).digest("hex") });
+    const all = (type) => got.filter((e) => e.type === type).map((e) => e.data);
+    const over = (n) => until(`task ${n} from the tray`, () => { const t = all("task.updated").filter((t) => t.state !== "active"); return new Set(t.map((x) => x.task_id)).size >= n && t.at(-1); });
+    const askTray = (text, ...turns) => { writeFileSync(scriptFile, turns.join("\n---\n") + "\n"); send("input.text.append", { text }); };
+    const pills = () => panel.evaluate(() => [...document.querySelectorAll("#helpers .pick")].map((b) => b.title));
+    await until("a session", () => all("session.created").length);
+    await start([`open "${at("form")}"`, 'done "mine"'], "my own request");
+    await finished();
+    askTray("which one is cheapest?", `open "${at("prices")}"`, 'done "South is cheapest"');
+    const first = await over(1);
+    assert.deepEqual([first.state, first.notes.at(-1)], ["done", "South is cheapest"]);
+    assert.equal(await frontTab(), at("yours"));
+    assert.deepEqual(await pills(), ["my own request (ready)", "which one is cheapest? (ready)"]);
+    // A follow-up goes on in the same tabs; its question is answered in the tray.
+    askTray("clear the reports", `open "${at("reports")}"`, "press #1", 'done "cleared"');
+    const asked = await until("a question in the tray", () => all("confirm.request")[0]);
+    assert.match(asked.summary, /Delete everything/);
+    await until("the same one in the panel", async () => (await pills())[1]?.endsWith("(needs you)"));
+    send("confirm.reply", { confirm_id: asked.confirm_id, approved: true });
+    await over(2);
+    assert.equal(await (await page("reports")).textContent("#out"), "deleted");
+    assert.equal((await pills()).length, 2);
+    assert.ok(!(await pills())[1].endsWith("(needs you)"));
+    assert.equal(all("computer.commands").length, 0);
+    // Stop in the tray.
+    askTray("wait there", "wait 9000", 'done "late"');
+    await until("at work", async () => (await pills())[1]?.endsWith("(working)"));
+    send("computer.input.nack", { scope: "escape", cmd_ids: [], released: [] });
+    assert.equal((await over(3)).state, "stopped");
+    await until("stopped there", async () => (await pills())[1]?.endsWith("(ready)"));
+    // With the panel closed it still takes them; switched off it does not.
+    await panel.goto("about:blank");
+    askTray("and again", `open "${at("prices")}"`, 'done "again"');
+    assert.equal((await over(4)).state, "done");
+    await panel.goto(`chrome-extension://${id}/panel.html`);
+    await you.bringToFront();
+    const off = () => panel.evaluate(() => document.querySelector("#tray").click());
+    await until("the panel", () => panel.evaluate(() => document.querySelectorAll("#helpers .pick").length === 2 && document.querySelector("#tray").checked));
+    await off();
+    askTray("once more", 'done "no"');
+    assert.match((await over(5)).notes[0], /does not take tasks from the tray/);
+    await off();
+    tray.close();
+    await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
+    await until("closed", async () => (await pills()).length < 2);
   },
   async "works in an open tab you hand over, and leaves it open"() {
     const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));

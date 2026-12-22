@@ -16,7 +16,7 @@ Item {
     Popover {
         id: popover
         theme: looks
-        width: 360
+        width: 392
     }
 
     SignalSpy {
@@ -240,6 +240,23 @@ Item {
             verify(!picker.visible);
             popover.privateMode = true;
             verify(picker.visible);
+        }
+
+        function test_a_browser_task_has_no_app_and_no_private_switch() {
+            const chip = findChild(popover, "private");
+            verify(chip.visible);
+            popover.privateMode = true;
+            popover.mode = "browser";
+            verify(!findChild(popover, "targetPicker").visible);
+            verify(!chip.visible);
+            verify(findChild(popover, "caption").text.includes("its own browser tabs"));
+        }
+
+        function test_every_mode_fits_its_segment() {
+            for (const name of ["dry-run", "guide", "background", "browser", "drive"]) {
+                const segment = findChild(popover, "mode-" + name);
+                verify(segment.width >= segment.children[1].implicitWidth + 4, name + " " + segment.width + " for " + segment.children[1].implicitWidth);
+            }
         }
 
         function test_reduce_motion_stops_the_sheen_and_breathing() {
