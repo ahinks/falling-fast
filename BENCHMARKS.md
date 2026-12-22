@@ -4,23 +4,23 @@ Except for the first section, these are the numbers of Freefall, the project Fal
 
 ## Requests it learned: with the model, then repeated
 
-Falling Fast's own numbers, from the browser extension in Chromium on 2026-12-22 (Intel Xeon 2.30 GHz, 4 cores, no graphics card). Each of four requests ran once with the model and was kept, then ran again with the same words, with other words, and on a page whose button had a new name. Three rounds, medians. **All 45 runs ended right**, judged by what the page showed.
+Falling Fast's own numbers, from the browser extension in Chromium on 2026-12-22 (Intel Xeon 2.30 GHz, 4 cores, no graphics card). Each request ran once with the model and was kept, then ran again with the same words, with other words where it has any, and on a page whose button had a new name. 3 rounds, medians. **45 of 45 runs ended right**, judged by what the page showed.
 
-The model is a stand-in that replies from a script 1.2 s after each call, the median to a first token measured below. So the call counts, the characters sent and our own time are real. The model's thinking is not, and a real model also makes mistakes the script does not.
+The model is a stand-in that replies from a script 1.2 s after each call. So the call counts, the characters sent and our own time are real. The model's thinking is not, and a real model also makes mistakes the script does not.
 
 | Request | Planning calls: first | Repeated | Characters sent: first | Repeated | Time: first | Repeated |
 |---|---:|---:|---:|---:|---:|---:|
 | Fill in a form | 3 | **0** | 10,869 | **0** | 5.2 s | **0.9 s** |
-| Search, then add to the basket | 4 | **0** | 15,247 | **0** | 5.7 s | **1.0 s** |
+| Search and add to the basket | 4 | **0** | 15,247 | **0** | 5.7 s | **1.0 s** |
 | Change a setting | 4 | **0** | 15,360 | **0** | 5.8 s | **1.0 s** |
-| Look something up and answer | 3 | **1** | 11,335 | **4,127** | 4.4 s | **2.0 s** |
+| Look something up (ends in an answer) | 3 | **1** | 11,335 | **4,127** | 4.4 s | **2.0 s** |
 
-- **Other words** ("chair" for "lamp") cost the same as the same words, within 0.1 s.
-- **A page that changed** is slower than starting fresh, 6.4 to 7.0 s, because it waits 3 s for the missing button before the model takes over. It still uses fewer calls: 2 in place of 3 or 4.
-- **Characters are not tokens.** Four characters a token is a common rule of thumb for English, not a measurement. Nothing here is a cost in dollars.
-- **Typed and spoken.** These runs are typed. A spoken request adds one speech to text call and nothing else, which a test checks (`tests/test_learned.py`).
+- **Other words** ("chair" for "lamp") take as long as the same words, within 0.1 s.
+- **A page that changed** is slower than starting fresh, 6.4 to 7.0 s, because it waits for the missing button before the model takes over. It still uses fewer calls: 2.
+- **Characters are not tokens**, and nothing here is a cost in dollars.
+- **Typed and spoken.** These runs are typed. A spoken request adds one speech to text call and nothing else, which `tests/test_learned.py` checks.
 
-Rerun: `BENCH=out.json BENCH_RUNS=3 node clients/browser/tests/e2e.mjs`. Raw: [`learned-requests.json`](benchmarks/learned-requests.json).
+Rerun: `BENCH=out.json BENCH_RUNS=3 node clients/browser/tests/e2e.mjs`. Raw: [`learned/requests.json`](benchmarks/learned/requests.json).
 
 ## Planner models on fixture tasks (partial)
 

@@ -365,12 +365,65 @@ def model_table(runs_dir: Path) -> list[str]:
     return lines
 
 
+def learned_table(runs_dir: Path) -> list[str]:
+    """Falling Fast's own: a request with the model, then repeated from what it kept."""
+    data = json.loads((runs_dir / "learned/requests.json").read_text(encoding="utf-8"))
+    runs = data["runs"]
+
+    def mid(task: str, kind: str, key: str) -> float:
+        return statistics.median(r[key] for r in runs if (r["task"], r["kind"]) == (task, kind))
+
+    tasks = list(dict.fromkeys(r["task"] for r in runs))
+    rows = []
+    for t in tasks:
+        first, again = ({k: mid(t, kind, k) for k in ("calls", "chars", "ms")} for kind in ("model", "same words"))
+        rows.append(
+            f"| {t} | {first['calls']:.0f} | **{again['calls']:.0f}** | {first['chars']:,.0f} | **{again['chars']:,.0f}** "
+            f"| {first['ms'] / 1000:.1f} s | **{again['ms'] / 1000:.1f} s** |"
+        )
+    reworded = [t for t in tasks if any(r["task"] == t and r["kind"] == "other words" for r in runs)]
+    gap = max(abs(mid(t, "other words", "ms") - mid(t, "same words", "ms")) for t in reworded)
+    changed = sorted(mid(t, "changed page", "ms") / 1000 for t in tasks)
+    calls = sorted({f"{mid(t, 'changed page', 'calls'):.0f}" for t in tasks})
+    right = sum(r["right"] for r in runs)
+    return [
+        "## Requests it learned: with the model, then repeated",
+        "",
+        f"Falling Fast's own numbers, from the browser extension in Chromium on {data['date']} ({data['machine']}). "
+        "Each request ran once with the model and was kept, then ran again with the same words, with other words "
+        "where it has any, and on a page whose button had a new name. "
+        f"{max(r['round'] for r in runs)} rounds, medians. **{right} of {len(runs)} runs ended right**, judged by "
+        "what the page showed.",
+        "",
+        f"The model is a stand-in that replies from a script {data['reply_ms'] / 1000:.1f} s after each call. So the "
+        "call counts, the characters sent and our own time are real. The model's thinking is not, and a real model "
+        "also makes mistakes the script does not.",
+        "",
+        "| Request | Planning calls: first | Repeated | Characters sent: first | Repeated | Time: first | Repeated |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+        *rows,
+        "",
+        f'- **Other words** ("chair" for "lamp") take as long as the same words, within {gap / 1000:.1f} s.',
+        f"- **A page that changed** is slower than starting fresh, {changed[0]:.1f} to {changed[-1]:.1f} s, because it "
+        "waits for the missing button before the model takes over. It still uses fewer calls: "
+        f"{' or '.join(calls)}.",
+        "- **Characters are not tokens**, and nothing here is a cost in dollars.",
+        "- **Typed and spoken.** These runs are typed. A spoken request adds one speech to text call and nothing "
+        "else, which `tests/test_learned.py` checks.",
+        "",
+        "Rerun: `BENCH=out.json BENCH_RUNS=3 node clients/browser/tests/e2e.mjs`. "
+        "Raw: [`learned/requests.json`](benchmarks/learned/requests.json).",
+    ]
+
+
 def render(runs_dir: Path = RUNS) -> str:
     lines = [
         "# Benchmarks",
         "",
-        "These are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
+        "Except for the first section, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
+        "",
+        *learned_table(runs_dir),
         "",
         *model_table(runs_dir),
         "",
