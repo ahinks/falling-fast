@@ -61,7 +61,6 @@ beside desktop tasks and beside other browser tasks.
 - **Text first.** Each turn sends the list of elements and the page's text.
   A screenshot goes along only when the page has little text (maps, canvases)
   or the planner asks for one.
-- **Only what changed** since the last turn, when that is smaller.
 - **Element numbers, not coordinates**, so a small or local text model can do
   the work. Dexter only aims a mouse, so it is not needed here.
 - **Positions only where they help.** Without a picture, only controls that read

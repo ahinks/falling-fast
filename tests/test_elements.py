@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from fallingfast.brain.prompt import build_context, system_prompt
-from fallingfast.commands import Command, LineParser, Rejected, describe_command, parse_line
+from fallingfast.commands import Command, LineParser, Rejected, describe_command, element_name, element_role, parse_line
 from fallingfast.config import Config
 from fallingfast.elements import ElementStore, ElementTable, parse_table
 from fallingfast.providers.fake import FakeProvider
@@ -505,3 +505,63 @@ def test_duplicate_numbers_reject_even_when_the_first_is_offscreen():
     with pytest.raises(ValueError):
         table(onscreen, offscreen_first)
     assert sorted(table(onscreen).elements) == [1]
+
+
+def mail_window():
+    """A mail client as a Linux client lists it: controls first, then text and
+    pictures, with the labels toolkits put inside buttons, rows and tabs."""
+    els = []
+
+    def add(role, name="", x=0, y=0, w=80, h=24, **kw):
+        els.append(dict(n=len(els) + 1, role=role, x=x, y=y, w=w, h=h, **({"title": name} if name else {}), **kw))
+
+    toolbar = ["Get Messages", "Write", "Reply", "Reply All", "Forward", "Archive", "Junk", "Delete"]
+    folders = ["Inbox", "Drafts", "Sent", "Archives", "Spam", "Trash"]
+    subjects = ["Invoice 2041", "Lunch on Friday?", "Your order has shipped", "Minutes", "Password changed", "Draft v3"]
+    for i, name in enumerate(toolbar):
+        add("button", name, x=10 + i * 100, y=10, w=90, h=32)
+    add("field", "Search messages", x=900, y=10, w=240)
+    for i, name in enumerate(folders):
+        add("row", name, x=10, y=80 + i * 28, w=200)
+    for i, name in enumerate(subjects):
+        add("row", name, x=230, y=80 + i * 28, w=900)
+    for i, name in enumerate(toolbar):
+        add("image", x=14 + i * 100, y=18, w=16, h=16)
+        add("text", name, x=34 + i * 100, y=16, w=60, h=20)
+    for i, name in enumerate(folders):
+        add("image", x=16, y=84 + i * 28, w=16, h=16)
+        add("text", name, x=40, y=82 + i * 28, w=100, h=20)
+    for i, name in enumerate(subjects):
+        add("image", x=236, y=86 + i * 28, w=12, h=12)
+        add("text", name, x=260, y=82 + i * 28, w=400, h=20)
+        add("text", f"{i + 9}:4{i}", x=1060, y=82 + i * 28, w=50, h=20)
+    add("text", "From: billing@example.com", x=230, y=300, w=400)
+    add("text", "Please pay by 4 January.", x=230, y=340, w=400)
+    add("image", "Company logo", x=230, y=380)
+    return parse_table(dict(table="mail", frame_seq=1, frame=[1280, 800], elements=els))
+
+
+def test_silent_and_repeated_text_is_left_out_of_the_prompt():
+    t = mail_window()
+    lines, full = t.lines(), t.lines(picture=False)  # without a picture nothing is dropped
+    assert len(full) == len(t) == 70 and len(lines) == 30
+    for n, el in t.elements.items():
+        listed = any(line.startswith(f"#{n} ") for line in lines)
+        if element_role(el) not in ("text", "image"):
+            assert listed, el  # every control stays
+        elif element_name(el) in ("Company logo", "From: billing@example.com", "9:40"):
+            assert listed, el  # words only that piece says stay
+    assert not any(line.endswith(" image") or " image @" in line for line in lines)
+    assert t.get(22) and parse_line("press #22", elements=t)  # still in the table
+
+
+def test_text_is_kept_unless_the_control_around_it_says_the_same():
+    button = dict(n=1, role="AXButton", title="Send", x=4, y=40, w=40, h=20)
+    inside = dict(n=2, role="AXStaticText", value="Send", x=10, y=44, w=20, h=10)
+    beside = dict(n=3, role="AXStaticText", value="Send", x=60, y=44, w=20, h=10)
+    other = dict(n=4, role="AXStaticText", value="3 unread", x=10, y=44, w=20, h=10)
+    menu = dict(n=5, role="AXImage", x=60, y=60, w=10, h=10, layer="menu")
+    group = dict(n=6, role="AXGroup", title="Totals", x=0, y=0, w=120, h=30)
+    heading = dict(n=7, role="AXStaticText", value="Totals", x=10, y=5, w=30, h=10)
+    ids = [int(line.split()[0][1:]) for line in table(button, inside, beside, other, menu, group, heading).lines()]
+    assert ids == [1, 3, 4, 5, 6, 7]

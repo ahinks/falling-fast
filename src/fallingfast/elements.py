@@ -60,6 +60,28 @@ ACTIONABLE = {
 }
 
 
+# Roles (element_role) that only show something, and the controls such a piece
+# may sit in.
+CONTENT_ROLES = {"text", "statictext", "image"}
+CONTROL_ROLES = {role[2:].lower() for role in ACTIONABLE} | {"field", "radio"}
+
+
+def _adds_nothing(el: dict, controls: list[dict]) -> bool:
+    """A piece of text or a picture the planner loses nothing without: it says
+    nothing at all, or only repeats the name of the control it sits in. The
+    element stays in the table, for the gate and for `#N`."""
+    if element_role(el) not in CONTENT_ROLES or el.get("layer"):
+        return False
+    said = {s for s in (element_name(el), el.get("value")) if s}
+    if not said:
+        return True
+    cx, cy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
+    return any(
+        said == {element_name(c)} and c["x"] <= cx < c["x"] + c["w"] and c["y"] <= cy < c["y"] + c["h"]
+        for c in controls
+    )
+
+
 def _printable_chars(text: str) -> Iterator[str]:
     for ch in text:
         if ch.isprintable():
@@ -161,10 +183,15 @@ class ElementTable:
         The point is the element's centre in the coordinate space the model
         writes (pixels or the 0-1000 grid), so it can match ids to the image.
         Without a picture (a web page read as text) only controls that read the
-        same keep it, to tell them apart: it is about 40% of the list.
+        same keep it, to tell them apart: it is about 40% of the list. With
+        one, silent and repeated text and pictures are left out (_adds_nothing).
         """
         out = []
-        for n, el in list(self.elements.items())[:limit]:
+        listed = list(self.elements.items())[:limit]
+        controls = [el for _, el in listed if element_role(el) in CONTROL_ROLES]
+        for n, el in listed:
+            if picture and _adds_nothing(el, controls):
+                continue
             cx, cy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
             if space == "norm1000":
                 cx, cy = round(cx * 1000 / max(1, self.width)), round(cy * 1000 / max(1, self.height))

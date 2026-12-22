@@ -313,7 +313,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Measure how often a local model needs the stronger one, on real tasks
 - [ ] Run a public set of tasks with real models and publish how many succeed
 - [ ] Own desktop: try everyday apps on a real computer, then learned requests there and a Windows version
-- [ ] Keep small local models to valid commands while they write
+- [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
 - [ ] Start by voice without a key (wake word), off by default
 - [ ] Hide chosen apps and secrets from every screenshot
 - [ ] Undo the last request where the app allows it

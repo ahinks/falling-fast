@@ -64,6 +64,7 @@ from ..verdict import LoopGuard
 from ..platforms import resolve_platform
 from . import until
 from .added import Added
+from .grammar import planner_grammar
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -1937,7 +1938,23 @@ class Brain:
         replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
         if replan and not self.cfg.guide:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
-        stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
+        held = {}
+        if getattr(self.provider, "takes_grammar", False):
+            # A model server here may hold the reply to what this prompt offers.
+            held["grammar"] = lambda: planner_grammar(
+                width=frame.width,
+                height=frame.height,
+                space=self.space,
+                elements=table if table else None,
+                pointer=self.pointer is not None,
+                guide=self.cfg.guide,
+                platform=self.cfg.platform,
+                app_client=self.cfg.app_client,
+                draw=self.cfg.draw,
+                browser=self.cfg.browser,
+                own_desktop=self.cfg.own_desktop,
+            )
+        stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens, **held)
         line_start: float | None = None
         stopped = False
         text_parts: list[str] = []
