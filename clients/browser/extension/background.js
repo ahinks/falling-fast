@@ -405,11 +405,26 @@ function helper(n) {
       await input.attach(tabId);
       const id = `t${table + 1}`;
       // The browser's own error page, or one it lets no script into: say so, so the task can go on.
-      const read = onPage(tabId, "read", id).catch(() => ({ url: tab.url, title: tab.title, text: "(this page did not load or cannot be read: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null }));
-      [page, image] = await Promise.all([read, Promise.race([input.picture(tabId).catch(() => null), sleep(4000).then(() => null)])]);
+      const read = () => onPage(tabId, "read", id).catch(() => ({ url: tab.url, title: tab.title, text: "(this page did not load or cannot be read: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null }));
+      const shoot = () => Promise.race([input.picture(tabId).catch(() => null), sleep(4000).then(() => null)]);
+      const spots = () => onPage(tabId, "spots").catch(() => null);
+      let was = await spots();
+      [page, image] = await Promise.all([read(), shoot()]);
+      // Where to blank is only known if nothing moved or scrolled while the
+      // picture was taken: else it is taken again, and in the end left out.
+      for (let tries = 1; image && !dialog(); tries++) {
+        const is = await spots();
+        // A frame of another site may hold a password box this script cannot place: hide all of them.
+        const framed = !!(was?.frames?.length || is?.frames?.length) && (await secretFrames(tabId));
+        const places = (p) => JSON.stringify([p.secrets, p.scrolls, framed ? p.frames : 0]);
+        if (was?.secrets && is?.secrets && (!(was.any || is.any || framed) || places(was) === places(is))) {
+          page.secrets.push(...is.secrets, ...(framed ? [...is.frames, ...page.frames] : []));
+          break;
+        }
+        if (tries === 3 || !is?.secrets) image = null; // where nothing can be asked, nothing can be blanked
+        else { was = is; image = await shoot(); }
+      }
       if (dialog()) [page, image] = [dialogPage(dialog(), tab), null]; // it opened while the page was read
-      // A frame of another site may hold a password box this script cannot place: hide all of them.
-      if (page.frames?.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
     }
     if (!page) throw new Error("the page could not be read");
     if (s.wantsFile === tabId) {

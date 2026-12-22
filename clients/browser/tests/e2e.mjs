@@ -52,6 +52,14 @@ await new Promise((r) => site.once("listening", r));
 const at = (name) => `http://127.0.0.1:${site.address().port}/${name}`;
 const freePort = await new Promise((r) => { const t = createServer().listen(0, "127.0.0.1", () => { const { port } = t.address(); t.close(() => r(port)); }); });
 
+// Fields only the user may fill, painted red: no red may be left in any picture.
+const RED = `type=password value=hunter2 style="width:400px;height:60px;background:#f00;border:0"`;
+const away = (name) => at(name).replace("127.0.0.1", "localhost"); // the same server, as another site
+Object.assign(PAGES, {
+  moving: `<style>@keyframes m{to{transform:translateY(500px)}} input{animation:m .2s linear infinite alternate}</style><input ${RED}><p>${"Words. ".repeat(20)}</p>`,
+  rolling: `<div style="height:600px"></div><input ${RED}><div style="height:900px"></div><p>${"Words. ".repeat(20)}</p><script>let y = 0; (function roll() { scrollTo(0, (y = (y + 37) % 600)); requestAnimationFrame(roll); })()</script>`,
+});
+
 const env = { PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
 mkdirSync(join(home, ".config/chromium"), { recursive: true });
 execFileSync(python, ["-m", "fallingfast", "browser", "install"], { env });
@@ -130,6 +138,35 @@ const blackAt = async (x, y) => {
   }, [x, y]);
   assert.ok(rgb.every((v) => Math.abs(v - 119) < 8), `not blacked out: ${rgb}`);
 };
+// Every picture the panel is shown from now on, and how much red the reddest one has.
+const watchPictures = () => panel.evaluate(() => {
+  window.seen = new Set();
+  window.watcher?.disconnect();
+  (window.watcher = new MutationObserver(() => { const src = document.querySelector("#preview img")?.src; if (src) window.seen.add(src); })).observe(document.querySelector("#preview"), { subtree: true, childList: true, attributes: true });
+});
+const reddest = () => panel.evaluate(async () => {
+  const out = { pictures: window.seen.size, red: 0 };
+  for (const src of window.seen) {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+    c.drawImage(img, 0, 0);
+    const d = c.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 90 && d[i + 2] < 90) n++;
+    out.red = Math.max(out.red, n);
+  }
+  return out;
+});
+async function noRed(name, turns = 4) {
+  await watchPictures();
+  await start([`open "${at(name)}"`, ...Array(turns).fill("wait 150"), 'done "seen"']);
+  await finished();
+  const { pictures, red } = await reddest();
+  assert.ok(pictures > 1, "pictures were taken");
+  assert.ok(red < 40, `${name}: ${red} red pixels of a secret field in a picture`);
+}
 const handOver = async (name) => {
   await panel.evaluate(() => (document.querySelector("#mine").open = true));
   const box = await until("your tab in the list", () => panel.$(`#mine li:has-text("${name}") input`));
@@ -157,6 +194,8 @@ const tests = {
     await you.goto(at("yours"));
     assert.deepEqual([tabs, after], [["mine"], ["mine", "prices"]]);
   },
+  async "hides a secret field that moves while the picture is taken"() { await noRed("moving"); },
+  async "hides a secret field on a page that scrolls while the picture is taken"() { await noRed("rolling"); },
   async "works in a tab behind yours while you type"() {
     await you.focus("#notes");
     await start([`open "${at("form")}"`, 'type #1 "Ada Lovelace"\ntype #2 "Paris"\ntype #3 "Large"\npress #4', 'done "greeted"']);
