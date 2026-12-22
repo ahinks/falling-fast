@@ -23,7 +23,22 @@ mod ffi {
         #[namespace = "fallingfast"]
         #[cxx_name = "copyToClipboard"]
         fn copy_to_clipboard(text: &QString, clear_after_ms: i32);
+        /// The text on the clipboard, or nothing. GUI thread only.
+        #[namespace = "fallingfast"]
+        #[cxx_name = "clipboardText"]
+        fn clipboard_text() -> QString;
     }
 }
 
 pub use ffi::{copy_to_clipboard, new_application};
+
+/// The clipboard for jobs on copied text (`ui::Clip`).
+pub fn clip(put: Option<String>) -> String {
+    match put {
+        Some(text) => {
+            copy_to_clipboard(&ffi::QString::from(text.as_str()), 0);
+            text
+        }
+        None => ffi::clipboard_text().to_string(),
+    }
+}

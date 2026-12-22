@@ -11,6 +11,7 @@ pub mod bench;
 pub mod brain;
 pub mod capture;
 pub mod coordinator;
+pub mod copied;
 pub mod cue;
 pub mod desks;
 // As for `overlay`.

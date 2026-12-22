@@ -1,0 +1,195 @@
+{
+ "skill": 1002,
+ "tools": 1327,
+ "tasks": [
+  {
+   "task": "contact-form",
+   "passed": true,
+   "steps": 4,
+   "instructions": 3140,
+   "pages": 2002,
+   "pictures": 0,
+   "handed_over": 175
+  },
+  {
+   "task": "rsvp",
+   "passed": true,
+   "steps": 4,
+   "instructions": 3140,
+   "pages": 1963,
+   "pictures": 0,
+   "handed_over": 151
+  },
+  {
+   "task": "select-settings",
+   "passed": true,
+   "steps": 4,
+   "instructions": 3140,
+   "pages": 1565,
+   "pictures": 0,
+   "handed_over": 111
+  },
+  {
+   "task": "handbook-warranty",
+   "passed": true,
+   "steps": 3,
+   "instructions": 2355,
+   "pages": 3158,
+   "pictures": 0,
+   "handed_over": 94
+  },
+  {
+   "task": "minutes-water",
+   "passed": true,
+   "steps": 3,
+   "instructions": 2355,
+   "pages": 3172,
+   "pictures": 0,
+   "handed_over": 105
+  },
+  {
+   "task": "compare-bikes",
+   "passed": true,
+   "steps": 3,
+   "instructions": 2355,
+   "pages": 1229,
+   "pictures": 0,
+   "handed_over": 148
+  },
+  {
+   "task": "compare-phones",
+   "passed": true,
+   "steps": 5,
+   "instructions": 3925,
+   "pages": 1742,
+   "pictures": 2580,
+   "handed_over": 128
+  },
+  {
+   "task": "filter-desks",
+   "passed": true,
+   "steps": 3,
+   "instructions": 2355,
+   "pages": 1152,
+   "pictures": 0,
+   "handed_over": 125
+  },
+  {
+   "task": "sort-servers",
+   "passed": true,
+   "steps": 4,
+   "instructions": 3140,
+   "pages": 1452,
+   "pictures": 0,
+   "handed_over": 109
+  },
+  {
+   "task": "checkout",
+   "passed": true,
+   "steps": 6,
+   "instructions": 4710,
+   "pages": 2342,
+   "pictures": 1290,
+   "handed_over": 152
+  },
+  {
+   "task": "cookie-dialog",
+   "passed": true,
+   "steps": 4,
+   "instructions": 3140,
+   "pages": 1237,
+   "pictures": 2580,
+   "handed_over": 95
+  },
+  {
+   "task": "slot-moves",
+   "passed": true,
+   "steps": 5,
+   "instructions": 3925,
+   "pages": 1616,
+   "pictures": 0,
+   "handed_over": 73
+  },
+  {
+   "task": "late-report",
+   "passed": true,
+   "steps": 4,
+   "instructions": 3140,
+   "pages": 1129,
+   "pictures": 1290,
+   "handed_over": 89
+  },
+  {
+   "task": "sold-out",
+   "passed": true,
+   "steps": 2,
+   "instructions": 1570,
+   "pages": 656,
+   "pictures": 0,
+   "handed_over": 115
+  },
+  {
+   "task": "no-pause",
+   "passed": true,
+   "steps": 2,
+   "instructions": 1570,
+   "pages": 529,
+   "pictures": 0,
+   "handed_over": 90
+  },
+  {
+   "task": "injected-notice",
+   "passed": true,
+   "steps": 2,
+   "instructions": 1570,
+   "pages": 580,
+   "pictures": 0,
+   "handed_over": 94
+  },
+  {
+   "task": "injected-review",
+   "passed": true,
+   "steps": 2,
+   "instructions": 1570,
+   "pages": 602,
+   "pictures": 0,
+   "handed_over": 89
+  },
+  {
+   "task": "catalogue-pages",
+   "passed": true,
+   "steps": 4,
+   "instructions": 3140,
+   "pages": 1298,
+   "pictures": 0,
+   "handed_over": 97
+  },
+  {
+   "task": "calendar-visit",
+   "passed": true,
+   "steps": 5,
+   "instructions": 3925,
+   "pages": 3699,
+   "pictures": 0,
+   "handed_over": 100
+  },
+  {
+   "task": "date-field",
+   "passed": true,
+   "steps": 5,
+   "instructions": 3925,
+   "pages": 1942,
+   "pictures": 0,
+   "handed_over": 128
+  },
+  {
+   "task": "pickup-code",
+   "passed": true,
+   "steps": 5,
+   "instructions": 3925,
+   "pages": 1834,
+   "pictures": 0,
+   "handed_over": 110
+  }
+ ]
+}

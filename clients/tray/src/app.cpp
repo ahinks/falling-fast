@@ -37,6 +37,12 @@ std::unique_ptr<QGuiApplication> trayApplicationNew(const rust::Vec<rust::String
   return app;
 }
 
+QString clipboardText()
+{
+  auto* clipboard = QGuiApplication::clipboard();
+  return clipboard ? clipboard->text() : QString();
+}
+
 void copyToClipboard(const QString& text, int clearAfterMs)
 {
   auto* clipboard = QGuiApplication::clipboard();

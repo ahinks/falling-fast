@@ -17,4 +17,8 @@ std::unique_ptr<QGuiApplication> trayApplicationNew(const rust::Vec<rust::String
 // it still holds that text, and nothing else keeps it.
 void copyToClipboard(const QString& text, int clearAfterMs);
 
+// The text on the clipboard; empty when there is none. On Wayland an app sees
+// it only while one of its windows has the keyboard.
+QString clipboardText();
+
 }

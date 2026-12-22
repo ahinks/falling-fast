@@ -924,6 +924,31 @@ fn opening_an_app_by_name_needs_no_brain_and_chooses_it() {
 }
 
 #[test]
+fn jobs_on_copied_text_need_no_brain_and_stay_here() {
+    static CLIP: Mutex<String> = Mutex::new(String::new());
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.ui.set_clip(|put| {
+        let mut clip = CLIP.lock().unwrap();
+        if let Some(text) = put {
+            *clip = text;
+        }
+        clip.clone()
+    });
+    h.submit("add up what I copied");
+    h.until("dry run: a request", |c| c[0].status == "Done");
+    assert_eq!(brain.requests().len(), 1);
+    assert!(h.ui.set_mode(Mode::Background, false));
+    h.submit("add up what I copied");
+    assert!(h.ui.refusal().unwrap().starts_with("I see no text"));
+    *CLIP.lock().unwrap() = "1,200\n34.5".into();
+    h.submit("Add up what I copied.");
+    assert_eq!(h.ui.refusal(), Some("The sum of 2 numbers is 1,234.5. It is copied."));
+    assert_eq!(*CLIP.lock().unwrap(), "1234.5");
+    assert_eq!(brain.requests().len(), 1, "nothing went to the brain");
+}
+
+#[test]
 fn private_mode_without_an_app_is_refused() {
     let brain = Brain::start();
     let mut h = Harness::new(&brain.url, Mode::DryRun);

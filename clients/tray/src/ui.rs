@@ -57,6 +57,9 @@ const OPEN_LOOKS: usize = 20;
 /// Opens an app or folder by its exact name (`platform::open`).
 pub type Open = Box<dyn FnMut(&str) -> Result<Option<Opened>, String> + Send>;
 
+/// Reads the clipboard's text (None), or puts text on it. GUI thread only.
+pub type Clip = fn(Option<String>) -> String;
+
 /// Private mode sees only the chosen app; without one nothing runs.
 pub const NO_APP_CHOSEN: &str = "Choose an app for Private mode first.";
 /// The app's own answer to "can you hear me" while the assistant is busy.
@@ -378,6 +381,9 @@ pub struct Assistants {
     awaiting: Vec<AssistantId>,
     /// Starts what "open Kate" names, without a model; None: the brain gets it.
     open: Option<Open>,
+    /// For jobs on copied text (`copied`), done without a model; None: the
+    /// brain gets the request.
+    clip: Option<Clip>,
     /// An app just opened to work in, until its window is found.
     opened: Option<Opened>,
     /// Drive acts through the whole screen's sharing session (Wayland), so
@@ -437,6 +443,7 @@ impl Assistants {
             voice: Voice::none(),
             awaiting: Vec::new(),
             open: None,
+            clip: None,
             opened: None,
             drive_needs_full_screen: false,
             own_desktop: false,
@@ -508,7 +515,7 @@ impl Assistants {
             return None;
         }
         self.refusal = None;
-        if self.part.is_none() && self.open_by_name(text, aloud) {
+        if self.part.is_none() && (self.on_copied(text, aloud) || self.open_by_name(text, aloud)) {
             return None;
         }
         if self.needs_app(self.mode) {
@@ -590,16 +597,40 @@ impl Assistants {
         std::mem::take(&mut self.asked_part)
     }
 
+    /// "add up what I copied": done here, from the clipboard and back to it,
+    /// while the selected assistant is free. The text goes nowhere else.
+    fn on_copied(&mut self, text: &str, aloud: bool) -> bool {
+        let (Some(clip), Some(job)) = (self.clip, crate::copied::asked(text)) else {
+            return false;
+        };
+        if self.mode == Mode::DryRun || self.selected_busy() {
+            return false;
+        }
+        match crate::copied::run(job, &clip(None)) {
+            Ok(done) => {
+                if let Some(copy) = done.copy {
+                    clip(Some(copy));
+                }
+                self.refuse_aloud(&done.say, aloud);
+            }
+            Err(why) => self.refuse_aloud(&why, aloud),
+        }
+        true
+    }
+
+    /// The assistant the next words go to is working.
+    fn selected_busy(&self) -> bool {
+        self.coordinator
+            .assistant(self.coordinator.selected())
+            .is_some_and(|a| a.is_busy())
+    }
+
     /// "open Kate", said by the person while the selected assistant is free,
     /// in a mode that acts on their desktop: opened here, as from the menu.
     /// Any other words, and names nothing has, are a request like any other.
     fn open_by_name(&mut self, text: &str, aloud: bool) -> bool {
         let acts = self.mode == Mode::Drive || (self.mode == Mode::Background && !self.own_desktop);
-        let busy = self
-            .coordinator
-            .assistant(self.coordinator.selected())
-            .is_some_and(|a| a.is_busy());
-        let (true, false, Some(name)) = (acts, busy, cue::opens(text)) else {
+        let (true, false, Some(name)) = (acts, self.selected_busy(), cue::opens(text)) else {
             return false;
         };
         let Some(open) = &mut self.open else { return false };
@@ -619,6 +650,11 @@ impl Assistants {
     /// How "open Kate" opens things (the app gives the platform's).
     pub fn set_open(&mut self, open: Open) {
         self.open = Some(open);
+    }
+
+    /// The clipboard for jobs on copied text (the app gives Qt's).
+    pub fn set_clip(&mut self, clip: Clip) {
+        self.clip = Some(clip);
     }
 
     /// An app that was just opened to work in: find its window, then

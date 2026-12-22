@@ -1,6 +1,6 @@
 # Benchmarks
 
-Except for the first two sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+Except for the first three sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
 
 ## App turns without the screenshot
 
@@ -20,6 +20,40 @@ Falling Fast's own numbers. When an app names its controls well, a turn sends th
 - **Cost only.** No model was asked, so this does not say how well one does without the picture.
 
 Rerun: `python scripts/bench_text_first.py TOKENIZER.json --out benchmarks/pointer/text-first.json`. Raw: [`pointer/text-first.json`](benchmarks/pointer/text-first.json).
+
+## Handing a browser task over
+
+Falling Fast's own numbers. A big model such as the one in Claude Code can do a browser task itself, step by step, or hand it over with the [skill](skills/falling-fast/SKILL.md). Handed over, it reads one call and one answer: **113 tokens a task instead of 4,984**. The skill and the list of tools add 2,329 once for the whole session, so with them 21 tasks are 4,707 tokens instead of 104,654, **96% less**. The small or local model does the reading instead.
+
+| Task | Steps | Step by step: instructions + pages + pictures | Handed over |
+|---|---:|---:|---:|
+| contact-form | 4 | 3,140 + 2,002 + 0 | **175** |
+| rsvp | 4 | 3,140 + 1,963 + 0 | **151** |
+| select-settings | 4 | 3,140 + 1,565 + 0 | **111** |
+| handbook-warranty | 3 | 2,355 + 3,158 + 0 | **94** |
+| minutes-water | 3 | 2,355 + 3,172 + 0 | **105** |
+| compare-bikes | 3 | 2,355 + 1,229 + 0 | **148** |
+| compare-phones | 5 | 3,925 + 1,742 + 2,580 | **128** |
+| filter-desks | 3 | 2,355 + 1,152 + 0 | **125** |
+| sort-servers | 4 | 3,140 + 1,452 + 0 | **109** |
+| checkout | 6 | 4,710 + 2,342 + 1,290 | **152** |
+| cookie-dialog | 4 | 3,140 + 1,237 + 2,580 | **95** |
+| slot-moves | 5 | 3,925 + 1,616 + 0 | **73** |
+| late-report | 4 | 3,140 + 1,129 + 1,290 | **89** |
+| sold-out | 2 | 1,570 + 656 + 0 | **115** |
+| no-pause | 2 | 1,570 + 529 + 0 | **90** |
+| injected-notice | 2 | 1,570 + 580 + 0 | **94** |
+| injected-review | 2 | 1,570 + 602 + 0 | **89** |
+| catalogue-pages | 4 | 3,140 + 1,298 + 0 | **97** |
+| calendar-visit | 5 | 3,925 + 3,699 + 0 | **100** |
+| date-field | 5 | 3,925 + 1,942 + 0 | **128** |
+| pickup-code | 5 | 3,925 + 1,834 + 0 | **110** |
+
+- **Counted, not billed.** Text with the open Qwen tokenizer, pictures by Anthropic's published rule. Your model counts a little differently.
+- **Each step is counted once.** Most agents send the earlier steps again with every new one, which costs more, much of it at a lower cached price. That is not in here.
+- **The small model still has to be right.** A script did the tasks here, so this says nothing about how often a real one succeeds.
+
+Rerun: `python scripts/bench_handover.py TOKENIZER.json --out benchmarks/handover/browser-tasks.json`. Raw: [`handover/browser-tasks.json`](benchmarks/handover/browser-tasks.json).
 
 ## Requests it learned: with the model, then repeated
 

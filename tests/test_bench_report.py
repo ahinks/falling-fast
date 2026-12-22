@@ -60,6 +60,7 @@ def test_a_run_file_change_shows_on_the_page(report, tmp_path):
     shutil.copytree(report.RUNS / "models", tmp_path / "models")
     shutil.copytree(report.RUNS / "learned", tmp_path / "learned")
     shutil.copytree(report.RUNS / "pointer", tmp_path / "pointer")
+    shutil.copytree(report.RUNS / "handover", tmp_path / "handover")
     for p in report.RUNS.glob("*.json"):
         (tmp_path / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
     data = json.loads((tmp_path / "speed-baseline.json").read_text(encoding="utf-8"))

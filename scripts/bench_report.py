@@ -460,6 +460,42 @@ def text_first_table(runs_dir: Path) -> list[str]:
     ]
 
 
+def handover_table(runs_dir: Path) -> list[str]:
+    """What a big model reads when it hands a browser task over, and when it does not."""
+    data = json.loads((runs_dir / "handover/browser-tasks.json").read_text(encoding="utf-8"))
+    tasks, once = data["tasks"], data["skill"] + data["tools"]
+    reads = [t["instructions"] + t["pages"] + t["pictures"] for t in tasks]
+    direct, handed = sum(reads), sum(t["handed_over"] for t in tasks)
+    rows = [
+        f"| {t['task']} | {t['steps']} | {t['instructions']:,} + {t['pages']:,} + {t['pictures']:,} | **{t['handed_over']:,}** |"
+        for t in tasks
+    ]
+    return [
+        "## Handing a browser task over",
+        "",
+        "Falling Fast's own numbers. A big model such as the one in Claude Code can do a browser task itself, step by "
+        "step, or hand it over with the [skill](skills/falling-fast/SKILL.md). Handed over, it reads one call and one "
+        f"answer: **{handed / len(tasks):,.0f} tokens a task instead of {direct / len(tasks):,.0f}**. The skill and the "
+        f"list of tools add {once:,} once for the whole session, so with them {len(tasks)} tasks are {handed + once:,} "
+        f"tokens instead of {direct:,}, **{1 - (handed + once) / direct:.0%} less**. The small or local model does the "
+        "reading instead.",
+        "",
+        "| Task | Steps | Step by step: instructions + pages + pictures | Handed over |",
+        "|---|---:|---:|---:|",
+        *rows,
+        "",
+        "- **Counted, not billed.** Text with the open Qwen tokenizer, pictures by Anthropic's published rule. Your "
+        "model counts a little differently.",
+        "- **Each step is counted once.** Most agents send the earlier steps again with every new one, which costs more, "
+        "much of it at a lower cached price. That is not in here.",
+        "- **The small model still has to be right.** A script did the tasks here, so this says nothing about how often "
+        "a real one succeeds.",
+        "",
+        "Rerun: `python scripts/bench_handover.py TOKENIZER.json --out benchmarks/handover/browser-tasks.json`. Raw: "
+        "[`handover/browser-tasks.json`](benchmarks/handover/browser-tasks.json).",
+    ]
+
+
 def task_scores(runs_dir: Path) -> list[str]:
     """Falling Fast's own: tasks a model finished (scripts/bench_tasks.py).
     Nothing without a results file of a real model in benchmarks/scores/."""
@@ -507,10 +543,12 @@ def render(runs_dir: Path = RUNS) -> str:
     lines = [
         "# Benchmarks",
         "",
-        f"Except for the first {'three' if scores else 'two'} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
+        f"Except for the first {'four' if scores else 'three'} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
         "",
         *text_first_table(runs_dir),
+        "",
+        *handover_table(runs_dir),
         "",
         *learned_table(runs_dir),
         "",

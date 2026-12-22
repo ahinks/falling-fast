@@ -98,6 +98,27 @@ In the tray, press the button with four corners in the ask field and drag a box 
 - **The popover closes for a moment** when you send, so that it is not in the picture. On Windows it never is.
 - **Not in Browser mode or on a desktop of its own**: those do not work from your screen. On Wayland it needs a desktop with the layer shell, such as KDE Plasma. GNOME has none.
 
+## Work on what you copied
+
+Copy something, open Falling Fast and say or type one of these. It happens on your computer with no model, and the result goes back on the clipboard.
+
+| Say | You get |
+|---|---|
+| `add up what I copied` | The sum. A header or other words are left out, and it says how many |
+| `average of the copied numbers` | The average |
+| `tidy the copied JSON` | The same JSON, indented. Order and digits stay |
+| `turn the copied table into CSV` | Rows from a spreadsheet, a web page or Markdown |
+| `sort the copied lines` | A to Z |
+| `remove duplicates from the copied list` | Each line once |
+| `make the copied text uppercase` | Upper case, or `lowercase` |
+| `count the clipboard` | Words, characters and lines. The clipboard stays as it is |
+
+- `what I copied` and `the clipboard` work in all of them.
+- It must be the whole request. "Add up what I copied and email it" goes to your model as usual.
+- On Wayland an app can read the clipboard only while its window is in use, so ask with the Falling Fast window open.
+- `1,234` is read as one thousand two hundred thirty four, and `1.234` as a little over one.
+- In Dry-run it does not run, and while a task works the words go to that task.
+
 ## Later, or when something happens
 
 You can ask for something at a time, or ask to be told about something on screen. No model is called while it waits, and Falling Fast has to be running.

@@ -227,6 +227,7 @@ fn start(
     assistants.set_desks(desks.clone());
     if backends == Backends::Real {
         assistants.set_open(Box::new(platform::open));
+        assistants.set_clip(crate::app::clip);
     }
     let brain = Arc::new(Mutex::new(brain));
     Ok(Started {
