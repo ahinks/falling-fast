@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use fallingfast_client_core::backend::{Capture, Frame};
-use fallingfast_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
+use fallingfast_client_core::privacy::{CapturePlan, HideFilter, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::DisplayInfo;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
@@ -253,6 +253,8 @@ pub struct WinCapture {
     streams: HashMap<isize, Stream>,
     /// Private mode: the bound app instance. None: full screen only.
     target: Option<TargetBinding>,
+    /// Where the apps to hide were.
+    hider: HideFilter,
 }
 
 impl WinCapture {
@@ -277,6 +279,7 @@ impl WinCapture {
             monitors,
             streams: HashMap::new(),
             target,
+            hider: HideFilter::default(),
         })
     }
 
@@ -388,9 +391,20 @@ impl Capture for WinCapture {
 
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         let Some(keep) = &plan.keep else {
-            // Full screen: the monitor, cropped to the plan's region.
-            let (img, rect) = self.monitor_stream(display)?;
-            let img = frame::crop(img, [rect[0] as f64, rect[1] as f64], plan.region)?;
+            // Full screen: the monitor, cropped to the plan's region, with
+            // the apps to hide painted black.
+            let mut hider = std::mem::take(&mut self.hider);
+            let grabbed = hider.grab(
+                &plan.hide,
+                || probe::stacked(&plan.hide),
+                || {
+                    let (img, rect) = self.monitor_stream(display)?;
+                    frame::crop(img, [rect[0] as f64, rect[1] as f64], plan.region)
+                },
+            );
+            self.hider = hider;
+            let (mut img, hidden) = grabbed?;
+            frame::blacken(&mut img, [plan.region[0], plan.region[1]], &hidden);
             return self.encode(img, None);
         };
         // Private mode: only the bound instance's own windows, each from its

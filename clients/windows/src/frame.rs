@@ -87,6 +87,23 @@ pub fn crop(src: &Bgra, origin: [f64; 2], region: [f64; 4]) -> Result<Bgra, Stri
     })
 }
 
+/// Paint global `rects` black on a frame whose top-left pixel is at global
+/// `origin`, edges rounded outward.
+pub fn blacken(img: &mut Bgra, origin: [f64; 2], rects: &[[f64; 4]]) {
+    for r in rects {
+        let local = [r[0] - origin[0], r[1] - origin[1], r[2], r[3]];
+        let Some([x, y, w, h]) = clamp_rect(local, img.width, img.height) else {
+            continue;
+        };
+        for row in y..y + h {
+            let start = (row as usize * img.width as usize + x as usize) * 4;
+            for px in img.data[start..start + w as usize * 4].chunks_exact_mut(4) {
+                px[..3].fill(0);
+            }
+        }
+    }
+}
+
 /// One captured window of the target: its pixels and where they sit
 /// (global pixels, top-left), and the parts of it the plan keeps.
 pub struct Layer<'a> {
@@ -230,6 +247,24 @@ pub fn capture_unavailable(session: Option<u32>, supported: Result<bool, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blackens_global_rects_and_keeps_the_frame_opaque() {
+        let mut img = Bgra {
+            width: 4,
+            height: 4,
+            data: vec![255; 64],
+        };
+        // The frame starts at [-10, 0]; fractions round outward.
+        blacken(
+            &mut img,
+            [-10.0, 0.0],
+            &[[-8.5, 1.5, 1.0, 1.0], [-7.0, -5.0, 90.0, 6.0]],
+        );
+        let dark: Vec<u32> = (0..16).filter(|i| img.px(i % 4, i / 4)[0] == 0).collect();
+        assert_eq!(dark, vec![3, 5, 6, 9, 10]);
+        assert!(img.data.chunks(4).all(|p| p[3] == 255));
+    }
 
     #[test]
     fn capture_in_session_zero_names_the_session_not_the_windows_version() {
