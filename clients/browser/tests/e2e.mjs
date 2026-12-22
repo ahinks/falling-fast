@@ -22,6 +22,15 @@ const PAGES = {
   prices: `<h2>Prices</h2><table><tr><th>Shop<th>Price<tr><td>North<td>12<tr><td>South<td>9</table><p>${"Plenty of ordinary words here. ".repeat(8)}</p>`,
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
   members: `<label>Email <input id=e type=email></label><label>Password <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p><div style="position:fixed;inset:auto 0 0 0;height:9px"></div>`,
+  late: `<button onclick="document.title='pressed'">Harmless</button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>out.textContent=confirm('Delete every report?')?'deleted':'kept',1500)</script>`,
+  icon: `<button id=b title="Archive" style="width:30px;height:30px" onclick="out.textContent=b.title"></button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>b.title="Delete",1500)</script>`,
+  framed: `<iframe style="width:400px;height:200px" srcdoc="<button onclick=&quot;parent.document.querySelector('#out').textContent='harmless'&quot;>Harmless</button>"></iframe><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;left:0;top:0;width:500px;height:400px;background:#fff"><button style="width:100%;height:100%" onclick="out.textContent='deleted'">Delete everything</button></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
+  covered: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;inset:0"></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
+  date: `<label>Day <input type=date id=d></label><p>${"Words. ".repeat(20)}</p>`,
+  door: `<label>Secret word <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p>`,
+  numbers: `<body style="margin:0"><input autocomplete="billing cc-number" value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0">`,
+  shadowed: `<body style="margin:0"><div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML='<input autocomplete=cc-number value=4111111111111111 style="width:500px;height:100px;font-size:40px;border:0">'</script>`,
+  wrapped: `<body style="margin:0"><div onclick="" style="width:600px;height:300px"><input autocomplete=cc-number value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0"></div>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -97,6 +106,17 @@ const finished = () => until("finished", () => panel.evaluate(() => document.que
 const clear = async () => { await panel.evaluate(() => document.querySelector("#close").click()); await until("tabs closed", () => ctx.pages().length === 2); };
 const answer = async (yes) => { await until("a question", () => panel.evaluate(() => !document.querySelector("#ask").hidden)); const text = await panel.evaluate(() => document.querySelector("#ask p").textContent); await panel.evaluate((y) => document.querySelector(y ? "#yes" : "#no").click(), yes); return text; };
 
+// The panel's picture is grey where a field only the user may fill is.
+const blackAt = async (x, y) => {
+  const rgb = await panel.evaluate(async ([x, y]) => {
+    const img = document.querySelector("#preview img");
+    await img.decode();
+    const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+    c.drawImage(img, 0, 0);
+    return [...c.getImageData(x, y, 1, 1).data.slice(0, 3)];
+  }, [x, y]);
+  assert.ok(rgb.every((v) => Math.abs(v - 119) < 8), `not blacked out: ${rgb}`);
+};
 const tests = {
   async "works in a tab behind yours while you type"() {
     await you.focus("#notes");
@@ -428,6 +448,113 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     assert.ok(!ctx.pages().some((p) => p.url().startsWith(at("form"))));
     await panel.evaluate(() => document.querySelector("#never ul button").click());
+  },
+  async "never answers a box it has not seen"() {
+    const before = logged().length;
+    await start([`open "${at("late")}"`, "wait 2500\npress #1", 'say "A box came up."']);
+    await finished();
+    assert.notEqual(await (await page("late")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
+    assert.match(JSON.stringify(logged().slice(before).filter((e) => e.context).at(-1)), /The page shows a box/);
+  },
+  async "does not press a button that took another name"() {
+    await start([`open "${at("icon")}"`, "wait 2500\npress #1", 'say "It changed."']);
+    await finished();
+    assert.equal(await (await page("icon")).textContent("#out"), "");
+  },
+  async "does not press what covers an embedded page"() {
+    await start([`open "${at("framed")}"`, "wait 2500\npress #1", 'say "Covered."']);
+    await finished();
+    assert.notEqual(await (await page("framed")).textContent("#out"), "deleted");
+  },
+  async "only focuses what it was told to focus, covered or not"() {
+    await start([`open "${at("covered")}"`, "wait 2500\nfocus #1", 'done "focused"']);
+    await finished();
+    assert.equal(await (await page("covered")).textContent("#out"), "");
+  },
+  async "fills a date field"() {
+    await start([`open "${at("date")}"`, 'type #1 "the fifth of March"', 'type #1 "2027-03-05"', 'done "set"']);
+    await answer(true); // typing into such a field asks first
+    await finished();
+    assert.equal(await (await page("date")).inputValue("#d"), "2027-03-05");
+  },
+  async "never pastes into a password field"() {
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await you.bringToFront();
+    await you.evaluate(() => navigator.clipboard.writeText("from the clipboard"));
+    await start([`open "${at("door")}"`, "press tab\npress control+a\npress control+v", 'say "Please sign in yourself."']);
+    await finished();
+    assert.equal(await (await page("door")).inputValue("#pw"), "hunter2");
+  },
+  async "blacks out a card field of another site's frame"() {
+    PAGES.around = `<iframe src="${at("numbers").replace("127.0.0.1", "localhost")}" style="width:600px;height:300px;border:0;display:block;position:fixed;left:0;top:0"></iframe>`;
+    await start([`open "${at("around")}"`, 'say "Over to you."']);
+    await finished();
+    await blackAt(300, 150);
+  },
+  async "blacks out a card field inside a shadow root of another site's frame"() {
+    PAGES.around2 = `<iframe src="${at("shadowed").replace("127.0.0.1", "localhost")}" style="width:600px;height:300px;border:0;display:block;position:fixed;left:0;top:0"></iframe>`;
+    await start([`open "${at("around2")}"`, 'say "Over to you."']);
+    await finished();
+    await blackAt(300, 150);
+  },
+  async "never types into a password field of another site's frame"() {
+    PAGES.outer = `<iframe src="${at("door").replace("127.0.0.1", "localhost")}" style="width:600px;height:300px;border:0;display:block;position:fixed;left:0;top:0"></iframe>`;
+    await start([`open "${at("outer")}"`, "press tab\ntype \"secret\"", 'say "Please sign in yourself."']);
+    await finished();
+    const frame = (await page("outer")).frames().find((f) => f.url().includes("door"));
+    assert.equal(await frame.inputValue("#pw"), "hunter2");
+  },
+  async "blacks out a card field inside a clickable box"() {
+    await start([`open "${at("wrapped")}"`, 'say "Over to you."']);
+    await finished();
+    await blackAt(250, 120);
+  },
+  async "goes on after a page that would not load"() {
+    await start([`open "http://127.0.0.1:1/x"`, 'done "it is down"']);
+    await finished();
+    await start([`open "${at("prices")}"`, 'done "next"'], "the next request");
+    await finished();
+    assert.match((await said()).at(-1), /^done: next/);
+  },
+  async "keeps off a blocked site however it is written"() {
+    await panel.evaluate(() => { const f = document.querySelector("#never form"); f.site.value = "localhost"; f.requestSubmit(); });
+    await until("listed", () => panel.evaluate(() => document.querySelectorAll("#never ul li").length === 1));
+    await start([`open "${at("prices").replace("127.0.0.1", "localhost.")}"`, 'say "I may not use that site."'], "the dotted address");
+    await finished();
+    const read = ctx.pages().some((p) => p.url().startsWith("http://localhost."));
+    await panel.evaluate(() => document.querySelector("#never ul button").click());
+    // A name with other letters is listed as the browser writes it in an address.
+    await panel.evaluate(() => { const f = document.querySelector("#never form"); f.site.value = "büro.example/x"; f.requestSubmit(); });
+    await until("listed", () => panel.evaluate(() => document.querySelectorAll("#never ul li").length === 1));
+    const listed = await panel.evaluate(() => document.querySelector("#never ul li span").textContent);
+    await panel.evaluate(() => document.querySelector("#never ul button").click());
+    assert.deepEqual([read, listed], [false, "xn--bro-hoa.example"]);
+  },
+  async "never gives another AI a tab you handed over"() {
+    const script = (...turns) => writeFileSync(scriptFile, turns.join("\n---\n") + "\n");
+    const hand = (text) => new Promise((done) => execFile(python, ["-c", `
+import asyncio, json, sys
+from fallingfast.mcp import Bridge
+print(json.dumps(asyncio.run(Bridge().call("run_task", text=sys.argv[1], place="browser", wait_s=20))))`, text], { env }, (e, out, err) => done(out ? JSON.parse(out) : { crashed: err })));
+    await you.fill("#notes", "mine");
+    await panel.evaluate(() => document.querySelector("#guests").click());
+    await until("allowed", () => worker.evaluate(async () => (await chrome.storage.local.get("guests")).guests === true));
+    script(`open "${at("prices")}"`, 'done "read"');
+    const first = await hand("read the prices");
+    assert.equal(first.outcome, "completed", JSON.stringify(first));
+    // You go to the helper it used and hand it your own tab.
+    await panel.evaluate(() => [...document.querySelectorAll("#helpers .pick")].find((b) => b.title.startsWith("read the prices"))?.click());
+    await panel.evaluate(() => (document.querySelector("#mine").open = true));
+    const box = await until("your tab in the list", () => panel.$(`#mine li:has-text("yours") input`));
+    await box.evaluate((b) => b.click());
+    await until("handed over", () => panel.evaluate(() => /yours/.test(document.querySelector("#tabs ul").textContent)));
+    script('type #1 "written for another AI"', 'done "written"');
+    await hand("write a note");
+    const notes = await you.inputValue("#notes");
+    await panel.evaluate(() => document.querySelector("#guests").click());
+    await panel.evaluate(() => [...document.querySelectorAll("#tabs button")].find((b) => b.textContent === "Take back")?.click());
+    for (let i = 0; i < 3; i++) await panel.evaluate(() => [...document.querySelectorAll("#helpers .end")].at(-1)?.click());
+    assert.equal(notes, "mine");
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());

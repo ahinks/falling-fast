@@ -129,6 +129,17 @@
     return el;
   }
 
+  // Is the point of el's frame covered in a page around that frame?
+  function buried(el, x, y) {
+    for (let w = el.ownerDocument.defaultView; w !== window && w.frameElement; w = w.parent) {
+      const f = w.frameElement, r = f.getBoundingClientRect();
+      x += r.left + f.clientLeft; y += r.top + f.clientTop;
+      const hit = deepest(f.ownerDocument, x, y);
+      if (hit && !within(hit, f)) return true;
+    }
+    return false;
+  }
+
   // A point of the control that nothing covers, in its own frame, or null.
   function openPoint(el) {
     const w = el.ownerDocument.defaultView;
@@ -138,7 +149,7 @@
       for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.25], [0.5, 0.75]]) {
         const x = l + (rt - l) * fx, y = t + (b - t) * fy;
         const hit = deepest(el.ownerDocument, x, y);
-        if (hit && (within(hit, el) || (hit.localName === "label" && hit.control === el))) return [x, y];
+        if (hit && (within(hit, el) || (hit.localName === "label" && hit.control === el)) && !buried(el, x, y)) return [x, y];
       }
     }
     return null;
@@ -192,11 +203,24 @@
         el0.layer = "dialog";
         el0.dialog = clean(`${dialog.getAttribute("aria-label") || byIds(dialog, "aria-labelledby")} ${shownText(dialog)}`, 200);
       } else if (el.closest("[role=menu],[role=listbox]")) el0.layer = "menu";
-      refs.push({ el, role, name: el0.title || el0.placeholder || "" });
+      refs.push({ el, role, name: JSON.stringify(names(el, role)) });
       out.push(el0);
       say(` #${el0.n} `);
       if (el.localName === "select") say(`(choices: ${[...el.options].slice(0, 25).map((o) => clean(o.label, 40)).join(" | ")}${el.options.length > 25 ? " | ..." : ""}) `);
       return true;
+    }
+
+    function hide(el, dx, dy) {
+      const r = shift(el.getBoundingClientRect(), dx, dy);
+      if (area(r)) secrets.push([r.left, r.top, r.right, r.bottom]);
+    }
+    // What is not walked into is still in the picture.
+    function hideWithin(el, dx, dy) {
+      for (const root of [el, el.shadowRoot])
+        for (const c of root?.querySelectorAll("*") || []) {
+          if (secret(c)) hide(c, dx, dy);
+          else if (c.shadowRoot) hideWithin(c, dx, dy);
+        }
     }
 
     function walk(node, dx, dy) {
@@ -212,8 +236,7 @@
         return;
       }
       if (secret(el)) {
-        const r = shift(el.getBoundingClientRect(), dx, dy);
-        if (area(r)) secrets.push([r.left, r.top, r.right, r.bottom]);
+        hide(el, dx, dy);
         say(" (a field only the user may fill) ");
         return;
       }
@@ -243,6 +266,7 @@
       const listed = role && !past && r.top < H && area(r) > 0 && control(el, role, dx, dy);
       // A big "control" is really a part of the page: keep reading inside it.
       const whole = listed && (role !== "AXButton" && role !== "AXRow" || shownText(el).length < 120);
+      if (whole) hideWithin(el, dx, dy);
       if (!whole && tag !== "select" && tag !== "textarea")
         for (const c of el.shadowRoot ? el.shadowRoot.childNodes : el.childNodes) walk(c, dx, dy);
       if (/^(td|th)$/.test(tag)) say(" | ");
@@ -288,8 +312,8 @@
   function find(table, n) {
     const ref = tables.get(table)?.[n - 1];
     if (!ref || !ref.el.isConnected || !visible(ref.el)) return { error: "stale_target" };
-    const now = names(ref.el, ref.role);
-    if (roleOf(ref.el) !== ref.role || (now.title || now.placeholder || "") !== ref.name) return { error: "stale_target" };
+    // Every name it goes by: an icon button may have only a tooltip.
+    if (roleOf(ref.el) !== ref.role || JSON.stringify(names(ref.el, ref.role)) !== ref.name) return { error: "stale_target" };
     if (secret(ref.el)) return { error: "secure_field" };
     if (ref.el.disabled || ref.el.getAttribute("aria-disabled") === "true") return { error: "element_disabled" };
     return ref;
@@ -308,7 +332,7 @@
 
   // Where to press control n: {at: [x, y]} in the page's view, or {clicked}
   // when something covers it and it was pressed directly instead.
-  function press(table, n) {
+  function press(table, n, focusOnly) {
     const ref = find(table, n);
     if (ref.error) return ref;
     const { el, role } = ref;
@@ -323,7 +347,8 @@
       at = openPoint(el);
     }
     if (!at) {
-      el.click();
+      if (focusOnly) el.focus();
+      else el.click();
       return { done: true };
     }
     const [dx, dy] = offset(el);
@@ -347,6 +372,18 @@
       return { done: true };
     }
     if (!TEXTY.includes(role)) return { error: "not_a_field" };
+    if (["date", "time", "datetime-local", "month", "week"].includes(el.type)) {
+      // Typed text does not reach these: the value is set, in their own form.
+      const was = el.value;
+      el.focus();
+      el.value = text.trim();
+      if (!el.value && text.trim()) {
+        el.value = was;
+        return { error: "field_format" };
+      }
+      for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
+      return { done: true };
+    }
     el.focus();
     if (active() !== el && !within(active(), el)) return { error: "ax_focus_failed" };
     if (el.isContentEditable) {
@@ -517,7 +554,8 @@
     return { done: true };
   }
 
-  const secretFocused = () => { const el = active(); return !!el && secret(el); };
+  // "frame": the focus is in a frame of another site, which only the browser can look into.
+  const secretFocused = () => { const el = active(); return el?.localName === "iframe" || el?.localName === "frame" ? "frame" : !!el && secret(el); };
   const secretAt = (x, y) => { const el = deepest(document, x, y); return !!el && secret(el); };
   const signature = () => `${location.href}|${document.body?.innerText.length}|${document.getElementsByTagName("*").length}|${scrollY}`;
   globalThis.__fallingFast = { read, press, prepare, scroll, seek, changes, pointer, insert, key, secretFocused, secretAt, signature,

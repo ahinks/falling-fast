@@ -54,10 +54,12 @@ function keep() {
   if (now !== keeping) { keeping = now; chrome.storage.session.set({ kept }); }
 }
 
+// A name as addresses spell it: "büro.example" in punycode, no dot at the end.
+const hostName = (name) => { try { return new URL(`http://${name}`).hostname.replace(/\.+$/, ""); } catch { return name; } };
 const blocked = (url) => {
   let host = "";
-  try { host = new URL(url).hostname; } catch { return false; }
-  return settings.blocked.some((b) => host === b || host.endsWith("." + b));
+  try { host = hostName(new URL(url).hostname); } catch { return false; }
+  return settings.blocked.map(hostName).some((b) => host === b || host.endsWith("." + b));
 };
 
 function show() {
@@ -135,8 +137,21 @@ function replayed(l, u) {
   return "";
 }
 
-async function secretFrames(tabId) {
-  const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => window !== top && !!document.querySelector("input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code]") }).catch(() => [{ result: true }]);
+// In every frame of the tab, other sites' too: is there a field only the user
+// may fill in a frame, or (`focused`) is one what keys would go into?
+async function secretFrames(tabId, focused = false) {
+  const func = (focused) => {
+    const secret = (el) => (el.localName === "input" || el.localName === "textarea") &&
+      (el.type === "password" || /(^|\s)(cc-|one-time-code|current-password|new-password)/i.test(el.getAttribute("autocomplete") || ""));
+    if (focused) {
+      let el = document.activeElement;
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return !!el && secret(el);
+    }
+    const any = (root) => [...root.querySelectorAll("*")].some((el) => secret(el) || (!!el.shadowRoot && any(el.shadowRoot)));
+    return window !== top && any(document);
+  };
+  const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func, args: [focused] }).catch(() => [{ result: true }]);
   return seen.some((r) => r.result);
 }
 // The page's own alert or confirm box: it stops the page, so it is all there is to see.
@@ -164,7 +179,8 @@ async function takeOver(asked, { request_id, text, sender, again }) {
   const no = (reason) => asked.send("handover.reply", { request_id, reason });
   const yours = sender === "user", from = yours ? "tray" : "ai";
   if (!(yours ? settings.tray : settings.guests)) return no("off");
-  const free = helpers.filter((h) => !h.busy() && !h.s.promised);
+  // A tab you handed over is for your own requests: another AI gets no helper that holds one.
+  const free = helpers.filter((h) => !h.busy() && !h.s.promised && (yours || [...h.s.tabs.values()].every((t) => t.mine)));
   const h = (again && free.includes(asked) && asked) || free.find((h) => h.s.guest === from) || free.find((h) => !h.s.log.length && !h.s.tabs.size)
     || (helpers.length < MOST ? addHelper() : null) || (yours && free[0]);
   if (!h) return no("busy");
@@ -203,6 +219,7 @@ function helper(n) {
   let turn = 0; // goes up when a task ends: what it still had to do never runs
   let lastSeen = "", heldButton = null;
   const openTabs = new Map(); // table -> {n: tab id}
+  const halts = new Set(); // page calls to let go of when a box opens
   const busy = () => s.tasks.some((t) => t.running);
   const follows = () => settings.follow && chosen === me;
 
@@ -328,10 +345,26 @@ function helper(n) {
   }
 
   function pageEvent(tabId, method, p) {
-    if (method === "Page.javascriptDialogOpening") s.dialog = { tabId, type: p.type, text: p.message };
+    if (method === "Page.javascriptDialogOpening") {
+      s.dialog = { tabId, type: p.type, text: p.message };
+      for (const halt of halts) halt(tabId);
+    }
     else if (method === "Page.javascriptDialogClosed") s.dialog = null;
   }
   const dialog = () => (s.dialog?.tabId === s.current ? s.dialog : null);
+  // Would keys go into a password, card or code field, in whatever frame?
+  async function secretFocus(tabId) {
+    const here = await onPage(tabId, "secretFocused");
+    return here === "frame" ? secretFrames(tabId, true) : !!here;
+  }
+  // A page with a box open runs no script, and says nothing until it is
+  // answered: the call is let go of, so the line goes on. It answers {}.
+  function onPage(tabId, name, ...args) {
+    if (s.dialog?.tabId === tabId) return Promise.resolve({});
+    let halt;
+    const box = new Promise((done) => halts.add((halt = (id) => id === tabId && done({}))));
+    return Promise.race([inPage(tabId, name, ...args), box]).finally(() => halts.delete(halt));
+  }
 
   // Waits for the page to load (bounded) and to stop changing.
   async function settle(tabId, before, idle) {
@@ -344,13 +377,13 @@ function helper(n) {
     if (dialog() || !web((await chrome.tabs.get(tabId)).url)) return;
     let n = -1;
     for (const end = Date.now() + 1200; Date.now() < end && !dialog(); await sleep(idle)) {
-      const m = await Promise.race([inPage(tabId, "changes").catch(() => -2), sleep(1200)]);
+      const m = await Promise.race([onPage(tabId, "changes").catch(() => -2), sleep(1200)]);
       if (m === n) return;
       n = m;
     }
   }
   async function textReady(tabId) {
-    try { return await Promise.race([inPage(tabId, "changes").then(() => true), sleep(300).then(() => false)]); } catch { return false; }
+    try { return await Promise.race([onPage(tabId, "changes").then(() => true), sleep(300).then(() => false)]); } catch { return false; }
   }
   async function untilDialog() { for (let i = 0; i < 50 && !dialog(); i++) await sleep(50); }
 
@@ -366,12 +399,16 @@ function helper(n) {
     else {
       await input.attach(tabId);
       const id = `t${table + 1}`;
-      [page, image] = await Promise.all([inPage(tabId, "read", id), Promise.race([input.picture(tabId), sleep(4000).then(() => null)])]);
+      // The browser's own error page, or one it lets no script into: say so, so the task can go on.
+      const read = onPage(tabId, "read", id).catch(() => ({ url: tab.url, title: tab.title, text: "(this page did not load or cannot be read: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null }));
+      [page, image] = await Promise.all([read, Promise.race([input.picture(tabId).catch(() => null), sleep(4000).then(() => null)])]);
+      if (dialog()) [page, image] = [dialogPage(dialog(), tab), null]; // it opened while the page was read
       // A frame of another site may hold a password box this script cannot place: hide all of them.
-      if (page.frames.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
+      if (page.frames?.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
     }
     if (!page) throw new Error("the page could not be read");
     const id = `t${++table}`;
+    if (page.box !== undefined) dialog().shown ??= table; // from this table on it has been seen
     const [w, h] = page.view;
     scale = Math.min(1, VIEW / w);
     const size = [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
@@ -385,7 +422,7 @@ function helper(n) {
     });
     const [x, y] = input.mouse.get(tabId) || [0, 0];
     send("client.state", { held: heldButton ? [`mouse_${heldButton}`] : [], frontmost_app: TARGET, pointer: { x: x * scale, y: y * scale }, ...(page.focus ? { ax_focus: { ...page.focus, ...(ran ? { after_cmd: ran } : {}) } } : {}) });
-    lastSeen = web(tab.url) && !dialog() ? await inPage(tabId, "signature").catch(() => "") : "";
+    lastSeen = web(tab.url) && !dialog() ? await onPage(tabId, "signature").catch(() => "") : "";
   }
   const box = ([x, y, w, h], [W, H]) => {
     const l = Math.max(0, Math.floor(x * scale)), t = Math.max(0, Math.floor(y * scale));
@@ -486,6 +523,8 @@ function helper(n) {
     }
     const d = dialog();
     if (d) { // only its buttons, by number or with return and escape
+      // A line planned before the box was shown must not answer it.
+      if (!d.shown || (element && !(Number(element.table.slice(1)) >= d.shown))) throw new Error("stale_target");
       const keys = verb === "press" ? a.keys.join("+") : "";
       if (!element && !["return", "escape"].includes(keys)) throw new Error("stale_target");
       s.dialog = null;
@@ -499,21 +538,21 @@ function helper(n) {
     const good = (r) => { if (r?.error) throw new Error(r.error); return r; };
     switch (verb) {
       case "el_press": case "el_focus": {
-        const r = good(await inPage(tabId, "press", element.table, element.n));
+        const r = good(await onPage(tabId, "press", element.table, element.n, verb === "el_focus"));
         if (r.at && verb === "el_press") return posted(() => input.click(tabId, ...r.at, { behind: r.opens && !follows() }));
         return now();
       }
       case "el_type": {
-        const r = good(await inPage(tabId, "prepare", element.table, element.n, a.text));
+        const r = good(await onPage(tabId, "prepare", element.table, element.n, a.text));
         if (r.ready) return posted(() => input.type(tabId, a.text));
         return now();
       }
       case "type":
-        if (await inPage(tabId, "secretFocused")) throw new Error("secure_field");
+        if (await secretFocus(tabId)) throw new Error("secure_field");
         return posted(() => input.type(tabId, a.text));
       case "click": case "double": {
         const [x, y] = css(target.x, target.y);
-        if (await inPage(tabId, "secretAt", x, y)) throw new Error("secure_field");
+        if (await onPage(tabId, "secretAt", x, y)) throw new Error("secure_field");
         return posted(() => input.click(tabId, x, y, { button: a.button, count: verb === "double" ? 2 : a.count }));
       }
       case "move": return posted(() => input.move(tabId, ...css(a.x, a.y), heldButton));
@@ -527,12 +566,12 @@ function helper(n) {
         });
       }
       case "find": {
-        const { found, place } = good(await inPage(tabId, "seek", a.text));
+        const { found, place } = good(await onPage(tabId, "seek", a.text));
         return { at: now(), observed: { found, place } };
       }
       case "scroll": {
         const [x, y] = css(a.x, a.y);
-        const r = await inPage(tabId, "scroll", x, y, a.dx / scale, a.dy / scale);
+        const r = await onPage(tabId, "scroll", x, y, a.dx / scale, a.dy / scale);
         if (r?.wheel) return posted(() => input.wheel(tabId, x, y, a.dx, a.dy));
         return now();
       }
@@ -552,7 +591,9 @@ function helper(n) {
         if (keys === "f5" || keys === "control+r" || keys === "cmd+r") { await chrome.tabs.reload(tabId); await sleep(80); return now(); }
         const k = chord(a.keys);
         if (!k) throw new Error("bad_command: that key does nothing in a page");
-        if (k.text && (await inPage(tabId, "secretFocused"))) throw new Error("secure_field");
+        // Keys that write, and those that change what is there: delete, cut, paste, undo.
+        const writes = k.text || /^(Backspace|Delete)$/.test(k.code) || (k.modifiers & 6 && /^Key[VXZ]$/.test(k.code));
+        if (writes && (await secretFocus(tabId))) throw new Error("secure_field");
         return posted(() => input.key(tabId, k));
       }
     }
@@ -570,10 +611,11 @@ function helper(n) {
 
   // Between lines: pages go on loading, and the preview should show it.
   function peek() {
-    if (!busy() || s.ask || dialog()) return;
+    if (!busy() || s.ask || dialog()?.shown) return;
     line(async () => {
+      if (dialog()) return dialog().shown ? undefined : look();
       const tab = s.current != null && (await chrome.tabs.get(s.current).catch(() => null));
-      if (tab && web(tab.url) && (await inPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
+      if (tab && web(tab.url) && (await onPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
     });
   }
 
@@ -685,7 +727,7 @@ const actions = {
     await watchForGuests();
   },
   async block(m) {
-    const host = String(m.site).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/[/?#:].*$/, "");
+    const host = hostName(String(m.site).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/[/?#:].*$/, ""));
     if (host && !settings.blocked.includes(host)) settings.blocked = [...settings.blocked, host].sort();
     await chrome.storage.local.set({ blocked: settings.blocked });
     for (const h of helpers) for (const [id, t] of h.s.tabs) if (blocked(t.url)) h.release(id);
