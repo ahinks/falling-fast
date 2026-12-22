@@ -205,6 +205,30 @@ def test_a_small_change_is_ignored_and_a_large_one_noticed():
     assert "(ok, after" in rig.context(1) and ("key_down", "f5") in rig.posted
 
 
+def test_the_windows_of_a_picture_that_are_not_known_yet_are_no_change():
+    def tell(rig, windows):
+        rig.ring.newest().meta.update(windows=windows, meta_received=True)
+
+    rig = Rig("until change 5\n", table=False)
+    tell(rig, ["Notes"])
+    changed = until._Change(rig.brain)
+    assert not changed()
+    rig.show()
+    assert not changed() and not changed(), "the same picture, its windows still to come"
+    tell(rig, ["Notes"])
+    assert not changed()
+    rig.show()
+    assert not changed()
+    tell(rig, ["Notes", "Save as"])
+    assert changed(), "read again once they are there"
+    # A client that never says which windows are open.
+    rig = Rig("until change 5\n", table=False)
+    changed = until._Change(rig.brain)
+    assert not changed()
+    rig.show(WINDOW)
+    assert changed()
+
+
 def test_a_clock_in_page_text_is_not_a_change():
     rig = Rig("until change 0.5\n", page=Page(text="Now 12:00:01. Waiting"))
     rig.run(change=lambda r: r.table([], page=Page(text="Now 12:00:02. Waiting")))

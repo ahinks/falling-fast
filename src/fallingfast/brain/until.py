@@ -103,12 +103,18 @@ class _Change:
             return True
         if f is None or f.seq == self.seq:
             return False
-        self.seq = f.seq
+        # A client sends what it knows of a picture (its windows) after it: until
+        # then only the pixels count, and this picture is looked at again.
+        told = "meta_received" in f.meta
         base = self.frame
+        if told or base is None or "meta_received" not in base.meta:
+            self.seq = f.seq
         if base is None:
             self.frame, self.thumb = f, _thumb(f)
             return False
-        if (f.width, f.height) != (base.width, base.height) or f.meta.get("windows") != base.meta.get("windows"):
+        if (f.width, f.height) != (base.width, base.height):
+            return True
+        if told == ("meta_received" in base.meta) and f.meta.get("windows") != base.meta.get("windows"):
             return True
         if self.thumb is None or f.jpeg == base.jpeg or (now := _thumb(f)) is None:
             return False
