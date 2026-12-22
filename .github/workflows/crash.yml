@@ -1,0 +1,41 @@
+name: Capture crash
+on:
+  push:
+    branches: [claude/capture-crash]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - shell: bash
+        env:
+          FALLINGFAST_WINDOWS_E2E: 1
+        run: |
+          cargo test --locked --manifest-path clients/Cargo.toml -p fallingfast-windows --test e2e_windows --no-run
+          exe=$(ls clients/target/debug/deps/e2e_windows-*.exe | head -1)
+          t=full_screen_capture_sends_the_primary_display
+          for round in 1 2 3 4 5; do
+            for try in none mta order sleep; do
+              bad=0
+              for i in $(seq 20); do
+                CRASH_TRY=$try "$exe" --exact $t --test-threads=1 --nocapture > out.txt 2>&1 || { bad=$((bad+1)); echo "$try died after: $(grep -v '^$' out.txt | tail -1)"; }
+              done
+              echo "RESULT $try $bad of 20"
+            done
+          done
+          cdb=$(ls "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" 2>/dev/null || true)
+          echo "cdb: $cdb"
+          [ -n "$cdb" ] || exit 0
+          for i in $(seq 60); do
+            timeout 60 "$cdb" -g -G -c "~*k 30;lm;q" "$exe" --exact $t --test-threads=1 --nocapture > dbg.txt 2>&1 || true
+            if grep -q "Access violation" dbg.txt; then echo "CAUGHT on $i"; tail -c 14000 dbg.txt; break; fi
+          done

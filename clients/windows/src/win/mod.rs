@@ -25,6 +25,9 @@ pub fn init() -> Result<(), String> {
     unsafe {
         // Fails when already set (by a manifest): fine either way.
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if std::env::var("CRASH_TRY").as_deref() == Ok("mta") {
+            let _ = windows::Win32::System::Com::CoIncrementMTAUsage();
+        }
         let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
         if hr.is_err() {
             return Err(format!("COM: {}", windows::core::Error::from(hr)));

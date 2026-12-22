@@ -202,6 +202,14 @@ impl Stream {
     }
 }
 
+impl Drop for WinCapture {
+    fn drop(&mut self) {
+        if std::env::var("CRASH_TRY").as_deref() == Ok("order") {
+            self.streams.clear();
+        }
+    }
+}
+
 impl Drop for Stream {
     fn drop(&mut self) {
         let _ = self.session.Close();

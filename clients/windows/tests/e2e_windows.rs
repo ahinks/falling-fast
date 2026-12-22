@@ -324,6 +324,16 @@ fn full_screen_capture_sends_the_primary_display() {
     assert_eq!(&f.jpeg[..2], &[0xFF, 0xD8]);
     assert_eq!(f.owner, None);
     assert!(f.width as f64 <= bounds[2] && f.width <= 1920 && f.height > 0);
+    let try_ = std::env::var("CRASH_TRY").unwrap_or_default();
+    eprintln!("dropping capture");
+    drop(b.capture);
+    eprintln!("dropping ax");
+    drop(b.ax);
+    eprintln!("dropped all");
+    if try_ == "sleep" {
+        std::thread::sleep(Duration::from_millis(300));
+        eprintln!("slept");
+    }
 }
 
 #[test]
