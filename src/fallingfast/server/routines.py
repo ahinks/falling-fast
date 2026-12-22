@@ -161,7 +161,8 @@ async def _replay(brain, routine: Routine | Replay) -> RunResult | None:
         if learned and step.changed and not brain.cfg.dry_run:
             was = signature(table)
             seen, *_ = await _later(brain, SLOW_S, lambda _, t, was=was: signature(t) != was)
-            if not seen:
+            # An app that was open already looks the same: the next step finds its controls or hands over.
+            if not seen and step.role != APP:
                 return RunResult("stopped") if _stopped(session, brain) else None  # it did nothing this time
     if _stopped(session, brain):
         return RunResult("stopped")  # after the last step: never reported as done

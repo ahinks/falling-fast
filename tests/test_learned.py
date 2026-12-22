@@ -617,3 +617,22 @@ def test_a_client_that_is_not_the_users_own_app_gets_none_of_it(tmp_path, monkey
 def test_learned_reads_its_own_payload():
     one = shop()
     assert Learned.read(json.loads(json.dumps(one.payload()))) == one
+
+
+def test_an_app_still_open_on_its_own_desktop_needs_no_model(tmp_path, monkeypatch):
+    """Opening it again changes nothing on screen: that is not a step that did nothing."""
+    monkeypatch.setattr(f"{__name__}.Shop", Desk)
+    task = "make a list called milk in the notes app"
+
+    async def play(desk, planner):
+        other = screen([el(9, "AXButton", "Something else")], "", "", desk.session.ring.seq)
+        desk.session.elements.put(replace(other, width=128, height=96))  # another app is in front
+        done = await desk.ask(task)
+        await desk.learned(task_id=done["task_id"], keep=True)
+        calls, desk.query = len(planner.calls), ""  # Notes stays open
+        desk.look()
+        again = await desk.ask("make a list called bread in the notes app")
+        assert again["learned"]["state"] == "replayed" and len(planner.calls) == calls, again
+        assert desk.lines == ['open "Notes"', 'type #1 "bread"', "press #2"] and desk.basket == 2
+
+    in_shop(tmp_path, monkeypatch, play, ['open "Notes"', 'type #1 "milk"\npress #2', 'done "Made it"'], ['done "x"'])
