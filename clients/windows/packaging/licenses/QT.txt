@@ -1,0 +1,18 @@
+Qt in Falling Fast
+==================
+
+The tray app (fallingfast-tray.exe) uses Qt 6.10.2, Copyright (C) The Qt
+Company Ltd. and other contributors, under the GNU Lesser General Public
+License version 3 (LGPL-3.0.txt, which adds to GPL-3.0.txt, both in this
+folder). Qt is not changed: these are the libraries from the Qt online
+installer.
+
+Qt is linked dynamically. You may replace the Qt6*.dll files and the plugins
+and qml folders next to fallingfast-tray.exe with your own compatible build of
+Qt 6.10. Falling Fast's own source is under the MIT License.
+
+Qt's source code, as used here:
+https://download.qt.io/official_releases/qt/6.10/6.10.2/single/qt-everywhere-src-6.10.2.tar.xz
+
+The licenses of the third-party code inside Qt:
+https://doc.qt.io/qt-6/licenses-used-in-qt.html

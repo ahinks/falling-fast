@@ -7,7 +7,9 @@
   installs the MSI silently and checks:
   - Apps and features lists Falling Fast (an uninstall entry named Falling Fast, with
     its version and the uninstall command);
-  - the Start menu entry "Falling Fast" points at fallingfast.cmd in the install folder;
+  - the Start menu entry "Falling Fast" opens the tray app in the install folder, and
+    the tray app loads its whole window from there with no Qt on PATH, finds
+    the installed brain and starts it;
   - the installed files are there, and the installed brain imports, with the
     parts of pywin32 that mcp uses;
   - bin\ is on the machine PATH, and fallingfast-brain.cmd and fallingfast-windows.exe
@@ -67,7 +69,7 @@ if ($Entry.Publisher -ne "Falling Fast") { throw "Apps and features: publisher '
 if (-not ($Entry.UninstallString -match "MsiExec\.exe")) { throw "Apps and features: no uninstall command ($($Entry.UninstallString))" }
 Write-Host "Apps and features: $($Entry.DisplayName) $($Entry.DisplayVersion)"
 
-foreach ($f in @("fallingfast.cmd", "fallingfast-brain.cmd", "bin\fallingfast-brain.cmd", "bin\fallingfast.cmd", "bin\fallingfast-windows.exe", "brain\launch.py", "brain\python\python.exe", "LICENSE.txt")) {
+foreach ($f in @("app\fallingfast-tray.exe", "app\uv.exe", "app\licenses\QT.txt", "fallingfast.cmd", "fallingfast-brain.cmd", "bin\fallingfast-brain.cmd", "bin\fallingfast.cmd", "bin\fallingfast-windows.exe", "brain\launch.py", "brain\python\python.exe", "LICENSE.txt")) {
   if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $f))) { throw "missing after install: $f" }
 }
 
@@ -129,9 +131,43 @@ if ($Launcher -match "[^\r]`n") { throw "fallingfast.cmd was installed with LF-o
 
 if (-not (Test-Path -LiteralPath $Shortcut)) { throw "no Start menu entry at $Shortcut" }
 $Link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
-$Want = Join-Path $InstallDir "fallingfast.cmd"
+$Want = Join-Path $InstallDir "app\fallingfast-tray.exe"
 if ($Link.TargetPath -ne $Want) { throw "the Start menu entry points at '$($Link.TargetPath)', expected '$Want'" }
 Write-Host "Start menu: Falling Fast -> $($Link.TargetPath)"
+
+# As on a PC without Qt: only Windows' own folders on PATH, no Qt variables.
+$OldPath = $env:Path
+$QtVars = @(Get-ChildItem env: | Where-Object { $_.Name -match '^(QT_|QML|Qt6_)' })
+$TrayOut = Join-Path $Logs "tray.log"
+try {
+  $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+  $QtVars | ForEach-Object { Remove-Item -LiteralPath "env:$($_.Name)" }
+  $Tray = Start-Process -FilePath $Want -ArgumentList "--self-test" -PassThru -WorkingDirectory $env:TEMP `
+    -RedirectStandardOutput $TrayOut -RedirectStandardError "$TrayOut.err"
+  $null = $Tray.Handle  # or ExitCode stays empty
+  if (-not $Tray.WaitForExit(60000)) { $Tray.Kill(); throw "the installed tray app did not finish its self-test" }
+  Get-Content -LiteralPath $TrayOut, "$TrayOut.err" | ForEach-Object { Write-Host "  $_" }
+  if ($Tray.ExitCode -ne 0) { throw "the installed tray app failed its self-test ($($Tray.ExitCode))" }
+  # The real app: its brain is listening soon after, and goes when it goes.
+  $Tray = Start-Process -FilePath $Want -PassThru -WorkingDirectory $env:TEMP
+  $Up = $false
+  foreach ($i in 1..120) {
+    if ($Tray.HasExited) { throw "the installed tray app stopped by itself ($($Tray.ExitCode))" }
+    $Tcp = New-Object System.Net.Sockets.TcpClient
+    try { $Tcp.Connect("127.0.0.1", 8765); $Up = $true } catch { } finally { $Tcp.Dispose() }
+    if ($Up) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  if (-not $Up) { throw "the installed tray app did not start its brain" }
+  $Tray.Kill()
+  $null = $Tray.WaitForExit(10000)
+  Start-Sleep -Seconds 2
+  if (Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallDir*" }) { throw "the brain outlived the tray app" }
+} finally {
+  $env:Path = $OldPath
+  $QtVars | ForEach-Object { Set-Item -LiteralPath "env:$($_.Name)" -Value $_.Value }
+}
+Write-Host "tray app: loads from the install folder, starts the installed brain, and takes it down with it"
 
 $Python = Join-Path $InstallDir "brain\python\python.exe"
 & $Python -I -B -c "import fallingfast.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('installed brain imports')"

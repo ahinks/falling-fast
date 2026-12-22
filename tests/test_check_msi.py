@@ -42,11 +42,13 @@ def good() -> dict:
             d(BIN, "INSTALLFOLDER", "bin"),
             d(BRAIN, "INSTALLFOLDER", "brain"),
             d(PY, BRAIN, "pyth~1|python"),
+            d("dApp", "INSTALLFOLDER", "app"),
+            d("dLicenses", "dApp", "licenses"),
         ],
         "Component": [
             c(k, v) for k, v in (("cLaunch", "INSTALLFOLDER"), ("cBrain", "INSTALLFOLDER"), ("cLic", "INSTALLFOLDER"))
         ]
-        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY)],
+        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY), c("cApp", "dApp"), c("cQt", "dLicenses")],
         "File": [
             f("fLaunch", "cLaunch", "abcd.cmd|fallingfast.cmd"),
             f("fBrain", "cBrain", "efgh.cmd|fallingfast-brain.cmd"),
@@ -54,13 +56,17 @@ def good() -> dict:
             f("fBinBrain", "cBinBrain", "ijkl.cmd|fallingfast-brain.cmd"),
             f("fExe", "cExe", "mnop.exe|fallingfast-windows.exe"),
             f("fPy", "cPy", "python.exe"),
+            f("fTray", "cApp", "qrst.exe|fallingfast-tray.exe"),
+            f("fQuick", "cApp", "Qt6Quick.dll"),
+            f("fUv", "cApp", "uv.exe"),
+            *(f(f"f{n}", "cQt", n) for n in ("LGPL-3.0.txt", "GPL-3.0.txt", "QT.txt")),
         ],
         "Shortcut": [
             {
                 "Shortcut": "FallingFastStart",
                 "Directory_": "ProgramMenuFolder",
                 "Name": "Falling Fast",
-                "Target": "[INSTALLFOLDER]fallingfast.cmd",
+                "Target": "[INSTALLFOLDER]app\\fallingfast-tray.exe",
             }
         ],
         "Environment": [{"Environment": "FallingFastPath", "Name": "=-*PATH", "Value": "[~];[INSTALLFOLDER]bin"}],
@@ -114,9 +120,10 @@ def test_the_v020_package_fails_on_every_missing_piece():
         (lambda t: t["File"].pop(0), "no fallingfast.cmd"),
         # The brain launcher in the top folder only: not found by name on PATH.
         (lambda t: t["File"].pop(3), "no bin\\fallingfast-brain.cmd"),
+        (lambda t: t["File"].pop(6), "no app\\fallingfast-tray.exe"),
         (lambda t: t["File"].pop(5), "brain\\python\\python.exe"),
         (lambda t: t["Component"][0].update(Directory_=BIN), "no fallingfast.cmd"),
-        (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]fallingfast-brain.cmd"), "no Start menu entry"),
+        (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]fallingfast.cmd"), "no Start menu entry"),
         (lambda t: t["Shortcut"][0].update(Directory_="DesktopFolder"), "no Start menu entry"),
         (lambda t: t["Environment"][0].update(Value="[INSTALLFOLDER]"), "PATH"),
         (lambda t: t["InstallUISequence"].pop(), "ExitDialog"),
@@ -133,7 +140,7 @@ def test_each_missing_piece_fails(change, needle):
 
 def test_a_shortcut_to_the_file_key_and_a_dot_folder_pass():
     t = good()
-    t["Shortcut"][0]["Target"] = "[#fLaunch]"
+    t["Shortcut"][0]["Target"] = "[#fTray]"
     # "." adds no folder; "target:source" keeps the target.
     t["Directory"].append({"Directory": "dSame", "Directory_Parent": "INSTALLFOLDER", "DefaultDir": ".:src"})
     t["Component"][0]["Directory_"] = "dSame"
@@ -168,6 +175,26 @@ def pe(imports: list[str], delay: list[str] = (), *, pe32: bool = False) -> byte
         struct.pack_into("<II", head, dd + 8 * 13, va + 0x80, 32 * (len(delay) + 1))
     struct.pack_into("<8sIIII", head, opt + opt_size, b".idata", len(sec), va, len(sec), raw)
     return bytes(head + sec)
+
+
+def test_the_tray_app_brings_every_dll_it_needs(tmp_path):
+    app, windows = tmp_path / "app", tmp_path / "System32"
+    (app / "platforms").mkdir(parents=True)
+    windows.mkdir()
+    for name in ("kernel32.dll", "msvcp140.dll"):  # the second came with some other program
+        (windows / name).touch()
+    needs = ["KERNEL32.dll", "Qt6Core.dll", "VCRUNTIME140.dll", "api-ms-win-crt-runtime-l1-1-0.dll"]
+    (app / "tray.exe").write_bytes(pe(needs))
+    (app / "vcruntime140.dll").write_bytes(pe(["KERNEL32.dll"]))
+    (app / "Qt6Core.dll").write_bytes(pe(["MSVCP140.dll"]))
+    (app / "platforms/qwindows.dll").write_bytes(pe(["Qt6Core.dll"], ["Qt6Gui.dll"]))
+    assert check_msi.missing_dlls(app, windows) == [
+        "Qt6Core.dll needs MSVCP140.dll",
+        f"{Path('platforms/qwindows.dll')} needs Qt6Gui.dll",
+    ]
+    (app / "msvcp140.dll").write_bytes(pe(["KERNEL32.dll"]))
+    (app / "Qt6Gui.dll").write_bytes(pe(["Qt6Core.dll"]))
+    assert check_msi.missing_dlls(app, windows) == []
 
 
 def test_the_client_must_not_need_the_visual_cpp_runtime():
@@ -323,5 +350,5 @@ def test_the_build_links_the_c_runtime_in_and_checks_the_client():
     assert "-C target-feature=+crt-static" in flags
     copied = script.index('-Destination (Join-Path $Stage "bin")')
     check = script.index('check_msi.py") imports (Join-Path $Stage "bin\\fallingfast-windows.exe")')
-    assert copied < check < script.index("4/4 MSI")
+    assert copied < check < script.index("5/5 MSI")
     assert 'throw "the client needs a Visual C++ runtime DLL' in script[check:]

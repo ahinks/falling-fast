@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build the Falling Fast MSI for Windows x64: the client and the bundled brain.
+  Build the Falling Fast MSI for Windows x64: the tray app, the terminal client and the bundled brain.
 
 .DESCRIPTION
   1. cargo build --locked --release of fallingfast-windows.
@@ -15,7 +15,8 @@
      (--require-hashes --no-deps, wheels only, PyPI only, no pip config), then
      the brain built offline from this checkout, by a host Python of the same
      minor version (the embeddable one has no pip).
-  4. WiX Toolset 5 (pinned) builds out\FallingFast-<version>-x64.msi.
+  4. The tray app with its Qt libraries, in app\ (stage-tray.ps1; needs Qt).
+  5. WiX Toolset 5 (pinned) builds out\FallingFast-<version>-x64.msi.
 
   It builds a file. It does not sign, upload or publish anything. It prints
   the shipped executables, DLLs and .pyd files that are not signed (the
@@ -34,6 +35,8 @@ param(
   # A full Python of the same major.minor that runs pip (CI: actions/setup-python).
   [string] $HostPython = "python",
   [string] $Version = "0.3.0",
+  # The Qt kit for the tray app (stage-tray.ps1); empty: QT_ROOT_DIR.
+  [string] $QtDir = "",
   [string] $WixVersion = "5.0.2"
 )
 
@@ -48,7 +51,7 @@ $Stage = Join-Path $Out "stage"
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage "bin"), (Join-Path $Stage "brain") | Out-Null
 
-Write-Host "1/4 client (release)"
+Write-Host "1/5 client (release)"
 # No build-machine paths in the binary: panic locations name the checkout
 # and the cargo registry (which holds the user name); map both to neutral names.
 # The C runtime is linked in (crt-static): a clean Windows has no Visual C++
@@ -68,7 +71,7 @@ Copy-Item -LiteralPath (Join-Path $Root "clients\target\release\fallingfast-wind
 & $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Stage "bin\fallingfast-windows.exe")
 if ($LASTEXITCODE -ne 0) { throw "the client needs a Visual C++ runtime DLL (see above)" }
 
-Write-Host "2/4 python.org embeddable Python $PythonVersion, checked and signed"
+Write-Host "2/5 python.org embeddable Python $PythonVersion, checked and signed"
 $PythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
 $Archive = Join-Path $Out "python-embed.zip"
 Invoke-WebRequest -Uri $PythonUrl -OutFile $Archive -UseBasicParsing
@@ -143,7 +146,7 @@ Set-Content -LiteralPath $Pth[0].FullName -Encoding ascii -Value @($StdlibZip, "
 $SitePackages = Join-Path $PyDir "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $SitePackages | Out-Null
 
-Write-Host "3/4 brain and its hash-locked dependencies (wheels only)"
+Write-Host "3/5 brain and its hash-locked dependencies (wheels only)"
 $Want = ($PythonVersion -split '\.')[0..1] -join '.'
 $HostMinor = (& $HostPython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 if ($LASTEXITCODE -ne 0) { throw "cannot run the host Python '$HostPython'" }
@@ -255,9 +258,14 @@ $LicenseRtf = Join-Path $Out "license.rtf"
 $Body = $LicenseText.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}') -replace "`r?`n", "\par`r`n"
 [IO.File]::WriteAllText($LicenseRtf, "{\rtf1\ansi\deff0{\fonttbl{\f0 Tahoma;}}\f0\fs16 " + $Body + "}", [Text.Encoding]::ASCII)
 
+Write-Host "4/5 tray app (release) and Qt"
+$TrayArgs = @{ Root = $Root; Stage = $Stage; HostPython = $HostPython }
+if ($QtDir) { $TrayArgs.QtDir = $QtDir }
+& (Join-Path $Here "stage-tray.ps1") @TrayArgs
+
 # Nothing in the package may name the checkout or the stage folder: fail the
 # build if any file does. The cargo home (the build user's profile) is checked
-# in the files we build ourselves: the client, the brain's own package, its
+# in the files we build ourselves: the client, the tray app, the brain's own package, its
 # dist-info and the launcher. Not in the prebuilt PyPI wheels: their Rust
 # extensions (cryptography, pydantic-core, rpds-py) are built by their
 # maintainers on GitHub-hosted runners and carry that runner's
@@ -268,7 +276,7 @@ $CargoNeedles = @($CargoHome) | ForEach-Object { $_; $_.Replace('\', '/') } | Se
 $Own = @(Get-ChildItem -LiteralPath (Join-Path $Stage "bin") -Recurse -File) +
   @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "fallingfast" -or $_.Name -like "fallingfast-*.dist-info" } |
     Get-ChildItem -Recurse -File) +
-  @(Get-Item -LiteralPath (Join-Path $Stage "fallingfast-brain.cmd"), (Join-Path $Stage "fallingfast.cmd"), (Join-Path $Stage "brain\launch.py"))
+  @(Get-Item -LiteralPath (Join-Path $Stage "app\fallingfast-tray.exe"), (Join-Path $Stage "fallingfast-brain.cmd"), (Join-Path $Stage "fallingfast.cmd"), (Join-Path $Stage "brain\launch.py"))
 if ($Own.Count -lt 3) { throw "the files to check for the cargo home were not found" }
 $Hits = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Select-String -SimpleMatch -Pattern $Needles -List) +
   @($Own | Select-String -SimpleMatch -Pattern $CargoNeedles -List)
@@ -285,7 +293,7 @@ $Unsigned = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Where-Object $P
 Write-Host "not signed ($($Unsigned.Count)):"
 $Unsigned | ForEach-Object { Write-Host "  $($_.FullName.Substring($Stage.Length + 1))" }
 
-Write-Host "4/4 MSI (WiX $WixVersion)"
+Write-Host "5/5 MSI (WiX $WixVersion)"
 # Keep each pin in its own directory so changing -WixVersion or building
 # another release cannot silently reuse the previous wix.exe.
 $Tools = Join-Path $Out ("tools\wix-" + [Uri]::EscapeDataString($WixVersion))

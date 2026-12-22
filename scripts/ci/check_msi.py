@@ -2,6 +2,7 @@
 
     python3 scripts/ci/check_msi.py tables <FallingFast-x.y.z-x64.msi>
     python3 scripts/ci/check_msi.py imports <fallingfast-windows.exe>
+    python  scripts/ci/check_msi.py closure <the staged app folder>      (Windows)
 
 The v0.2.0 MSI installed no launcher (no fallingfast.cmd, no bin\\fallingfast-brain.cmd),
 no Start menu entry, and showed no setup pages: a progress bar that closed
@@ -11,9 +12,9 @@ clean Windows does not have.
 
 `tables` reads the MSI's own database, so it sees what the package ships, not
 what the sources say. It fails unless the package has:
-  - the launchers, the client, the brain's python.exe and LICENSE.txt, at
+  - the tray app with its Qt license, the launchers, the client, the brain's python.exe and LICENSE.txt, at
     their paths under the install folder;
-  - the Start menu entry "Falling Fast" running fallingfast.cmd;
+  - the Start menu entry "Falling Fast" opening the tray app;
   - bin\\ added to PATH;
   - the setup pages (license, progress, a last page naming the folder);
   - the upgrade code of every earlier release, so it upgrades in place.
@@ -23,10 +24,16 @@ On Windows it reads the MSI through msi.dll; elsewhere through msiinfo
 `imports` reads the client's PE import tables and fails when it needs a
 Visual C++ runtime DLL (vcruntime, msvcp, ...), which only ships with
 Windows as a separately installed redistributable.
+
+`closure` reads every program and library in the tray app's folder and fails
+when one needs a DLL that is neither in the package nor part of Windows. A
+build machine has Qt and the Visual C++ runtime on it, so starting the app
+there does not show that one is missing.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import struct
@@ -36,7 +43,14 @@ from pathlib import Path
 
 UPGRADE_CODE = "{47269D22-B5F3-4DD0-941D-A0A3B4AE413E}"
 # Paths under the install folder, compared without case.
+TRAY = "app\\fallingfast-tray.exe"
 REQUIRED_FILES = (
+    TRAY,
+    "app\\Qt6Quick.dll",
+    "app\\uv.exe",
+    "app\\licenses\\LGPL-3.0.txt",
+    "app\\licenses\\GPL-3.0.txt",
+    "app\\licenses\\QT.txt",
     "fallingfast.cmd",
     "fallingfast-brain.cmd",
     "bin\\fallingfast-brain.cmd",
@@ -200,8 +214,8 @@ def problems(tables: dict[str, Table]) -> list[str]:
     if "Shortcut" not in tables:
         out.append("no Shortcut table: no Start menu entry")
     else:
-        launcher = shipped.get("fallingfast.cmd")
-        targets = {"[installfolder]fallingfast.cmd"} | ({f"[#{launcher}]".lower()} if launcher else set())
+        launcher = shipped.get(TRAY)
+        targets = {f"[INSTALLFOLDER]{TRAY}".lower()} | ({f"[#{launcher}]".lower()} if launcher else set())
         entry = [
             s
             for s in tables["Shortcut"]
@@ -210,7 +224,7 @@ def problems(tables: dict[str, Table]) -> list[str]:
             and s.get("Target", "").lower() in targets
         ]
         if not entry:
-            out.append("Shortcut table: no Start menu entry Falling Fast running fallingfast.cmd")
+            out.append("Shortcut table: no Start menu entry Falling Fast opening the tray app")
 
     if not any(
         re.fullmatch(r"[=+!*-]*PATH", e.get("Name", ""), re.IGNORECASE) and "[INSTALLFOLDER]bin" in e.get("Value", "")
@@ -289,21 +303,46 @@ def runtime_imports(data: bytes) -> list[str]:
     return [n for n in pe_imports(data) if VC_RUNTIME.match(n)]
 
 
+def missing_dlls(folder: Path, system: Path) -> list[str]:
+    """What the .exe and .dll files under `folder` need that is neither beside
+    the app, nor beside the file itself, nor part of Windows (`system`; the
+    Visual C++ runtime there came with some other program)."""
+    out = []
+    top = {f.name.lower() for f in folder.iterdir()}
+    for f in sorted(p for p in folder.rglob("*") if p.suffix.lower() in (".exe", ".dll")):
+        near = top | {n.name.lower() for n in f.parent.iterdir()}
+        for name in pe_imports(f.read_bytes()):
+            low = name.lower()
+            if low in near or low.startswith(("api-ms-win-", "ext-ms-")):
+                continue
+            if VC_RUNTIME.match(low) or not (system / low).is_file():
+                out.append(f"{f.relative_to(folder)} needs {name}")
+    return out
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 3 or argv[1] not in ("tables", "imports"):
+    if len(argv) != 3 or argv[1] not in ("tables", "imports", "closure"):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     target = Path(argv[2])
     if argv[1] == "tables":
         found = problems(read_tables(target))
         what = f"{target.name}: the package"
+    elif argv[1] == "closure":
+        found = missing_dlls(target, Path(os.environ["SystemRoot"]) / "System32")
+        what = f"{target}: the tray app"
     else:
         found = [f"needs {n}, which a clean Windows does not have" for n in runtime_imports(target.read_bytes())]
         what = f"{target.name}: the client"
     for p in found:
         print(f"{what}: {p}", file=sys.stderr)
     if not found:
-        print(f"{what} is complete" if argv[1] == "tables" else f"{what} needs no Visual C++ runtime DLL")
+        fine = {
+            "tables": "is complete",
+            "imports": "needs no Visual C++ runtime DLL",
+            "closure": "has every DLL it needs",
+        }
+        print(f"{what} {fine[argv[1]]}")
     return 1 if found else 0
 
 

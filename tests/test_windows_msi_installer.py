@@ -3,8 +3,8 @@
 The v0.2.0 MSI had no setup screens and no Start menu entry: it copied files
 to Program Files and added bin\\ to PATH, so to a new user it looked like
 nothing happened. The installer now shows the license, its progress and a
-last page that names the install folder; a Start menu entry starts the brain
-and asks for tasks through a cmd launcher (no new program); and Apps and
+last page that names the install folder; a Start menu entry opens the tray
+app; and Apps and
 features lists Falling Fast. The CI and release msi jobs install the built MSI,
 check all of that and remove it (check-msi.ps1). These tests read the files;
 the MSI is built and installed on Windows in CI.
@@ -46,13 +46,13 @@ def test_the_package_keeps_its_identity():
     assert pkg.find(f"{W}MajorUpgrade") is not None
 
 
-def test_a_start_menu_entry_runs_the_launcher():
+def test_a_start_menu_entry_opens_the_tray_app():
     pkg = wxs().find(f"{W}Package")
     menu = [d for d in pkg.findall(f"{W}StandardDirectory") if d.get("Id") == "ProgramMenuFolder"]
     assert len(menu) == 1
     (comp,) = menu[0].findall(f"{W}Component")
     (link,) = comp.findall(f"{W}Shortcut")
-    assert link.get("Name") == "Falling Fast" and link.get("Target") == "[INSTALLFOLDER]fallingfast.cmd"
+    assert link.get("Name") == "Falling Fast" and link.get("Target") == "[INSTALLFOLDER]app\\fallingfast-tray.exe"
     assert link.get("WorkingDirectory") == "INSTALLFOLDER"
     key = comp.find(f"{W}RegistryValue")
     assert key.get("KeyPath") == "yes" and key.get("Root") == "HKCU"  # ICE43
@@ -156,8 +156,9 @@ def test_the_build_pins_the_ui_extension_and_passes_the_license():
     assert "{\\rtf1\\ansi" in SCRIPT and ".Replace('{', '\\{').Replace('}', '\\}')" in SCRIPT
 
 
-def test_no_new_program_ships_for_the_start_menu():
-    # The only program the build copies in is the client; cmd.exe runs the launchers.
+def test_the_terminal_command_needs_no_program_of_its_own():
+    # build-msi.ps1 copies in only the client; cmd.exe runs the launchers. The
+    # tray app and what it needs come from stage-tray.ps1.
     copied = re.findall(r"Copy-Item -LiteralPath \(Join-Path [^)]*\"([^\"]+\.exe)\"\)", SCRIPT)
     assert copied == ["clients\\target\\release\\fallingfast-windows.exe"]
     assert (
@@ -377,3 +378,20 @@ def test_the_lock_tool_reads_and_writes_utf8():
     assert len(calls) >= 5
     for call in calls:
         assert 'encoding="utf-8"' in call, call
+
+
+def test_the_tray_app_ships_with_its_licenses_and_pinned_parts():
+    tray = (PKG / "stage-tray.ps1").read_text(encoding="utf-8")
+    assert "stage-tray.ps1" in SCRIPT and SCRIPT.index("stage-tray.ps1") < SCRIPT.index("$Needles = @(")
+    assert '"app\\fallingfast-tray.exe"' in SCRIPT  # searched for build-machine paths
+    # LGPL: both texts, a notice with the source, and libraries the user may replace.
+    notice = (PKG / "licenses/QT.txt").read_text(encoding="utf-8")
+    for name in ("LGPL-3.0", "GPL-3.0"):
+        assert "Version 3, 29 June 2007" in (PKG / f"licenses/{name}.txt").read_text(encoding="utf-8")
+        assert f"{name}.txt" in notice
+    version = re.search(r"qt-everywhere-src-([\d.]+)\.tar", notice).group(1)
+    for name, text in WORKFLOWS.items():
+        job = text[text.index("\n  msi:\n") :]
+        assert f'version: "{version}"' in job, name
+    assert "--no-ffmpeg" in tray and "closure $App" in tray and "$UvSha256.ToUpperInvariant()" in tray
+    assert "QtTest" in tray, "the QML tests' import must not pull a test module in"
