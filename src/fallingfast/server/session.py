@@ -26,7 +26,7 @@ from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
-from ..brain import BrainConfig
+from ..brain import BrainConfig, until
 from ..brain.added import Added, CannotAdd
 from ..brain.loop import REFUSED_STUCK
 from ..brain.prompt import BACKGROUND_HINT
@@ -1503,7 +1503,8 @@ class Session:
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self.cfg.max_seconds) as limit:
+                until.TIME_LIMIT.set(limit)  # `until` waits do not count
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:

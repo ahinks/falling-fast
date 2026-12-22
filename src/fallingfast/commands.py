@@ -7,6 +7,8 @@ One command per line; a line is executed as soon as its newline arrives.
     press KEY[+KEY]     hold KEY | release KEY                  wait MS
     hold mouse [left|right|middle] | release mouse
     inspect X Y W H     say "short spoken reply"                done "summary"
+    until "words" S     until gone "words" S | until change S   (the brain waits
+                        for the screen, at most S seconds; brain/until.py)
     task add "..." | task activate ID | task done ID | note "..."
     point "Click the Apply button"   (hand one mouse step to the pointer lane)
     open "Safari" | open "Downloads"  (open or bring forward an app, or open a
@@ -68,6 +70,7 @@ VERBS = {
     "ink",
     "copy",
     "find",
+    "until",
 } | INK_VERBS
 VERB_ALIASES = {
     "doubleclick": "double",
@@ -109,7 +112,7 @@ COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "copy"}
 # Everything Guide mode lets through. Anything else (including `open`) is
 # refused in code (brain and client), so a verb added later is refused until
 # it is listed here.
-GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
+GUIDE_VERBS = {"say", "done", "note", "task", "wait", "until", "inspect"} | SHOW_VERBS
 STRING_VERBS = {"type", "say", "done", "note", "point", "open", "find"}
 MAX_WAIT_MS = 10_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
@@ -117,6 +120,8 @@ MAX_TYPE_CHARS = 2_000
 MAX_POINT_CHARS = 200
 MAX_OPEN_CHARS = 200
 MAX_FIND_CHARS = 120
+UNTIL_S, MAX_UNTIL_S = 60, 600  # `until`: the wait when none is given, and the longest
+_UNTIL = re.compile(r"""(?:(change)\b|(gone\s+)?("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))(.*)""", re.S)
 MAX_LABEL_CHARS = 120
 MAX_ELEMENT_ID = 100_000
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
@@ -441,6 +446,26 @@ def parse_line(
             if error := link_error(text):
                 return bad(error)
         return Command(verb, {"text": text}, raw, index)
+
+    if verb == "until":
+        um = _UNTIL.fullmatch(rest.removeprefix(":").strip())
+        if um is None:
+            # "until the page loads" is prose. A near miss is rejected: ignored,
+            # the lines after it would run without the wait.
+            if verb_word[0].isupper() or not re.search(r"""^(?:gone\b|["'])|\d\s*s?$""", rest):
+                return None
+            return bad('until takes quoted words: until "words" SECONDS')
+        change, gone, quoted, tail = um.groups()
+        words = "" if change else _unquote(quoted)
+        if not change and not (words.strip() and len(words) <= MAX_FIND_CHARS and words.isprintable()):
+            return bad(f"until needs a few words of the screen (1-{MAX_FIND_CHARS} printable chars)")
+        tail = tail.strip(" \t,")
+        number = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?", tail)
+        seconds = float(number.group(1)) if number else UNTIL_S
+        if (tail and not number) or not 0 < seconds <= MAX_UNTIL_S:
+            return bad(f"until takes SECONDS, at most {MAX_UNTIL_S}")
+        what = "change" if change else "gone" if gone else "words"
+        return Command("until", {"what": what, "words": words, "s": seconds}, raw, index)
 
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
 

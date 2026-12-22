@@ -11,6 +11,7 @@ from PIL import Image
 from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
+from ..brain import until
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
 from ..commands import (
@@ -540,10 +541,11 @@ class SessionBrain(Brain):
         return el
 
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
-        if cmd.verb == "point" or self.refuses(cmd):
+        if cmd.verb in ("point", "until") or self.refuses(cmd):
             # Not sent to the client: the pointer lane returns lines, and each
             # one comes back through this method (cmd id, gate, client ack).
             # Guide mode refuses acting lines before they get a command id.
+            # `until` waits here in the brain.
             return await Brain._dispatch(self, cmd, timing, frame, assessment, plan)
         s = self.executor.s
         if (self.interrupted.is_set() or self.killswitch.stopped) and not self._releasing:
@@ -551,6 +553,8 @@ class SessionBrain(Brain):
             if assessment:
                 assessment.cancel()
             return
+        if until.skips(self, cmd, timing, assessment):
+            return  # written for the screen before an `until`: no command id
         if self.refuses_draw(cmd, timing, assessment):
             return  # over a limit or not drawable on this client: no command id, the run goes on
         if self.skips_past_stroke_limit(cmd, timing, assessment):
@@ -705,6 +709,8 @@ class SessionBrain(Brain):
             raise ValueError("invalid command batch")
         if any(c.verb == "find" for c in commands) and not self.cfg.browser:
             raise ValueError("find works only on a web page, in the browser")
+        if any(c.verb == "until" for c in commands):
+            raise ValueError("until works only inside a task")
         self.task = "Direct commands"
         # Keys an earlier act holds down turn these lines into chords, as in a turn.
         self._planned_held = set(self.gate.held)

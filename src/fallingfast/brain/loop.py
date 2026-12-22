@@ -62,6 +62,7 @@ from ..types import Frame
 from ..usage import UsageSink, usage_kw
 from ..verdict import LoopGuard
 from ..platforms import resolve_platform
+from . import until
 from .added import Added
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
@@ -497,6 +498,7 @@ class Brain:
         # when this changes while it types (Executor.user_event_count).
         self.takeovers = 0
         self._waited_for = 0  # takeovers the loop has waited out
+        self.until = until.Until()  # `until` lines: brain-side waits
         self.added = Added()  # words the user adds while the task runs
         self.task_from_partial = False
         self._done_summary: str | None = None
@@ -1364,9 +1366,18 @@ class Brain:
             if assessment is not None:
                 assessment.cancel()
             return
+        if until.skips(self, cmd, timing, assessment):
+            return
         self._turn_verbs.add(cmd.verb)
         if self.refuses(cmd):
             self._refuse(cmd, timing, assessment)
+            return
+        if cmd.verb == "until":  # posts nothing: the gate has nothing to judge
+            if assessment is not None:
+                assessment.cancel()
+            self._showed = True
+            self._inspected = self._inspected or self.cfg.guide  # guide: it waited to look again
+            await until.wait(self, cmd, timing)
             return
         if "draw_checked" not in timing.extra and self.refuses_draw(cmd, timing, assessment):
             return
@@ -1967,8 +1978,10 @@ class Brain:
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
                 context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
                 plan = self._plan(p)
-                assessment = asyncio.create_task(self.gate.assess(p, frame, context, **plan))
-                assessments.append(assessment)
+                assessment = None
+                if p.verb != "until":  # never sent, so never scored (no model call)
+                    assessment = asyncio.create_task(self.gate.assess(p, frame, context, **plan))
+                    assessments.append(assessment)
                 queue.put_nowait((p, t, assessment, plan))
                 if p.verb == "done":
                     done_queued = True
@@ -2146,6 +2159,11 @@ class Brain:
         base = self.ring.newest()  # what the planner was shown
         while True:
             await asyncio.sleep(0.1)
+            if self.until.active:
+                continue  # an `until` is waiting for the screen to change
+            if self.until.seen is not None:
+                base, self.until.seen = self.until.seen, None
+                checked_seq = base.seq
             f = self.ring.newest()
             if f is None or not f.changed or f.t <= request_t or f.seq <= checked_seq:
                 continue
@@ -2436,6 +2454,7 @@ class Brain:
         A run that acts holds the acting lock (safety/acting.py) throughout."""
         self._loop = LoopGuard()  # a new run starts the repeat count over
         self._loop_stopped = None
+        self.until = until.Until()
         with self.acting():
             try:
                 return await self._run(task)
@@ -2513,7 +2532,7 @@ class Brain:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
                 break
-            if self.clock.now() - start > self.cfg.max_seconds:
+            if self.clock.now() - start - self.until.waited > self.cfg.max_seconds:
                 result.status = "timeout"
                 break
             if turn and self.before_turn is not None and (why := await self.before_turn()):
@@ -2555,6 +2574,7 @@ class Brain:
             self._inspected = self._showed = self._refused_turn = False
             self._turn_strokes = self._stroke_points = 0
             self._stroke_capped = False
+            self.until.halt = self.until.seen = None
             self._turn_verbs = set()
             self._turn_actions, self._repeat_blocked = [], []
             changes0 = getattr(self.ring, "changes", None)
