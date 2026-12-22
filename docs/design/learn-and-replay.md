@@ -1,6 +1,6 @@
 # Learn and replay: design
 
-Status: proposed, not built. 22 December 2026.
+Status: approved on 22 December 2026. Built.
 
 ## Goal
 
@@ -107,3 +107,25 @@ can hold private things.
 It is right when a replay uses no model tokens, never acts on a control it did not
 match, and takes over cleanly when a page changed. Tests cover each: a renamed
 button, two buttons with one name, a dialog in the way, a slow page.
+
+## Where the build differs from this proposal
+
+- The tray app and the browser extension both use it now. The proposal said they did not.
+- A replay without a press on Keep happens only when the user turns on **Keep what
+  works without asking**. The switch is off until the user turns it on. It was added
+  at the user's request.
+- "No" is remembered for that session only.
+- A request that ends in an answer still uses one model call at the end, to read the
+  screen.
+- Other words take the places of typed words only when at least 3 words of the request
+  stay the same.
+- Anything after a `?` in an address is kept only when its values are words from the
+  user's request. Otherwise recording stops at that step, and the model does the rest.
+- Keys (Return, Tab, Escape, arrows, page keys) are kept only right after a press, focus
+  or typing step, or after another key. Scrolls are stored as screenfuls of the page.
+- A control with a same-named twin out of view is not repeatable.
+- Recording stops at the first step without a named control of its own. The model does
+  the rest. At least 2 steps are needed to offer that.
+- The card wording is close to the proposal but not the same. The browser says
+  "Replayed. No model used." and "The page changed after N of M steps, so the model
+  took over."

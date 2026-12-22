@@ -85,3 +85,47 @@ confirmation and client acknowledgment. An unresolved step passes the
 original request and progress to the configured planner. A denial, a stop
 or an uncertain acknowledgment ends the run. Guide never acts. Clients
 without this capability keep the ordinary task flow.
+
+## Learned requests
+
+A client advertises `learned` in the `capabilities` of `session.create`.
+The brain then sets `session.created.learned` to `true`. That happens only
+for the user's own app or the browser extension, and never for a local
+session. Without it, the brain refuses `learned.set`. The entries live in
+`learned.json` in the brain's data folder, readable only by the user.
+
+`learned.set` (client to brain) never starts a task. It has these fields,
+and each one is optional:
+
+- `task_id` with `keep`: answers the offer on that task. `keep: true` saves
+  the steps. `keep: false` declines for this session, and removes the entry
+  if it was already kept without asking. When `task_id` is set, the other
+  fields are not used.
+- `id` with `on`, `name` or `remove`: changes one entry. `name` is one line
+  of at most 80 characters. An empty name shows the request again.
+- `on` alone: turns repeating on or off for all entries.
+- `auto` alone: turns Keep what works without asking on or off. It is off
+  until the user turns it on.
+- No fields: only asks for the list.
+
+`learned.list` (brain to client) answers every `learned.set`. It has `on`,
+`auto` and `learned`. Each entry in `learned` has `id`, `request`, `name`,
+`where` (the app or site), `on`, `ends`, `steps` (sentences for the user),
+`uses`, `used` (the last replay, as a Unix time; 0 before the first one) and
+`saved_tokens`. `ends` is
+`""` when the steps are all of it, `answer` when the model reads the screen
+at the end, and `rest` when the model does the rest. `saved_tokens` is the
+first run's tokens, less each clean replay's tokens, never below zero per
+replay. The list is sorted by the last time each entry was kept or used,
+newest first.
+
+`task.updated.learned` appears on a task when it is offered or replayed. Its
+`state` is one of:
+
+- `offer`: the task went well and could be repeated. The client asks the
+  user, then sends `learned.set` with `task_id` and `keep`. Has `steps`,
+  `ends` and `plan` (sentences for the user).
+- `kept`: the same as `offer`, but the entry was saved without asking.
+- `replayed`: the kept steps ran and the screen was as expected. Has `steps`
+  (done) and `of` (in total).
+- `took_over`: some kept steps ran, then the model went on. Has `steps` and `of`.

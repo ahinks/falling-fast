@@ -137,7 +137,7 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
             Some("session.create") => send(
                 &mut ws,
                 "session.created",
-                json!({"session": format!("s_{n}"), "brain": "wire"}),
+                json!({"session": format!("s_{n}"), "brain": "wire", "learned": true}),
             ),
             Some("input.text.append") => {
                 task += 1;
@@ -160,7 +160,15 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                 let active = json!({"task_id": task, "state": "active", "title": title});
                 let done = json!({"task_id": task, "state": "done", "title": title});
                 send(&mut ws, "task.updated", active).and_then(|()| {
-                    if title.starts_with("finish") {
+                    if title.starts_with("teach") || title.starts_with("again") {
+                        let learned = if title.starts_with("teach") {
+                            json!({"state": "offer", "steps": 2, "ends": "", "plan": ["Press \"A\"", "Press \"B\""]})
+                        } else {
+                            json!({"state": "replayed", "steps": 2, "of": 2})
+                        };
+                        let done = json!({"task_id": task, "state": "done", "title": title, "learned": learned});
+                        send(&mut ws, "task.updated", done)
+                    } else if title.starts_with("finish") {
                         send(&mut ws, "task.updated", done)
                     } else if title.starts_with("instant") {
                         let usage = json!({"model_calls": 0, "elapsed_ms": 120, "instant": true, "scope": ["planner"]});
@@ -211,6 +219,12 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                 } else {
                     Ok(())
                 }
+            }
+            Some("learned.set") => {
+                let one = json!({"id": "a1", "request": "teach me", "name": "", "where": "", "on": true, "ends": "",
+                                 "steps": ["Press \"A\""], "uses": 0, "used": 1.0, "saved_tokens": 0});
+                let list = json!({"on": true, "auto": false, "learned": [one]});
+                send(&mut ws, "learned.list", list)
             }
             Some("computer.input.nack") => {
                 let stopped = json!({"task_id": task, "state": "stopped", "title": ""});
@@ -290,6 +304,7 @@ impl Harness {
             cfg.platform = Some("linux".into());
             cfg.confirm = ConfirmPolicy::Ask;
             cfg.mode = spec.mode;
+            cfg.learned = true;
             if let Some(target) = &spec.target {
                 cfg.scope = CaptureScope::Private {
                     display: 1,
@@ -445,6 +460,37 @@ fn activity_lists_requests_newest_first_and_marks_instant_ones() {
     assert!(!h.ui.cards()[0].instant);
     h.ui.clear_activity();
     assert!(h.ui.activity().is_empty());
+}
+
+#[test]
+fn a_card_offers_to_keep_the_steps_and_says_when_they_were_replayed() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.submit("teach me");
+    h.until("the offer", |c| c[0].status == "Done" && !c[0].offer.is_empty());
+    let card = &h.ui.cards()[0];
+    assert_eq!(card.offer, "Next time I can do this without the model");
+    assert_eq!((card.plan.as_str(), card.kept), ("Press \"A\"\nPress \"B\"", false));
+    h.ui.keep(AssistantId(0), true);
+    h.until("answered", |c| c[0].offer.is_empty());
+    // Asked once: a second click sends nothing.
+    h.ui.keep(AssistantId(0), true);
+    let deadline = Instant::now() + WAIT;
+    while h.ui.learned().is_none() {
+        assert!(Instant::now() < deadline, "no list came back");
+        h.until("a moment", |_| true);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(h.ui.learned().expect("the list").learned[0].request, "teach me");
+    let sent = brain.got("learned.set");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["data"], json!({"task_id": 1, "keep": true}));
+    h.submit("again");
+    h.until("replayed", |c| c[0].status == "Done" && c[0].replay == "Replayed");
+    // The next request's card says nothing of it.
+    h.submit("hold on");
+    h.until("working", |c| c[0].status == "Working");
+    assert_eq!(h.ui.cards()[0].replay, "");
 }
 
 #[test]

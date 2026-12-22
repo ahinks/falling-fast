@@ -32,6 +32,12 @@ Item {
     }
 
     SignalSpy {
+        id: offerAnswered
+        target: popover
+        signalName: "offerAnswered"
+    }
+
+    SignalSpy {
         id: closed
         target: popover
         signalName: "closeRequested"
@@ -72,7 +78,11 @@ Item {
             queued: queued,
             busy: true,
             closable: aid > 0,
-            instant: false
+            instant: false,
+            replay: "",
+            offer: "",
+            kept: false,
+            plan: ""
         };
     }
 
@@ -110,6 +120,26 @@ Item {
             wait(0);
             verify(!findChild(popover, "instant-0").visible);
             verify(findChild(popover, "instant-1").visible, "Instant badge");
+        }
+
+        function test_a_card_asks_to_keep_the_steps_and_marks_a_replay() {
+            const asking = root.card(0, "Done", 0);
+            asking.offer = "Next time I can do this without the model";
+            asking.plan = "Press \"Export\"";
+            popover.cards = [asking];
+            verify(findChild(popover, "offer-0").visible);
+            compare(findChild(popover, "plan-0").text, "Press \"Export\"");
+            offerAnswered.clear();
+            mouseClick(findChild(popover, "keepNot-0"));
+            compare(offerAnswered.count, 1);
+            compare(offerAnswered.signalArguments[0][1], false);
+            mouseClick(findChild(popover, "keep-0"));
+            compare(offerAnswered.signalArguments[1][1], true);
+            const again = root.card(0, "Done", 0);
+            again.replay = "Replayed";
+            popover.cards = [again];
+            verify(!findChild(popover, "offer-0").visible);
+            verify(findChild(popover, "instant-0").visible);
         }
 
         function test_a_card_says_sent_or_not_checked_when_nothing_proved_it_worked() {

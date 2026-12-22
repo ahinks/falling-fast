@@ -70,6 +70,7 @@ textarea { width: 100%; resize: vertical; min-height: 46px; max-height: 40vh; di
 .switch i { width: 32px; height: 19px; border-radius: 99px; background: #8a8c98; position: relative; transition: background .15s; }
 .switch i::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 15px; border-radius: 50%; background: #fff; transition: translate .15s; }
 .switch input:checked + i { background: var(--mark); } .switch input:checked + i::after { translate: 13px; }
+.switch input:disabled + i { opacity: .45; }
 .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
 code { display: block; margin: 6px 0; padding: 6px 9px; border-radius: 8px; background: rgb(20 15 35 / .85); color: #fff; user-select: all; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

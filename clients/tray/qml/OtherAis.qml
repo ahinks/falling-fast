@@ -1,5 +1,5 @@
-// Settings, "Other AIs": setup text for Claude Code, Codex and Cursor to
-// copy, and the optional HTTP server for other apps. The token is never
+// Settings, "Other AIs": setup text for Claude Code, Codex, Cursor and
+// Hermes to copy, and the optional HTTP server for other apps. The token is never
 // here: "Copy header" asks the app to put it on the clipboard, and the
 // view only says whether one is saved.
 import QtQuick
@@ -15,6 +15,7 @@ ColumnLayout {
     signal copyRequested(string kind)
     signal changed(string field, string value)
     signal newTokenRequested
+    signal linkRequested(string url)
 
     spacing: 10
 
@@ -47,6 +48,20 @@ ColumnLayout {
             theme: other.theme
             label: "Copy for Cursor"
             onClicked: other.copyRequested("cursor")
+        }
+        GlassButton {
+            objectName: "copyHermes"
+            theme: other.theme
+            label: "Copy for Hermes"
+            onClicked: other.copyRequested("hermes")
+        }
+        // The desktop app shows what it would run and asks before it saves it.
+        GlassButton {
+            objectName: "addToHermes"
+            visible: (other.mcp.hermes_link || "") !== ""
+            theme: other.theme
+            label: "Add to the Hermes app"
+            onClicked: other.linkRequested(other.mcp.hermes_link)
         }
     }
 

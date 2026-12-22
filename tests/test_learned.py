@@ -239,7 +239,12 @@ def test_the_file_cannot_ask_for_anything_else(d):
 
 def test_an_address_is_split_at_the_question_mark():
     assert address(SHOP + "/a?b=c") == (SHOP + "/a", "b=c")
-    for bad in ("https://me:pw@shop.example/", "file:///etc/passwd", "https://shop.example:x/", "shop.example"):
+    for bad in (
+        "https://" + "user:pw" + "@shop.example/",
+        "file:///etc/passwd",
+        "https://shop.example:x/",
+        "shop.example",
+    ):
         assert address(bad) is None
 
 
@@ -387,6 +392,29 @@ def test_nothing_is_written_before_keep_and_no_is_not_asked_twice(tmp_path, monk
         assert "learned" not in await shop.ask(TASK)
 
     in_shop(tmp_path, monkeypatch, play, TURNS, TURNS)
+
+
+def test_auto_keeps_without_asking_and_forget_takes_it_back(tmp_path, monkeypatch):
+    async def play(shop, planner):
+        assert (await shop.learned())["auto"] is False
+        assert (await shop.learned(auto=True))["auto"] is True
+        done = await shop.ask(TASK)
+        assert done["learned"]["state"] == "kept"
+        assert len((await shop.learned())["learned"]) == 1
+        fresh(shop)
+        calls = len(planner.calls)
+        assert (await shop.ask(TASK))["learned"]["state"] == "replayed" and len(planner.calls) == calls
+        ident = (await shop.learned())["learned"][0]["id"]
+        assert (await shop.learned(id=ident, remove=True))["learned"] == []
+        fresh(shop)
+        done = await shop.ask(TASK)  # learned again, and taken back at once
+        assert (await shop.learned(task_id=done["task_id"], keep=False))["learned"] == []
+        fresh(shop)
+        assert "learned" not in await shop.ask(TASK)
+        listed = await shop.learned(on=False)
+        assert (listed["on"], listed["auto"]) == (False, True)
+
+    in_shop(tmp_path, monkeypatch, play, TURNS, TURNS, TURNS)
 
 
 def test_a_renamed_button_hands_over_and_the_new_steps_are_kept(tmp_path, monkeypatch):

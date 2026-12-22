@@ -58,6 +58,8 @@ Item {
     signal chooseTarget
     signal stopRequested(int aid)
     signal closeRequested(int aid)
+    // A card's Keep (Good) or No (Forget).
+    signal offerAnswered(int aid, bool keep)
     signal cardHovered(int aid, bool hovered)
     signal settingsRequested
     signal talkPressed
@@ -617,6 +619,7 @@ Item {
                         numbered: cardModel.count > 1
                         onStopRequested: popover.stopRequested(aid)
                         onCloseRequested: popover.closeRequested(aid)
+                        onOfferAnswered: keep => popover.offerAnswered(aid, keep)
                         onHoverChanged: hovered => popover.cardHovered(aid, hovered)
                     }
                 }

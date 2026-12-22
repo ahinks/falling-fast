@@ -23,7 +23,9 @@ use std::time::Instant;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use fallingfast_client_core::privacy::TargetBinding;
-use fallingfast_client_core::protocol::{ConfirmRequest, DisplayInfo, Mode, Target as Spot, Verdict};
+use fallingfast_client_core::protocol::{
+    ConfirmRequest, DisplayInfo, LearnedList, LearnedSet, Mode, Target as Spot, TaskLearned, Verdict,
+};
 use serde::Serialize;
 
 use crate::activity::{self, Activity, Source};
@@ -100,6 +102,15 @@ pub struct Card {
     pub closable: bool,
     /// No model planned its last task (the Instant badge).
     pub instant: bool,
+    /// Its last task repeated kept steps: "Replayed", or "Partly replayed"
+    /// when the model took over. Else empty.
+    pub replay: &'static str,
+    /// The steps of its last task are worth keeping: the question, or empty.
+    pub offer: String,
+    /// They were kept without asking; the buttons are Good and Forget.
+    pub kept: bool,
+    /// Those steps in words, a line each.
+    pub plan: String,
 }
 
 /// What the overlay shows: a drop per assistant that has something to show,
@@ -184,6 +195,8 @@ struct Slot {
     /// What the brain could read about the last task's instant step: the
     /// card says Done only when a reading showed it.
     verdict: Option<Verdict>,
+    /// What learning made of the last task, with the brain's id for it.
+    learned: Option<(serde_json::Value, TaskLearned)>,
     capture: Arc<SharedCapture>,
     spec: SessionSpec,
     /// None until its session reports in.
@@ -251,6 +264,7 @@ impl Slot {
                 if task.verdict.is_some() {
                     self.verdict = task.verdict.clone();
                 }
+                self.learned = task.learned.clone().map(|l| (task.task_id.clone(), l));
             }
             AssistantEvent::Point(spot) => self.point = Some(*spot),
             AssistantEvent::Ink(Mark::Clear) => self.clear_ink(),
@@ -320,6 +334,7 @@ pub struct Assistants {
     failed_task: bool,
     /// The last requests and what they used (memory only).
     activity: Activity,
+    learned: Option<LearnedList>,
     /// Spoken requests not started yet, with their transcript: the task
     /// that runs them counts that speech when it runs in the same session.
     spoken: Vec<Spoken>,
@@ -353,6 +368,7 @@ impl Assistants {
             drive_needs_full_screen: false,
             failed_task: false,
             activity: Activity::default(),
+            learned: None,
             spoken: Vec::new(),
         };
         let first = ui.coordinator.selected();
@@ -745,6 +761,7 @@ impl Assistants {
                 bench_event(id, source, &event.event);
                 match &event.event {
                     AssistantEvent::Task(task) => self.activity.push(source, task),
+                    AssistantEvent::Learned(list) => self.learned = Some(list.clone()),
                     AssistantEvent::Say(text) => {
                         let selected = self.coordinator.selected();
                         self.voice.speaker().select(selected);
@@ -832,6 +849,34 @@ impl Assistants {
         self.activity.rows()
     }
 
+    /// Keep or No on a card (Good or Forget, when it was kept already).
+    pub fn keep(&mut self, id: AssistantId, keep: bool) {
+        if let Some(slot) = self.slots.get_mut(&id)
+            && let Some((task_id, _)) = slot
+                .learned
+                .take_if(|(_, l)| matches!(l.state.as_str(), "offer" | "kept"))
+        {
+            slot.handle.learn(LearnedSet {
+                task_id: Some(task_id),
+                keep: Some(keep),
+                ..LearnedSet::default()
+            });
+        }
+    }
+
+    /// Change what was learned (the Settings window), or with nothing in
+    /// `change` ask for the list. Every session shares it: any open one will do.
+    pub fn learn(&self, change: LearnedSet) {
+        if let Some(slot) = self.slots.values().find(|s| s.connected == Some(true)) {
+            slot.handle.learn(change);
+        }
+    }
+
+    /// What the brain can repeat, once asked for.
+    pub fn learned(&self) -> Option<&LearnedList> {
+        self.learned.as_ref()
+    }
+
     /// The Activity view's Clear.
     pub fn clear_activity(&mut self) {
         self.activity.clear();
@@ -874,6 +919,8 @@ impl Assistants {
                     }
                 };
                 let title = slot.map(|s| s.title.as_str()).filter(|t| !t.is_empty());
+                let learned = slot.and_then(|s| s.learned.as_ref()).map(|(_, l)| l);
+                let offer = learned.filter(|l| !busy(a.state()) && matches!(l.state.as_str(), "offer" | "kept"));
                 Card {
                     aid: a.id().0,
                     number: a.id().0 + 1,
@@ -885,6 +932,14 @@ impl Assistants {
                     busy: busy(a.state()),
                     closable: at > 0,
                     instant: slot.is_some_and(|s| s.instant),
+                    replay: learned.map_or("", |l| match l.state.as_str() {
+                        "replayed" => "Replayed",
+                        "took_over" => "Partly replayed",
+                        _ => "",
+                    }),
+                    offer: offer.map(offer_words).unwrap_or_default(),
+                    kept: offer.is_some_and(|l| l.state == "kept"),
+                    plan: offer.map(|l| l.plan.join("\n")).unwrap_or_default(),
                 }
             })
             .collect();
@@ -984,6 +1039,7 @@ impl Assistants {
             session: next_session(),
             instant: false,
             verdict: None,
+            learned: None,
             waiting_said: Said::Typed,
             handle,
             capture,
@@ -1052,6 +1108,7 @@ impl Assistants {
         slot.detail.clear();
         slot.instant = false;
         slot.verdict = None;
+        slot.learned = None;
         // The drop flies on from where it was; what it said and drew goes.
         slot.say.clear();
         slot.end_task();
@@ -1460,6 +1517,15 @@ pub mod qobject {
         #[qinvokable]
         fn dismiss_ink(self: Pin<&mut AssistantsModel>, id: i32);
 
+        /// A card's Keep (or Good) and No (or Forget).
+        #[qinvokable]
+        fn keep(self: Pin<&mut AssistantsModel>, id: i32, yes: bool);
+
+        /// The Settings window's list of what was learned: `what` is "on",
+        /// "auto", "name" or "remove"; `id` is empty for all of it.
+        #[qinvokable]
+        fn learned_set(self: Pin<&mut AssistantsModel>, id: &QString, what: &QString, value: &QString);
+
         /// The Activity view's Clear: the list is forgotten.
         #[qinvokable]
         fn clear_activity(self: Pin<&mut AssistantsModel>);
@@ -1675,7 +1741,25 @@ fn offline_cards() -> Vec<Card> {
         busy: false,
         closable: false,
         instant: false,
+        replay: "",
+        offer: String::new(),
+        kept: false,
+        plan: String::new(),
     }]
+}
+
+/// The question a card asks about a finished task's steps.
+fn offer_words(l: &TaskLearned) -> String {
+    let words = match l.ends.as_deref() {
+        Some("answer") => "Next time I need the model only for the answer".to_string(),
+        Some("rest") => format!("Next time I can do the first {} steps without the model", l.steps),
+        _ => "Next time I can do this without the model".to_string(),
+    };
+    if l.state == "kept" {
+        format!("Learned. {words}")
+    } else {
+        words
+    }
 }
 
 impl cxx_qt::Initialize for qobject::AssistantsModel {
@@ -1910,6 +1994,31 @@ impl qobject::AssistantsModel {
         self.publish();
     }
 
+    fn keep(mut self: Pin<&mut Self>, id: i32, yes: bool) {
+        if let (Some(ui), Ok(id)) = (self.as_mut().rust_mut().ui.as_mut(), u8::try_from(id)) {
+            ui.keep(AssistantId(id), yes);
+        }
+        self.publish();
+    }
+
+    fn learned_set(self: Pin<&mut Self>, id: &QString, what: &QString, value: &QString) {
+        let (id, value) = (id.to_string(), value.to_string());
+        let mut change = LearnedSet {
+            id: (!id.is_empty()).then_some(id),
+            ..LearnedSet::default()
+        };
+        match what.to_string().as_str() {
+            "on" => change.on = Some(value == "true"),
+            "auto" => change.auto = Some(value == "true"),
+            "name" => change.name = Some(value),
+            "remove" => change.remove = Some(true),
+            _ => return,
+        }
+        if let Some(ui) = &self.ui {
+            ui.learn(change);
+        }
+    }
+
     fn clear_activity(mut self: Pin<&mut Self>) {
         if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
             ui.clear_activity();
@@ -2017,6 +2126,9 @@ impl qobject::AssistantsModel {
 
     fn settings_opened(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().window_open = true;
+        if let Some(ui) = &self.ui {
+            ui.learn(LearnedSet::default());
+        }
         self.as_mut().publish_settings();
         // The keyring may be locked and ask the person: off the GUI thread.
         let secrets = self.controller.secrets().clone();
@@ -2051,6 +2163,7 @@ impl qobject::AssistantsModel {
         let json = if self.window_open {
             let mut view = self.controller.view(&self.settings, self.drive_platform);
             view["engines"] = self.engines.view(&self.settings);
+            view["learned"] = serde_json::json!(self.ui.as_ref().and_then(Assistants::learned));
             view.to_string()
         } else {
             String::new()
@@ -2583,6 +2696,8 @@ impl qobject::AssistantsModel {
             self.as_mut().rust_mut().activity = activity;
             self.as_mut().activity_changed();
         }
+        // What was learned changed while Settings shows it.
+        self.as_mut().publish_settings();
         let listening = self.ui.as_ref().is_some_and(Assistants::listening);
         if self.listening != listening {
             self.as_mut().rust_mut().listening = listening;

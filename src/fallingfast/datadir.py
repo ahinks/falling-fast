@@ -25,6 +25,7 @@ from .app_notes import FILE_NAME as NOTES_FILE
 
 TASKS_FILE = "tasks.sqlite"
 SPEND_FILE = "spend.sqlite"
+LEARNED_FILE = "learned.json"
 CATALOG_DIR = "catalog"
 RUNS_DIR = "runs"
 # What telemetry names a session log: YYYYMMDD-HHMMSS-xxxxxx.jsonl.
@@ -140,6 +141,16 @@ def _spend_problem(path: Path) -> str:
     return ""
 
 
+def _learned(path: Path) -> tuple[int, str]:
+    """(how many requests it can repeat, what is wrong with the file)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0, "cannot be read (fix or delete it to go on learning)"
+    rows = data.get("learned") if isinstance(data, dict) else None
+    return (len(rows), "") if isinstance(rows, list) else (0, "")
+
+
 def _catalog_problem(folder: Path) -> str:
     if not folder.is_dir():
         return ""
@@ -167,6 +178,10 @@ def stores(data_dir: str | Path) -> list[Store]:
     spend = folder / SPEND_FILE
     if spend.exists():
         out.append(Store(SPEND_FILE, "model costs per day (sums only)", _tree_size(spend), _spend_problem(spend)))
+    learned = folder / LEARNED_FILE
+    if learned.exists():
+        count, problem = _learned(learned)
+        out.append(Store(LEARNED_FILE, f"{count} request(s) it can repeat", _tree_size(learned), problem))
     catalog = folder / CATALOG_DIR
     if catalog.is_dir():
         lists = len(list(catalog.glob("*.json")))

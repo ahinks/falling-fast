@@ -62,6 +62,7 @@ pub fn client_config(spec: &SessionSpec, drive_consent: bool) -> ClientConfig {
     // The input lease hands input to one assistant at a time: to the rest of
     // the computer they are one agent (for a brain this app started).
     cfg.shared_acting = true;
+    cfg.learned = true;
     if let Some(target) = &spec.target {
         cfg.scope = CaptureScope::Private {
             display: 1,

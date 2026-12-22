@@ -1291,6 +1291,8 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
+        if user:
+            self.drop_offer()  # not answered: the next request takes its place
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
         elif user and self.can_learn(self.mode):
@@ -1540,11 +1542,20 @@ class Session:
                 return
             if self.learned.find(made.request, made.where or self.learned_place()):
                 return  # kept, and turned off
+            if auto := self.learned.settings()["auto"]:
+                self.learned.keep(made)
         except LearnedError as exc:
             log(str(exc))
             return
         self.offers = {t.id: made}  # one question at a time
-        self.replays[t.id] = dict(state="offer", steps=len(made.steps), ends=made.ends, plan=made.wire()["steps"])
+        self.replays[t.id] = dict(
+            state="kept" if auto else "offer", steps=len(made.steps), ends=made.ends, plan=made.wire()["steps"]
+        )
+
+    def drop_offer(self):
+        for old in self.offers:
+            self.replays.pop(old, None)
+        self.offers = {}
 
     def missed(self, replay):
         """The model took over from a replay and did not get there either."""
@@ -1557,8 +1568,9 @@ class Session:
         """learned.set: Keep or No, the list's switches, or just the list. Answers with learned.list."""
         if not self.learns:
             raise ValueError("learned requests unavailable")
-        task, ident, on, name = d.get("task_id"), d.get("id"), d.get("on"), d.get("name")
-        if any(v is not None and not isinstance(v, k) for v, k in ((ident, str), (on, bool), (name, str))):
+        task, ident, on, auto, name = (d.get(k) for k in ("task_id", "id", "on", "auto", "name"))
+        kinds = (ident, str), (on, bool), (auto, bool), (name, str)
+        if any(v is not None and not isinstance(v, k) for v, k in kinds):
             raise ValueError("invalid learned.set")
         try:
             if task is not None:
@@ -1568,13 +1580,15 @@ class Session:
                     self.learned.keep(offer)
                 elif offer is not None:
                     self.declined.add(offer.request)
-            elif ident is not None or on is not None:
-                self.learned.change(ident, on=on, name=name, remove=d.get("remove") is True)
-            all_on, rows = self.learned.load()
+                    if any(r.id == offer.id for r in self.learned.load()[1]):  # kept without asking
+                        self.learned.change(offer.id, remove=True)
+            elif ident is not None or on is not None or auto is not None:
+                self.learned.change(ident, on=on, auto=auto, name=name, remove=d.get("remove") is True)
+            switches, rows = self.learned.settings(), self.learned.load()[1]
         except LearnedError as exc:
             await self.emit("error", code="learned", message=str(exc))
             return
-        await self.emit("learned.list", on=all_on, learned=[r.wire() for r in rows])
+        await self.emit("learned.list", **switches, learned=[r.wire() for r in rows])
 
     async def task_crashed(self, t, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""

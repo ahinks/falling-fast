@@ -231,24 +231,25 @@
     },
     "LearnedSet": {
       "x-events": ["learned.set"], "x-direction": "client-to-brain",
-      "description": "Requests the brain can repeat without a model, kept in learned.json on this computer. Only after session.created says learned: the user's own app or browser. task_id with keep answers an offer (task.updated learned.state offer). id changes one entry (on, name, or remove). on alone switches all of it. Empty just asks for the list. The brain answers with learned.list. This message never starts a task.",
+      "description": "Requests the brain can repeat without a model, kept in learned.json on this computer. Only after session.created says learned: the user's own app or browser. task_id with keep answers an offer (task.updated learned.state offer). id changes one entry (on, name, or remove). on alone switches all of it. auto: keep what worked without asking (off until the user turns it on); task_id with keep false then takes the last one back. Empty just asks for the list. The brain answers with learned.list. This message never starts a task.",
       "type": "object", "additionalProperties": false,
       "properties": {
         "task_id": {"type": ["integer", "string"]},
         "keep": {"type": "boolean"},
         "id": {"type": "string", "minLength": 1, "maxLength": 64},
         "on": {"type": "boolean"},
+        "auto": {"type": "boolean"},
         "name": {"type": "string", "maxLength": 80},
         "remove": {"type": "boolean"}
       },
-      "examples": [{}, {"task_id": 3, "keep": true}, {"on": false}, {"id": "a1b2c3", "name": "weekly report"}, {"id": "a1b2c3", "remove": true}]
+      "examples": [{}, {"task_id": 3, "keep": true}, {"on": false}, {"auto": true}, {"id": "a1b2c3", "name": "weekly report"}, {"id": "a1b2c3", "remove": true}]
     },
     "LearnedList": {
       "x-events": ["learned.list"], "x-direction": "brain-to-client",
-      "description": "What it learned, newest first. steps are sentences for the user. ends: empty when the steps are all of it, answer when the model reads the screen at the end, rest when the model does what is left. saved_tokens: what the model used the first time, less what the replays used.",
-      "type": "object", "required": ["on", "learned"], "additionalProperties": false,
+      "description": "What it learned, last kept or replayed first. steps are sentences for the user. ends: empty when the steps are all of it, answer when the model reads the screen at the end, rest when the model does what is left. saved_tokens: what the model used the first time, less what the replays used.",
+      "type": "object", "required": ["on", "auto", "learned"], "additionalProperties": false,
       "properties": {
-        "on": {"type": "boolean"},
+        "on": {"type": "boolean"}, "auto": {"type": "boolean"},
         "learned": {"type": "array", "maxItems": 200, "items": {
           "type": "object", "required": ["id", "request", "name", "where", "on", "ends", "steps", "uses", "used", "saved_tokens"], "additionalProperties": false,
           "properties": {
@@ -259,7 +260,7 @@
           }
         }}
       },
-      "examples": [{"on": true, "learned": []}, {"on": true, "learned": [{"id": "a1b2c3", "request": "export the report", "name": "", "where": "FixtureApp", "on": true, "ends": "", "steps": ["Press \"Export\""], "uses": 2, "used": 1766400000.5, "saved_tokens": 8200}]}]
+      "examples": [{"on": true, "auto": false, "learned": []}, {"on": true, "auto": true, "learned": [{"id": "a1b2c3", "request": "export the report", "name": "", "where": "FixtureApp", "on": true, "ends": "", "steps": ["Press \"Export\""], "uses": 2, "used": 1766400000.5, "saved_tokens": 8200}]}]
     },
     "MemorySet": {
       "x-events": ["memory.set"], "x-direction": "client-to-brain",
@@ -552,10 +553,10 @@
         "usage": {"$ref": "#/$defs/TaskUsage"},
         "verdict": {"$ref": "#/$defs/Verdict"},
         "learned": {
-          "description": "offer: it could repeat this without a model, ask the user (learned.set). replayed: it repeated kept steps and the screen was as expected. took_over: it did some of the kept steps, then the model went on.",
+          "description": "offer: it could repeat this without a model, ask the user (learned.set). kept: the user has it keep such requests without asking, and it did; keep false takes it back. replayed: it repeated kept steps and the screen was as expected. took_over: it did some of the kept steps, then the model went on.",
           "type": "object", "required": ["state", "steps"], "additionalProperties": false,
           "properties": {
-            "state": {"enum": ["offer", "replayed", "took_over"]},
+            "state": {"enum": ["offer", "kept", "replayed", "took_over"]},
             "steps": {"type": "integer", "minimum": 0}, "of": {"type": "integer", "minimum": 1},
             "ends": {"enum": ["", "answer", "rest"]}, "plan": {"type": "array", "items": {"type": "string"}}
           }

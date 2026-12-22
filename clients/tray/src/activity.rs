@@ -394,6 +394,7 @@ mod tests {
             title: format!("task {id}"),
             usage,
             verdict: None,
+            learned: None,
         }
     }
 

@@ -20,11 +20,20 @@ Rectangle {
     required property bool closable
     // No model planned its last task.
     required property bool instant
+    // "Replayed" or "Partly replayed": its last task repeated kept steps.
+    required property string replay
+    // Its last task's steps are worth keeping: the question, or empty.
+    required property string offer
+    // They were kept without asking.
+    required property bool kept
+    // Those steps in words, a line each.
+    required property string plan
     // With more than one card, each shows its number (as its drop does).
     property bool numbered: false
 
     signal stopRequested
     signal closeRequested
+    signal offerAnswered(bool keep)
     signal hoverChanged(bool hovered)
 
     readonly property bool onScreen: visible && Window.visibility !== Window.Hidden
@@ -144,7 +153,7 @@ Rectangle {
 
             Rectangle {
                 objectName: "instant-" + card.aid
-                visible: card.instant
+                visible: card.instant || card.replay !== ""
                 implicitWidth: instantLabel.implicitWidth + 14
                 implicitHeight: 20
                 radius: 10
@@ -152,12 +161,12 @@ Rectangle {
                 border.width: 1
                 border.color: card.theme.chipRim
                 Accessible.role: Accessible.StaticText
-                Accessible.name: "Instant, no model planned it"
+                Accessible.name: card.replay || "Instant, no model planned it"
 
                 Text {
                     id: instantLabel
                     anchors.centerIn: parent
-                    text: "Instant"
+                    text: card.replay || "Instant"
                     color: card.theme.chipText
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
@@ -196,6 +205,61 @@ Rectangle {
                     color: card.theme.chipText
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
+                }
+            }
+        }
+
+        // Worth keeping: what it would repeat, and Keep or No.
+        ColumnLayout {
+            objectName: "offer-" + card.aid
+            Layout.fillWidth: true
+            visible: card.offer !== ""
+            spacing: 6
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: card.theme.cardRim
+            }
+
+            Text {
+                objectName: "offerText-" + card.aid
+                Layout.fillWidth: true
+                text: card.offer
+                color: card.theme.text
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
+            }
+
+            Text {
+                objectName: "plan-" + card.aid
+                Layout.fillWidth: true
+                text: card.plan
+                textFormat: Text.PlainText
+                color: card.theme.text
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+            }
+
+            RowLayout {
+                spacing: 8
+
+                GlassButton {
+                    objectName: "keep-" + card.aid
+                    theme: card.theme
+                    primary: true
+                    label: card.kept ? "Good" : "Keep"
+                    onClicked: card.offerAnswered(true)
+                }
+
+                GlassButton {
+                    objectName: "keepNot-" + card.aid
+                    theme: card.theme
+                    label: card.kept ? "Forget it" : "No"
+                    onClicked: card.offerAnswered(false)
                 }
             }
         }

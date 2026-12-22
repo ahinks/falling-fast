@@ -35,6 +35,7 @@ pub mod ev {
     /// macOS app companion events; this skeleton does not send them yet.
     pub const MEMORY_SET: &str = "memory.set";
     pub const ROUTINES_SET: &str = "routines.set";
+    pub const LEARNED_SET: &str = "learned.set";
     pub const ANSWER_INSERT: &str = "answer.insert";
     /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with
     /// the `draw` capability, which this client does not have yet.
@@ -55,9 +56,10 @@ pub mod ev {
     pub const LIVE_TRANSCRIPT: &str = "live.transcript";
     pub const LIVE_ACTIVITY: &str = "live.activity";
     pub const AX_QUERY: &str = "ax.query";
+    pub const LEARNED_LIST: &str = "learned.list";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 19] = [
+pub const CLIENT_TO_BRAIN: [&str; 20] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -75,10 +77,11 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::AX_ELEMENTS,
     ev::MEMORY_SET,
     ev::ROUTINES_SET,
+    ev::LEARNED_SET,
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 15] = [
+pub const BRAIN_TO_CLIENT: [&str; 16] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -94,6 +97,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
+    ev::LEARNED_LIST,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
@@ -103,6 +107,10 @@ pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
 /// itself: with the owner proof, the brain lets those sessions hold its
 /// acting lock together (they count as one agent on this computer).
 pub const ACTING_SHARED: &str = "acting.shared";
+
+/// Opt-in, for an app that shows what the brain learned: it offers to keep a
+/// finished task's steps and repeats kept requests without a model.
+pub const LEARNED: &str = "learned";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -355,6 +363,9 @@ pub struct SessionCreated {
     /// the brain holds no token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_proof: Option<String>,
+    /// The brain answers `learned.set` and repeats kept requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub learned: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -459,6 +470,69 @@ pub struct TaskUpdated {
     /// and from tasks the model ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
+    /// What learning has to do with it: offered, kept, replayed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learned: Option<TaskLearned>,
+}
+
+/// `state` "offer" (ask the user, answer with `learned.set`), "kept" (kept
+/// without asking), "replayed" or "took_over" (after `steps` of `of` steps).
+/// `ends`: "" when the steps are all of it, "answer" or "rest" when the model
+/// ends it. `plan`: the steps in words.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct TaskLearned {
+    pub state: String,
+    pub steps: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<String>,
+}
+
+/// Keep or No for an offer (`task_id`, `keep`), a change to one kept request
+/// (`id`), or to all of it (`on`, `auto`). Empty asks for the list.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LearnedSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct LearnedList {
+    pub on: bool,
+    pub auto: bool,
+    pub learned: Vec<Learned>,
+}
+
+/// One kept request, with its steps in words.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Learned {
+    pub id: String,
+    pub request: String,
+    pub name: String,
+    #[serde(rename = "where")]
+    pub place: String,
+    pub on: bool,
+    pub ends: String,
+    pub steps: Vec<String>,
+    pub uses: u64,
+    pub used: f64,
+    pub saved_tokens: u64,
 }
 
 /// What a reading says about an instant step: `kind` "happened",
@@ -554,7 +628,8 @@ pub enum BrainEvent {
     Error(ErrorEvent),
     AxQuery(AxQuery),
     Transcript(LiveTranscript),
-    TaskUpdated(TaskUpdated),
+    TaskUpdated(Box<TaskUpdated>),
+    Learned(LearnedList),
     Other(String),
 }
 
@@ -583,7 +658,8 @@ impl BrainEvent {
             ev::ERROR => BrainEvent::Error(data(&env)?),
             ev::AX_QUERY => BrainEvent::AxQuery(data(&env)?),
             ev::LIVE_TRANSCRIPT => BrainEvent::Transcript(data(&env)?),
-            ev::TASK_UPDATED => BrainEvent::TaskUpdated(data(&env)?),
+            ev::TASK_UPDATED => BrainEvent::TaskUpdated(Box::new(data(&env)?)),
+            ev::LEARNED_LIST => BrainEvent::Learned(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         })

@@ -38,6 +38,17 @@ python3 clients/browser/build.py
 - **Stop** ends the task at once.
 - When it is done, its tabs stay open so you can read them. **Close the ones it opened** tidies up.
 
+## Requests it can repeat
+
+After a task goes well, the panel can offer to keep how it did it: "Next time I can do this without the model", with **Keep** and **No**. Nothing is saved before you press **Keep**. **No** lasts for this session only.
+
+Next time you ask for the same thing, the panel repeats the steps with no model call. Other words may fill the places you typed, as long as at least 3 words of the request stay the same. The address it opened is a step, and only its site and path are kept. Anything after a `?` is kept only when it holds words from your request.
+
+- **Keep what works without asking** saves them by itself. It is off until you turn it on. Each kept request then shows "Learned" with a **Forget it** button.
+- **What it learned** lists the kept requests. You can rename one, turn it off, or press **Forget**. The switch at the top turns all of it off.
+
+The list is stored on this computer only, in `~/.fallingfast/learned.json`. The panel still asks before it sends, pays or deletes, every time, including when it repeats steps. If the page changed, the model takes over from that step.
+
 ## What it may do
 
 - It uses your own browser, so it is signed in wherever you are.

@@ -2,7 +2,7 @@
 
 The command line, the models, other AIs and the command grammar. Start with the [README](../README.md) for the tray app. Parts of this manual come from [Freefall](https://github.com/walidboulanouar/freefall) (MIT).
 
-**Jump to:** [Command line](#command-line) · [Voice on your own computer](#voice-that-stays-on-your-computer) · [Other AIs (MCP)](#use-it-from-other-agents-mcp) · [Models](#use-any-model) · [Commands](#command-grammar)
+**Jump to:** [Command line](#command-line) · [Voice on your own computer](#voice-that-stays-on-your-computer) · [Requests it repeats](#requests-it-can-repeat) · [Other AIs (MCP)](#use-it-from-other-agents-mcp) · [Models](#use-any-model) · [Commands](#command-grammar)
 
 ## Command line
 
@@ -50,6 +50,28 @@ Use a multilingual model (not `.en`) for other languages, and `-l auto` (the ser
 
 `fallingfast browser install` tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast. `fallingfast browser remove` undoes it. Then add the extension: [clients/browser](../clients/browser/README.md).
 
+## Requests it can repeat
+
+After a task you asked for goes well, Falling Fast can offer to keep how it did it. The card asks "Next time I can do this without the model", with **Keep** and **No**. Nothing is saved before you press **Keep**. **No** is remembered for that session only.
+
+When you ask for the same thing again, it repeats the steps without a model call. The request can use other words in the places where you typed: "search the shop for lamps" also works as "search the shop for chairs". Each step still passes the safety gate. It asks before it sends, pays or deletes, every time.
+
+If the page or app changed, the model takes over from that step. The steps that then work replace the old ones. After two misses in a row, the entry is dropped.
+
+- **Keep what works without asking** keeps them by itself. It is off until you turn it on. An entry kept this way shows "Learned" with a **Forget it** button.
+- **What it learned** is in the tray's Settings and in the browser panel. You can rename an entry, turn it off, or press **Forget**. One switch turns all of it off.
+
+It is stored in `~/.fallingfast/learned.json`, readable only by you. It keeps at most 200 entries, and drops one that has not been used for 90 days.
+
+Only the app and the browser extension can repeat requests, not other AIs over MCP. In the tray it needs Private capture of one app. In the browser it works in the tabs it opens and the tabs you hand over.
+
+Limits:
+
+- A request that ends in an answer still uses one model call at the end, to read the screen.
+- Failed or stopped tasks are never kept. Nothing typed into a password, card or code field is kept.
+- A control with a same-named twin out of view cannot be repeated.
+- Recording stops at the first step with no named control. The model does the rest, and at least 2 steps are needed for that.
+
 ## Use it from other agents (MCP)
 
 `fallingfast mcp` serves MCP over stdio. For HTTP, set `FALLINGFAST_MCP_TOKEN` to a random secret generated with `openssl rand -hex 32`, start `fallingfast mcp --http 127.0.0.1:8766`, and send `Authorization: Bearer <token>` on every request to `http://127.0.0.1:8766/mcp`. Put your provider keys in the environment the server starts in. If a client cannot find `fallingfast`, use the full path from `command -v fallingfast`.
@@ -73,6 +95,27 @@ Cursor (`.cursor/mcp.json`):
 ```json
 { "mcpServers": { "fallingfast": { "command": "fallingfast", "args": ["mcp"] } } }
 ```
+
+### Hermes Agent
+
+Hermes Agent (the desktop app and the command line share this):
+
+```bash
+hermes mcp add fallingfast --command fallingfast --args mcp
+```
+
+In Falling Fast, **Settings, Other AIs, Add to the Hermes app** offers the same to the desktop app, which asks before it saves it. Then:
+
+```bash
+hermes skills install ahinks/falling-fast/skills/falling-fast
+```
+
+- This follows Hermes' own documentation. Our server was tested with only the variables Hermes hands to it, but nobody has reported a run with the Hermes app yet.
+- Keep Falling Fast open. Hermes then works in its first assistant, in the mode you chose there.
+- Hermes has its own computer and browser tools. To make it use Falling Fast, turn those two off with `hermes tools`.
+- Hermes can start several helpers at once. There is one screen, so let one of them use Falling Fast at a time.
+
+### Skill and tools
 
 The skill in [`skills/falling-fast`](../skills/falling-fast/SKILL.md) teaches the AI that calls these tools to hand over whole tasks, pick the cheapest worker and wait without polling. For Claude Code, copy that folder to `~/.claude/skills/`.
 

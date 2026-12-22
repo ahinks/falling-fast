@@ -79,6 +79,22 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model.
 - **Saved workflows.** Save steps you repeat and run them by name, again without the main model.
 
+**Does it again without the model**
+- **It can keep what worked.** After a task goes well, the card shows the steps and asks. Press **Keep**, and next time the same request repeats them with no planning call, so it is faster and uses fewer tokens.
+- **Other words fit too.** Keep "find the invoices from March" and "find the invoices from April" works as well.
+- **Or let it learn by itself.** Turn on **Keep what works without asking**. It is off until you do. Each one it keeps has a **Forget it** button.
+- **It never guesses.** If the page or app looks different, your model takes over from that step. Sending, paying and deleting still ask, every time.
+
+It works in the browser, and in the tray when **Private** is on. A request that ends in an answer still needs one model call to read the screen. [How it works](docs/manual.md#requests-it-can-repeat)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-learn-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-learn-light.png">
+    <img src="assets/falling-fast-learn-light.png" alt="The Falling Fast popover. The first card finished Find the invoices from March and offers to keep its three steps, with Keep and No. The second card did the same for April and says Replayed." width="600">
+  </picture>
+</p>
+
 **Works in your browser while you do something else**
 - **A side panel for Chrome, Edge and Firefox.** It opens tabs of its own behind yours and works there. Your mouse, your keyboard and the tab in front stay yours.
 - **Watch or ignore it.** The panel shows a live picture of what it does and a list of its tabs. Click one to go there, or turn on Follow along.
@@ -95,7 +111,7 @@ The picture below shows the real panel with example pages and a scripted model. 
 - **Cloud models.** OpenAI, Anthropic, Gemini, OpenRouter and DeepSeek, with your own key.
 - **Local models.** Ollama, LM Studio, vLLM or any OpenAI-compatible server.
 - **A small local pointer.** Dexter-1 or a small vision model can find the button to click on your own hardware. Settings downloads either one, says the size first, and Auto times what you have and picks.
-- **Other AIs.** Claude Code, Codex and Cursor can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs. The included [skill](skills/falling-fast/SKILL.md) teaches them to hand over whole tasks, so the big model directs and a small or local one does the clicking.
+- **Other AIs.** Claude Code, Codex, Cursor and [Hermes](docs/manual.md#hermes-agent) can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs. The included [skill](skills/falling-fast/SKILL.md) teaches them to hand over whole tasks, so the big model directs and a small or local one does the clicking.
 
 **Made to look at home**
 - **Liquid Glass or Smoked glass**, following your desktop's light or dark setting. The text is tested for contrast of at least 4.5 to 1, over busy wallpapers too.
@@ -123,7 +139,7 @@ The picture below shows the real panel with example pages and a scripted model. 
 </p>
 
 1. **You ask**, by voice or by typing.
-2. **The cheapest route goes first.** If it is an instant command or a saved workflow, the main model is never called.
+2. **The cheapest route goes first.** If it is an instant command, a saved workflow or a request it learned, the main model does not plan it.
 3. **Otherwise your model plans.** It gets the screen and the text of the app, and writes one command per line. Each line runs as soon as it is written.
 4. **The safety gate checks every action**, whichever route it came from.
 5. **It says what happened**, including "did not happen" and "could not tell".
@@ -156,6 +172,7 @@ What keeps it low:
 | Scrolling, sums | "scroll down" | 0 | 0 | 1 if spoken |
 | Press, click, type or open | "type hello world" | 0 | 1, with a screenshot (0 with the offline check, or without an OpenAI key) | 1 if spoken |
 | Saved workflow | "run workflow report" | 0 | As above, for each step | 1 if spoken |
+| A request it learned | "find the invoices from April" | 0, or 1 to read out an answer | As above, for each step | 1 if spoken |
 | Everything else | "find the invoice" | 1 or more | Up to 1 for each click, press or typed line | 1 if spoken |
 
 **Real token and dollar savings: not measured yet.** That needs a run with real, paid models. The benchmark for it is ready (`bench.py --real`), and its results will go here, for voice and for text.
@@ -216,7 +233,7 @@ There are many projects like this. These are the closest ones, read in December 
 | **Made for** | KDE Plasma and Windows tray | Mac first, Windows and Linux previews | Mac menu bar | Windows, Mac, Linux | Mac, Windows, Linux | GNOME on Wayland first, Windows preview |
 | **Models** | Any cloud or local | Any cloud or local | Cloud, local, own server | ChatGPT, Gemini Live, Ollama | ChatGPT, Gemini Live, OpenRouter, local | OpenRouter, others, local |
 | **Commands with no main model** | Yes | Yes | Yes | Yes | Yes | Yes |
-| **Replays your steps** | Workflows you save | Routines | Not found | Not found | Not found | Learns them by itself |
+| **Replays your steps** | Learns them when you say so, and workflows you save | Routines | Not found | Not found | Not found | Learns them by itself |
 | **Assistants at once** | 3 | 1 | 3 | Not found | Not found | Not found |
 | **Usage shown per request** | Yes, voice and text apart | Yes | Not found | Yes | Cost table in its docs | Not found |
 | **Published tests** | Speed and call counts. **No task success scores yet** | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
@@ -225,7 +242,6 @@ There are many projects like this. These are the closest ones, read in December 
 
 - **Proof on real desktops.** OpenSky, OpenDive and Paraglide publish results from real runs. We have not yet.
 - **Easy install.** OpenSky has signed installers for all three systems.
-- **Learning.** Paraglide replays what worked before by itself. That is our next project.
 - **Airglide's own test** of ten requests gave Freefall 0.3.0 3 out of 10 and Airglide 10 out of 10. It was one run, on their list. We share Freefall's brain, so we take it seriously and have not repeated it yet.
 
 ## For developers
@@ -246,14 +262,15 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Sign the Windows installer and publish a first release
 - [ ] Measure real token use and cost, voice and text
 - [ ] Browser extension: several tasks side by side, and store packages
-- [ ] Learn from finished requests and replay them without a model
+- [ ] Let the smartest model direct and a small or local one do the work, picked for you
 
 ## Credits
 
 - **[Freefall](https://github.com/walidboulanouar/freefall)** by walidboulanouar and contributors (MIT). The brain, the safety gate and the Windows and Linux base come from there. Falling Fast is a separate fork, not an official release of it.
 - **[Airglide](https://github.com/castor639/airglide)** (MIT). The rules for running several assistants and parts of the drop's motion are ported from it. [Notice](clients/tray/THIRD_PARTY_NOTICES.md).
 - **[Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B)** by Steelman Labs (Apache 2.0). Optional, downloaded only when you ask.
-- **OpenDive, OpenSky, Paraglide** and the other projects above, for ideas and for publishing how they measure.
+- **[Paraglide](https://github.com/priyanshusaini105/paraglide)** showed that repeating what worked before is worth it. Our version is written from scratch.
+- **OpenDive, OpenSky** and the other projects above, for ideas and for publishing how they measure.
 
 ## License
 

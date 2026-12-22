@@ -55,7 +55,10 @@ port.onMessage.addListener((s) => {
   }
   $("#keep").hidden = !s.offer || s.busy;
   if (s.offer && was?.offer?.task !== s.offer.task) {
-    $("#keep h2").textContent = { "": "Next time I can do this without the model", answer: "Next time I need the model only for the answer", rest: `Next time I can do the first ${s.offer.steps} steps without the model` }[s.offer.ends];
+    const kept = s.offer.state === "kept";
+    $("#keepYes").textContent = kept ? "Good" : "Keep";
+    $("#keepNo").textContent = kept ? "Forget it" : "No";
+    $("#keep h2").textContent = (kept ? "Learned. " : "") + { "": "Next time I can do this without the model", answer: "Next time I need the model only for the answer", rest: `Next time I can do the first ${s.offer.steps} steps without the model` }[s.offer.ends];
     $("#keep ol").replaceChildren(...s.offer.plan.map((t) => el("li", { textContent: t })));
     $("#keep .hint").textContent = "It keeps these steps on this computer, and nothing from the page.";
     down();
@@ -77,6 +80,8 @@ function listLearned(l) {
   $("#learned").hidden = !l;
   if (!l) return;
   $("#learning").checked = l.on;
+  $("#auto").checked = l.on && l.auto;
+  $("#auto").disabled = !l.on;
   const open = new Set([...document.querySelectorAll("#learned li.one details[open]")].map((d) => d.dataset.id));
   $("#learned > ul").replaceChildren(...l.learned.map((r) => {
     const set = (more) => tell("learned", { set: { id: r.id, ...more } });
@@ -118,6 +123,7 @@ $("#no").onclick = () => tell("answer", { id: state.ask.id, yes: false });
 $("#keepYes").onclick = () => tell("keep", { yes: true });
 $("#keepNo").onclick = () => tell("keep", { yes: false });
 $("#learning").onchange = (e) => tell("learned", { set: { on: e.target.checked } });
+$("#auto").onchange = (e) => tell("learned", { set: { auto: e.target.checked } });
 $("#preview").onclick = () => { const t = state.tabs.find((x) => x.current); if (t) tell("show", { tab: t.id }); };
 $("#follow").onchange = (e) => tell("follow", { on: e.target.checked });
 $("#close").onclick = () => tell("closeMine");

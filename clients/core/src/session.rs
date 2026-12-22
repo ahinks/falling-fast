@@ -41,6 +41,8 @@ pub struct ClientConfig {
     /// count them as one agent (it does so only for a proven owner). Off by
     /// default: a session of its own excludes every other one that acts.
     pub shared_acting: bool,
+    /// Offers to keep what worked and repeats it without a model (`LEARNED`).
+    pub learned: bool,
 }
 
 impl ClientConfig {
@@ -54,6 +56,7 @@ impl ClientConfig {
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
             shared_acting: false,
+            learned: false,
         }
     }
 }
@@ -164,6 +167,8 @@ pub struct Client<T: Transport> {
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
     overlay: Option<Overlay>,
+    /// The brain answers `learned.set` in this session.
+    learns: bool,
     /// The confirmation waiting for the app (`ConfirmPolicy::Ask`).
     pending_confirm: Option<ConfirmRequest>,
     /// Local-only notes (never sent to the brain or a model).
@@ -200,6 +205,7 @@ impl<T: Transport> Client<T> {
             stopped: false,
             monitor: None,
             overlay: None,
+            learns: false,
             pending_confirm: None,
             log: Vec::new(),
             said: Vec::new(),
@@ -250,6 +256,15 @@ impl<T: Transport> Client<T> {
         self.reply_confirm(confirm_id, approved && !self.stopped)
     }
 
+    /// Keep or No, a change to what was learned, or (empty) ask for the list.
+    /// Nothing is sent to a brain that does not learn in this session.
+    pub fn set_learned(&mut self, change: &LearnedSet) -> Result<(), String> {
+        if !self.learns {
+            return Ok(());
+        }
+        self.send(ev::LEARNED_SET, change)
+    }
+
     fn reply_confirm(&mut self, confirm_id: &str, approved: bool) -> Result<(), String> {
         self.send(
             ev::CONFIRM_REPLY,
@@ -280,6 +295,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.shared_acting {
             capabilities.push(ACTING_SHARED.to_string());
+        }
+        if self.cfg.learned {
+            capabilities.push(LEARNED.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -520,7 +538,10 @@ impl<T: Transport> Client<T> {
 
     fn handle(&mut self, event: &BrainEvent) -> Result<(), String> {
         match event {
-            BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
+            BrainEvent::SessionCreated(c) => {
+                self.session = Some(c.session.clone());
+                self.learns = c.learned;
+            }
             BrainEvent::Label(l) => {
                 if matches!(l.label.as_str(), "Paused" | "Listening") {
                     // The task ended. As on macOS, what is left never runs and
@@ -597,7 +618,7 @@ impl<T: Transport> Client<T> {
                     self.armed_for = None;
                 }
             }
-            BrainEvent::Transcript(_) | BrainEvent::Other(_) => {}
+            BrainEvent::Transcript(_) | BrainEvent::Learned(_) | BrainEvent::Other(_) => {}
         }
         Ok(())
     }

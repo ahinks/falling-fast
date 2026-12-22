@@ -502,16 +502,25 @@ class Store:
     def __init__(self, folder: str | Path):
         self.path = Path(folder).expanduser() / FILE_NAME
 
-    def load(self) -> tuple[bool, list[Learned]]:
-        """(is learning on, what it learned). What went unused too long is left out."""
+    def settings(self) -> dict:
+        """on: replay and offer at all. auto: keep without asking, only once the user turned it on."""
+        data = self._data()
+        return {"on": data.get("on") is not False, "auto": data.get("auto") is True}
+
+    def _data(self) -> dict:
         try:
             data = json.loads(self.path.read_text("utf-8"))
         except FileNotFoundError:
-            return True, []
+            return {}
         except (OSError, ValueError):
             raise LearnedError(f"{self.path} cannot be read. Fix or delete it to go on learning.") from None
+        return data if isinstance(data, dict) else {}
+
+    def load(self) -> tuple[bool, list[Learned]]:
+        """(is learning on, what it learned). What went unused too long is left out."""
+        data = self._data()
         out, now = [], time.time()
-        rows = data.get("learned") if isinstance(data, dict) else None
+        rows = data.get("learned")
         for row in rows if isinstance(rows, list) else []:
             try:
                 one = Learned.read(row)
@@ -519,12 +528,13 @@ class Store:
                 continue  # damaged or from a newer version: not replayed
             if now - max(one.kept, one.used) <= UNUSED_S:
                 out.append(one)
-        return not isinstance(data, dict) or data.get("on") is not False, out
+        return data.get("on") is not False, out
 
-    def save(self, on: bool, rows: list[Learned]) -> None:
+    def save(self, on: bool, rows: list[Learned], auto: bool | None = None) -> None:
+        auto = self.settings()["auto"] if auto is None else auto
         rows = sorted(rows, key=lambda r: max(r.kept, r.used), reverse=True)[:MAX_LEARNED]
         text = json.dumps(
-            {"version": 1, "on": on, "learned": [r.payload() for r in rows]}, indent=1, ensure_ascii=False
+            {"version": 1, "on": on, "auto": auto, "learned": [r.payload() for r in rows]}, indent=1, ensure_ascii=False
         )
         tmp = ""
         try:
@@ -549,11 +559,11 @@ class Store:
         rows = [r for r in rows if (_same(r.request), r.where) != (_same(one.request), one.where)]
         self.save(on, [replace(one, kept=time.time()), *rows])
 
-    def change(self, ident: str | None = None, *, on: bool | None = None, name=None, remove: bool = False) -> None:
-        """Change one entry, or with no `ident` the switch for all of it."""
+    def change(self, ident=None, *, on: bool | None = None, auto: bool | None = None, name=None, remove=False) -> None:
+        """Change one entry, or with no `ident` the switches for all of it."""
         all_on, rows = self.load()
         if ident is None:
-            return self.save(all_on if on is None else on, rows)
+            return self.save(all_on if on is None else on, rows, auto)
         old = next((r for r in rows if r.id == ident), None)
         if old is None:
             raise LearnedError("That one is no longer there.")

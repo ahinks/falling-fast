@@ -121,8 +121,8 @@ function heard({ type, data }) {
     if (was && !t.running) {
       s.ask = null;
       if (data.state === "done" && data.notes?.length) log("done", data.notes.at(-1) + used(data.usage) + replayed(data.learned, data.usage));
-      if (data.learned?.state === "offer") s.offer = { task: data.task_id, ...data.learned };
-      else if (data.learned) send("learned.set", {}); // its count went up
+      if (["offer", "kept"].includes(data.learned?.state)) s.offer = { task: data.task_id, ...data.learned };
+      if (data.learned && data.learned.state !== "offer") send("learned.set", {}); // the list changed
       line(rest);
     }
   }

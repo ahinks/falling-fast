@@ -40,6 +40,8 @@ pub enum McpClient {
     ClaudeCode,
     Codex,
     Cursor,
+    /// Hermes Agent: its command line, which the desktop app shares.
+    Hermes,
 }
 
 /// 64 hex characters (256 bits) from the OS random source. An `Err` is the
@@ -84,19 +86,53 @@ pub fn snippet(client: McpClient, fallingfast: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     match client {
-        McpClient::ClaudeCode => {
-            let program = if program.contains(char::is_whitespace) || program.contains('"') {
-                format!("\"{}\"", program.replace('"', "\\\""))
-            } else {
-                program.to_owned()
-            };
-            format!("claude mcp add fallingfast -- {program} {}", args.join(" "))
-        }
+        McpClient::ClaudeCode => format!("claude mcp add fallingfast -- {} {}", shell_word(program), args.join(" ")),
+        // Its --args takes the rest of the line.
+        McpClient::Hermes => format!(
+            "hermes mcp add fallingfast --command {} --args {}",
+            shell_word(program),
+            args.join(" ")
+        ),
         McpClient::Codex => format!("[mcp_servers.fallingfast]\ncommand = {command}\nargs = [{list}]"),
         McpClient::Cursor => {
             format!("{{ \"mcpServers\": {{ \"fallingfast\": {{ \"command\": {command}, \"args\": [{list}] }} }} }}")
         }
     }
+}
+
+fn shell_word(word: &str) -> String {
+    if word.contains(char::is_whitespace) || word.contains('"') {
+        format!("\"{}\"", word.replace('"', "\\\""))
+    } else {
+        word.to_owned()
+    }
+}
+
+/// The link that offers Falling Fast to the Hermes desktop app, which shows
+/// the command and asks before it saves it.
+pub fn hermes_link(fallingfast: &[String]) -> String {
+    let (program, leading) = fallingfast
+        .split_first()
+        .map_or(("fallingfast", &[][..]), |(p, l)| (p.as_str(), l));
+    let args: Vec<&str> = leading.iter().map(String::as_str).chain(["mcp"]).collect();
+    let config = serde_json::json!({ "command": program, "args": args }).to_string();
+    format!(
+        "hermes://mcp/install?name=fallingfast&config={}",
+        base64url(config.as_bytes())
+    )
+}
+
+/// Base64 for a URL, without padding (RFC 4648, section 5).
+fn base64url(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for part in bytes.chunks(3) {
+        let group = part.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - part.len()));
+        for i in 0..=part.len() {
+            out.push(char::from(ALPHABET[(group >> (18 - 6 * i)) as usize & 63]));
+        }
+    }
+    out
 }
 
 /// The running `fallingfast mcp --http` child. Dropping it stops it.
@@ -231,8 +267,25 @@ mod tests {
             manual_block("Codex (").replace("command = \"fallingfast\"", "command = \"/usr/bin/fallingfast\"")
         );
         assert_eq!(
+            snippet(McpClient::Hermes, path),
+            manual_block("Hermes Agent").replace("--command fallingfast", "--command /usr/bin/fallingfast")
+        );
+        assert_eq!(
             snippet(McpClient::Cursor, path),
             manual_block("Cursor (").replace("\"command\": \"fallingfast\"", "\"command\": \"/usr/bin/fallingfast\"")
+        );
+    }
+
+    #[test]
+    fn the_hermes_link_carries_the_installed_command() {
+        assert_eq!(
+            [&b"f"[..], b"fo", b"foo", b"foob", b"\xfb\xff\xfe"].map(base64url),
+            ["Zg", "Zm8", "Zm9v", "Zm9vYg", "-__-"]
+        );
+        // {"args":["mcp"],"command":"/usr/bin/fallingfast"}
+        assert_eq!(
+            hermes_link(&line(&["/usr/bin/fallingfast"])),
+            "hermes://mcp/install?name=fallingfast&config=eyJhcmdzIjpbIm1jcCJdLCJjb21tYW5kIjoiL3Vzci9iaW4vZmFsbGluZ2Zhc3QifQ"
         );
     }
 

@@ -193,6 +193,7 @@ impl SettingsController {
                 "url": format!("http://127.0.0.1:{}/mcp", self.mcp_port),
                 "error": self.mcp_error,
                 "token_saved": saved(mcp_server::TOKEN_ACCOUNT),
+                "hermes_link": mcp_server::hermes_link(&self.fallingfast),
             },
             "speak_replies": s.speak_replies,
             "confirmations": s.confirmations,
@@ -533,13 +534,14 @@ impl SettingsController {
     // ------------------------------------------------------------ copy
 
     /// The text a Copy button puts on the clipboard (`claude-code`, `codex`,
-    /// `cursor`, `mcp-url`, `mcp-header`). The token is read from the keyring
+    /// `cursor`, `hermes`, `mcp-url`, `mcp-header`). The token is read from the keyring
     /// here, for this one copy, and goes to the clipboard and nowhere else.
     pub fn copy_text(&self, kind: &str) -> Result<String, String> {
         match kind {
             "claude-code" => Ok(mcp_server::snippet(McpClient::ClaudeCode, &self.fallingfast)),
             "codex" => Ok(mcp_server::snippet(McpClient::Codex, &self.fallingfast)),
             "cursor" => Ok(mcp_server::snippet(McpClient::Cursor, &self.fallingfast)),
+            "hermes" => Ok(mcp_server::snippet(McpClient::Hermes, &self.fallingfast)),
             "mcp-url" => Ok(format!("http://127.0.0.1:{}/mcp", self.mcp_port)),
             "mcp-header" => match self.secrets.get(mcp_server::TOKEN_ACCOUNT)? {
                 Some(token) if !token.is_empty() => Ok(format!("Authorization: Bearer {token}")),
@@ -1201,7 +1203,7 @@ mod tests {
     #[test]
     fn only_the_tokens_header_is_cleared_from_the_clipboard() {
         assert_eq!(clipboard_clear_ms("mcp-header"), 60_000);
-        for kind in ["claude-code", "codex", "cursor", "mcp-url"] {
+        for kind in ["claude-code", "codex", "cursor", "hermes", "mcp-url"] {
             assert_eq!(clipboard_clear_ms(kind), 0);
         }
     }

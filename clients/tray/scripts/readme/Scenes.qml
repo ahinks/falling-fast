@@ -21,6 +21,7 @@ Item {
     readonly property var sizes: ({
             "hero": [1600, 800],
             "popover": [900, 830],
+            "learn": [900, 760],
             "confirm": [1200, 640],
             "activity": [900, 600],
             "settings": [900, 1000],
@@ -81,7 +82,11 @@ Item {
             queued: 1,
             busy: true,
             closable: false,
-            instant: false
+            instant: false,
+            replay: "",
+            offer: "",
+            kept: false,
+            plan: ""
         },
         {
             aid: 1,
@@ -93,7 +98,11 @@ Item {
             queued: 0,
             busy: true,
             closable: true,
-            instant: false
+            instant: false,
+            replay: "",
+            offer: "",
+            kept: false,
+            plan: ""
         },
         {
             aid: 2,
@@ -105,7 +114,45 @@ Item {
             queued: 0,
             busy: false,
             closable: true,
-            instant: true
+            instant: true,
+            replay: "",
+            offer: "",
+            kept: false,
+            plan: ""
+        }
+    ]
+    readonly property var learnCards: [
+        {
+            aid: 0,
+            number: 1,
+            title: "Find the invoices from March",
+            status: "Done",
+            tone: "done",
+            detail: "",
+            queued: 0,
+            busy: false,
+            closable: false,
+            instant: false,
+            replay: "",
+            offer: "Next time I can do this without the model",
+            kept: false,
+            plan: "Press \"Search\"\nType \"March\" into \"Search\"\nPress Return"
+        },
+        {
+            aid: 1,
+            number: 2,
+            title: "Find the invoices from April",
+            status: "Done",
+            tone: "done",
+            detail: "",
+            queued: 0,
+            busy: false,
+            closable: true,
+            instant: false,
+            replay: "Replayed",
+            offer: "",
+            kept: false,
+            plan: ""
         }
     ]
     readonly property var usage: [
@@ -261,7 +308,11 @@ Item {
                     queued: 0,
                     busy: true,
                     closable: false,
-                    instant: false
+                    instant: false,
+                    replay: "",
+                    offer: "",
+                    kept: false,
+                    plan: ""
                 }
             ]
         }
@@ -305,6 +356,35 @@ Item {
             headline: "Waiting for you"
             headlineTone: "approval"
             cards: scene.threeCards
+        }
+    }
+
+    // The offer to keep a request, and what the same request does next time
+    Item {
+        anchors.fill: parent
+        visible: scene.name === "learn"
+
+        AppWindow {
+            visible: scene.propsShown
+            x: 40
+            y: 60
+            width: 620
+            height: 480
+            dark: scene.dark
+        }
+        Popover {
+            visible: scene.name === "learn" && scene.glassShown
+            x: 450
+            y: 40
+            width: 380
+            height: implicitHeight
+            theme: looks
+            mode: "background"
+            targetName: "Files"
+            privateMode: true
+            headline: "Ready"
+            headlineTone: "idle"
+            cards: scene.learnCards
         }
     }
 

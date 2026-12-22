@@ -51,6 +51,14 @@ def test_a_notes_file_that_cannot_be_read_is_named(tmp_path):
     assert "fallingfast notes clear" in text
 
 
+def test_what_it_learned_is_counted_and_a_broken_file_is_named(tmp_path):
+    (tmp_path / "learned.json").write_text(json.dumps({"on": True, "learned": [{}, {}]}))
+    text = joined(datadir.report(tmp_path))
+    assert "learned.json" in text and "2 request(s) it can repeat" in text
+    (tmp_path / "learned.json").write_text('{"learned": [')
+    assert "delete it to go on learning" in joined(datadir.report(tmp_path))
+
+
 def test_a_task_store_that_is_not_a_database_is_named(tmp_path):
     (tmp_path / "tasks.sqlite").write_bytes(b"not a database at all\n" * 40)
     text = joined(datadir.report(tmp_path))

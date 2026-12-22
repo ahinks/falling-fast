@@ -26,7 +26,9 @@ use std::time::{Duration, Instant};
 use fallingfast_client_core::backend::{Accessibility, Backends};
 use fallingfast_client_core::lines::{self, Line};
 use fallingfast_client_core::privacy::ProcessProbe;
-use fallingfast_client_core::protocol::{BrainEvent, ConfirmRequest, KindUsage, Target, TaskUpdated};
+use fallingfast_client_core::protocol::{
+    BrainEvent, ConfirmRequest, KindUsage, LearnedList, LearnedSet, Target, TaskUpdated,
+};
 use fallingfast_client_core::safety::{UserEvent, UserEventKind};
 use fallingfast_client_core::session::{ANOTHER_FALLINGFAST, NOT_OURS};
 use fallingfast_client_core::transport::WsTransport;
@@ -77,6 +79,8 @@ pub enum AssistantEvent {
     Point(Target),
     /// Boxed: usage made it the largest event by far.
     Task(Box<TaskUpdated>),
+    /// What the brain can repeat without a model, after each change to it.
+    Learned(LearnedList),
     /// The task this assistant was asked to do is over. Its keys and buttons
     /// were let go of first.
     Finished {
@@ -159,6 +163,7 @@ enum Command {
         generation: Option<u64>,
     },
     Confirm(String, bool),
+    Learn(LearnedSet),
     Stop(u64),
 }
 
@@ -313,6 +318,12 @@ impl AssistantHandle {
     /// the brain comes back as `Answered`, which [`on_event`] applies.
     pub fn answer_confirm(&self, confirm_id: &str, approved: bool) {
         self.send(Command::Confirm(confirm_id.to_string(), approved));
+    }
+
+    /// Keep or No, a change to what was learned, or (empty) ask for the
+    /// list; the brain answers with `AssistantEvent::Learned`.
+    pub fn learn(&self, change: LearnedSet) {
+        self.send(Command::Learn(change));
     }
 
     /// Stop this assistant: its task is cancelled and its queue cleared
@@ -562,7 +573,7 @@ impl Worker {
                     self.stop.store(false, Ordering::SeqCst);
                 }
                 // No session: no pill to answer, no one to hear the audio.
-                Msg::Command(Command::Confirm(..) | Command::Audio(_)) => {}
+                Msg::Command(Command::Confirm(..) | Command::Learn(_) | Command::Audio(_)) => {}
                 Msg::Command(Command::Text(_, _, g)) => {
                     generation.set(g);
                     self.disconnected(generation);
@@ -715,6 +726,7 @@ impl Worker {
                 }
                 Ok(())
             }
+            Command::Learn(change) => s.client.set_learned(&change).map_err(lost),
             Command::Stop(g) => {
                 let reopen = s.task.running() || s.client.pending_confirm().is_some();
                 if reopen {
@@ -782,6 +794,7 @@ impl Worker {
                 usage: t.usage,
             }),
             BrainEvent::ConfirmRequest(r) => emit(AssistantEvent::Confirm(r)),
+            BrainEvent::Learned(list) => emit(AssistantEvent::Learned(list)),
             BrainEvent::Commands(c) => {
                 // Ink went to the overlay as it ran; the drop follows the rest.
                 for cmd in c
@@ -827,7 +840,7 @@ impl Worker {
                 s.seen.insert(t.task_id.to_string());
                 let ours = s.task.id == Some(t.task_id.to_string());
                 let failed = t.state == "stopped";
-                emit(AssistantEvent::Task(Box::new(t)));
+                emit(AssistantEvent::Task(t));
                 if ours && ended {
                     s.task.failed |= failed;
                     self.finish(s, generation);

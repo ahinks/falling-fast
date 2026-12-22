@@ -28,12 +28,16 @@ Item {
     signal engineCancelRequested(string kind)
     signal engineRemoveRequested(string kind)
     signal linkRequested(string url)
+    // What it learned: `what` is "on", "auto", "name" or "remove"; `id` is
+    // empty for all of it.
+    signal learnedEdited(string id, string what, string value)
     signal closeRequested
     // The title was dragged: the window manager moves the window.
     signal moveRequested
 
     readonly property var local: view.local || ({})
     readonly property var pointer: view.pointer || ({})
+    readonly property var learned: view.learned || null
     readonly property var servers: pointer.servers || []
     readonly property var vendorNames: ({
             "ollama": "Ollama",
@@ -41,6 +45,10 @@ Item {
             "vllm": "vLLM",
             "openai-compatible": "OpenAI-compatible"
         })
+
+    function count(n: real, one: string): string {
+        return Number(n).toLocaleString(Qt.locale("en_US"), "f", 0) + " " + one + (n === 1 ? "" : "s");
+    }
 
     implicitWidth: 560
     implicitHeight: scrolling ? 700 : column.implicitHeight + 48
@@ -427,6 +435,7 @@ Item {
                 onCopyRequested: kind => settings.copyRequested(kind)
                 onChanged: (field, value) => settings.changed(field, value)
                 onNewTokenRequested: settings.newTokenRequested()
+                onLinkRequested: url => settings.linkRequested(url)
             }
 
             // ---------------------------------------------------------- Voice
@@ -590,6 +599,87 @@ Item {
             Note {
                 objectName: "dailyCapNote"
                 text: settings.view.daily_cap_usd ? "At the limit, a task pauses and asks before it spends more. Only costs the provider reports count: OpenRouter reports them, and calls without a price are named in the question." : "No limit. With one, a task pauses and asks before it spends more."
+            }
+
+            // ---------------------------------------------------------- Learned
+            Heading {
+                objectName: "learnedHeading"
+                visible: settings.learned !== null
+                text: "What it learned"
+            }
+
+            GlassToggle {
+                objectName: "learnedOn"
+                Layout.fillWidth: true
+                visible: settings.learned !== null
+                theme: settings.theme
+                label: "Repeat what you keep, without the model"
+                checked: settings.learned ? settings.learned.on : false
+                onToggled: on => settings.learnedEdited("", "on", String(on))
+            }
+
+            GlassToggle {
+                objectName: "learnedAuto"
+                Layout.fillWidth: true
+                visible: settings.learned !== null && settings.learned.on
+                theme: settings.theme
+                label: "Keep what works without asking"
+                checked: settings.learned ? settings.learned.auto : false
+                onToggled: on => settings.learnedEdited("", "auto", String(on))
+            }
+
+            Note {
+                objectName: "learnedNote"
+                visible: settings.learned !== null
+                text: "Kept on this computer only. It still asks before it sends, pays or deletes."
+            }
+
+            Repeater {
+                model: settings.learned ? settings.learned.learned : []
+
+                ColumnLayout {
+                    id: row
+                    required property var modelData
+                    required property int index
+                    objectName: "learned-" + index
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    GlassField {
+                        objectName: "learnedName-" + row.index
+                        Layout.fillWidth: true
+                        theme: settings.theme
+                        accessibleName: "Name for: " + row.modelData.request
+                        value: row.modelData.name || row.modelData.request
+                        onCommitted: text => settings.learnedEdited(row.modelData.id, "name", text.trim() === row.modelData.request ? "" : text.trim())
+                    }
+
+                    Note {
+                        objectName: "learnedSteps-" + row.index
+                        textFormat: Text.PlainText
+                        text: row.modelData.steps.join(", then ") + ".\n" + [settings.count(row.modelData.uses, "replay"), row.modelData.saved_tokens > 0 ? "about " + settings.count(row.modelData.saved_tokens, "token") + " saved" : ""].filter(t => t !== "").join(", ")
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        GlassToggle {
+                            objectName: "learnedUse-" + row.index
+                            Layout.fillWidth: true
+                            theme: settings.theme
+                            label: "Use it"
+                            checked: row.modelData.on
+                            onToggled: on => settings.learnedEdited(row.modelData.id, "on", String(on))
+                        }
+
+                        GlassButton {
+                            objectName: "learnedForget-" + row.index
+                            theme: settings.theme
+                            label: "Forget"
+                            onClicked: settings.learnedEdited(row.modelData.id, "remove", "")
+                        }
+                    }
+                }
             }
 
             // ---------------------------------------------------------- Privacy and Drive

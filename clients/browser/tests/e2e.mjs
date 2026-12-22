@@ -185,6 +185,20 @@ const tests = {
     assert.equal(await (await page("shop")).textContent("#out"), "");
     await panel.evaluate(() => [...document.querySelectorAll("#learned li.one button")].forEach((b) => b.click()));
   },
+  async "keeps what works without asking, once you say so"() {
+    await until("the list", () => panel.evaluate(() => !document.querySelector("#learned").hidden));
+    await panel.evaluate(() => document.querySelector("#auto").click());
+    await until("on", () => panel.evaluate(() => document.querySelector("#auto").checked));
+    await start([`open "${at("form")}"`, "press #4", 'done "Greeted"'], "greet nobody in particular");
+    await finished();
+    await until("learned", () => panel.evaluate(() => document.querySelectorAll("#learned li.one").length === 1));
+    assert.match(await panel.evaluate(() => document.querySelector("#keep h2").textContent), /^Learned\. /);
+    if (shots) { await panel.setViewportSize({ width: 380, height: 860 }); await panel.screenshot({ path: join(shots, "auto.png") }); }
+    await panel.evaluate(() => document.querySelector("#keepNo").click());
+    await until("forgotten", () => panel.evaluate(() => !document.querySelector("#learned li.one")));
+    await panel.evaluate(() => document.querySelector("#auto").click());
+    await until("off", () => panel.evaluate(() => !document.querySelector("#auto").checked));
+  },
   async "works in an open tab you hand over, and leaves it open"() {
     const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));
     await panel.evaluate(() => (document.querySelector("#mine").open = true));

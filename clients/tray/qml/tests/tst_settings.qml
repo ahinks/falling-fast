@@ -114,6 +114,12 @@ Item {
     }
 
     SignalSpy {
+        id: learned
+        target: window
+        signalName: "learnedEdited"
+    }
+
+    SignalSpy {
         id: changed
         target: window
         signalName: "changed"
@@ -188,6 +194,39 @@ Item {
             const item = findChild(window, name);
             verify(item !== null, name + " exists");
             return item;
+        }
+
+        function test_what_it_learned_is_listed_and_can_be_changed() {
+            verify(!findChild(window, "learnedOn").visible);
+            const view = root.sample();
+            view.learned = {
+                on: true,
+                auto: false,
+                learned: [
+                    {
+                        id: "a1",
+                        request: "export the report",
+                        name: "",
+                        on: true,
+                        ends: "",
+                        steps: ["Press \"Reports\"", "Press \"Export\""],
+                        uses: 2,
+                        saved_tokens: 8200
+                    }
+                ]
+            };
+            show(view);
+            verify(child("learnedOn").visible);
+            compare(child("learnedSteps-0").text, "Press \"Reports\", then Press \"Export\".\n2 replays, about 8,200 tokens saved");
+            learned.clear();
+            waitForRendering(window);
+            mouseClick(child("learnedAuto"));
+            compare(learned.signalArguments[0][0], "");
+            compare(learned.signalArguments[0][1], "auto");
+            compare(learned.signalArguments[0][2], "true");
+            mouseClick(child("learnedForget-0"));
+            compare(learned.signalArguments[1][0], "a1");
+            compare(learned.signalArguments[1][1], "remove");
         }
 
         function test_local_engines_show_their_size_first_and_can_be_cancelled() {
@@ -417,6 +456,7 @@ Item {
             mouseClick(child("copyClaudeCode"));
             mouseClick(child("copyCodex"));
             mouseClick(child("copyCursor"));
+            verify(!child("addToHermes").visible, "no link, no button");
             compare(copied.count, 3);
             compare(copied.signalArguments[0][0], "claude-code");
             compare(copied.signalArguments[1][0], "codex");
@@ -427,6 +467,7 @@ Item {
             compare(changed.signalArguments[0][1], "true");
 
             const view = root.sample();
+            view.mcp.hermes_link = "hermes://mcp/install?name=fallingfast&config=e30";
             view.mcp.on = true;
             view.mcp.running = true;
             show(view);

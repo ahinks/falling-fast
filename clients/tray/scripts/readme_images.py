@@ -32,6 +32,7 @@ SCENES = {
     # scene: looks to draw it in
     "hero": ("light", "dark"),
     "popover": ("light", "dark"),
+    "learn": ("light", "dark"),
     "confirm": ("light", "dark"),
     "activity": ("light", "dark"),
     "settings": ("light", "dark"),

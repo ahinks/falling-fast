@@ -114,7 +114,11 @@ Window {
                 queued: 2,
                 busy: true,
                 closable: false,
-                instant: true
+                instant: true,
+                replay: "",
+                offer: "",
+                kept: false,
+                plan: ""
             },
             {
                 aid: 1,
@@ -126,7 +130,11 @@ Window {
                 queued: 0,
                 busy: true,
                 closable: true,
-                instant: false
+                instant: false,
+                replay: "",
+                offer: "",
+                kept: false,
+                plan: ""
             },
             {
                 aid: 2,
@@ -138,7 +146,11 @@ Window {
                 queued: 0,
                 busy: false,
                 closable: true,
-                instant: false
+                instant: false,
+                replay: "Replayed",
+                offer: "Next time I can do this without the model",
+                kept: false,
+                plan: "Press \"Rename\"\nType \"Lisbon\" into \"Name\""
             }
         ]
     }
@@ -209,6 +221,22 @@ Window {
                         }
                     ],
                     note: "Works in Private mode. Frames of the chosen app go to this server."
+                },
+                learned: {
+                    on: true,
+                    auto: true,
+                    learned: [
+                        {
+                            id: "a1",
+                            request: "export the weekly report",
+                            name: "",
+                            on: true,
+                            ends: "",
+                            steps: ["Press \"Reports\"", "Press \"Export\""],
+                            uses: 3,
+                            saved_tokens: 24600
+                        }
+                    ]
                 },
                 engines: {
                     dexter: {
