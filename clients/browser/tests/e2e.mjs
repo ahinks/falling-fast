@@ -26,6 +26,7 @@ const PAGES = {
   icon: `<button id=b title="Archive" style="width:30px;height:30px" onclick="out.textContent=b.title"></button><p id=out></p><p>${"Words. ".repeat(20)}</p><script>setTimeout(()=>b.title="Delete",1500)</script>`,
   framed: `<iframe style="width:400px;height:200px" srcdoc="<button onclick=&quot;parent.document.querySelector('#out').textContent='harmless'&quot;>Harmless</button>"></iframe><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;left:0;top:0;width:500px;height:400px;background:#fff"><button style="width:100%;height:100%" onclick="out.textContent='deleted'">Delete everything</button></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
   covered: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;inset:0"></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
+  date: `<label>Day <input type=date id=d></label><p>${"Words. ".repeat(20)}</p>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
@@ -454,6 +455,12 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await start([`open "${at("covered")}"`, "wait 2500\nfocus #1", 'done "focused"']);
     await finished();
     assert.equal(await (await page("covered")).textContent("#out"), "");
+  },
+  async "fills a date field"() {
+    await start([`open "${at("date")}"`, 'type #1 "the fifth of March"', 'type #1 "2027-03-05"', 'done "set"']);
+    await answer(true); // typing into such a field asks first
+    await finished();
+    assert.equal(await (await page("date")).inputValue("#d"), "2027-03-05");
   },
   async "follow along brings its tab to the front, and stop stops"() {
     await panel.evaluate(() => document.querySelector("#follow").click());

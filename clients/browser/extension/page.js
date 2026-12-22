@@ -359,6 +359,18 @@
       return { done: true };
     }
     if (!TEXTY.includes(role)) return { error: "not_a_field" };
+    if (["date", "time", "datetime-local", "month", "week"].includes(el.type)) {
+      // Typed text does not reach these: the value is set, in their own form.
+      const was = el.value;
+      el.focus();
+      el.value = text.trim();
+      if (!el.value && text.trim()) {
+        el.value = was;
+        return { error: "field_format" };
+      }
+      for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
+      return { done: true };
+    }
     el.focus();
     if (active() !== el && !within(active(), el)) return { error: "ax_focus_failed" };
     if (el.isContentEditable) {
