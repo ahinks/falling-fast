@@ -6,10 +6,10 @@
 //! (`cargo check --target x86_64-unknown-linux-gnu`); the Xvfb end-to-end test
 //! (`clients/linux/scripts/e2e.sh`) exercises it on a Linux runner.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use fallingfast_client_core::backend::{Capture, Frame};
 use fallingfast_client_core::plan::Held;
@@ -48,6 +48,8 @@ struct Atoms {
     wm_state: u32,
     wm_state_hidden: u32,
     active_window: u32,
+    wm_protocols: u32,
+    wm_ping: u32,
 }
 
 /// An X server that is not the user's: its display number and the secret
@@ -94,6 +96,8 @@ impl X11 {
             wm_state: atom(b"_NET_WM_STATE")?,
             wm_state_hidden: atom(b"_NET_WM_STATE_HIDDEN")?,
             active_window: atom(b"_NET_ACTIVE_WINDOW")?,
+            wm_protocols: atom(b"WM_PROTOCOLS")?,
+            wm_ping: atom(b"_NET_WM_PING")?,
         };
         Ok(X11 {
             conn,
@@ -364,14 +368,28 @@ impl X11 {
 
 // ------------------------------------------------------------------ capture
 
+/// How long a capture waits for a redraw it has just asked for.
+const REDRAW_WAIT: Duration = Duration::from_millis(400);
+
+/// A window frame of the target that Composite keeps in a pixmap for us.
+struct Redirected {
+    /// The app's own window in it.
+    client: Window,
+    /// The app answers `_NET_WM_PING`.
+    pings: bool,
+    /// What it draws, while a full redraw is owed.
+    damage: Option<u32>,
+}
+
 pub struct X11Capture {
     x: X11,
     probe: ProcProbe,
     /// Private mode: the only app instance frames may be built from.
     target: Option<TargetBinding>,
-    /// Frames this capture redirected (Automatic) with their Damage object;
-    /// unredirected and destroyed on drop.
-    redirected: RefCell<HashMap<Window, u32>>,
+    /// Frames this capture redirected (Automatic), unredirected on drop.
+    redirected: RefCell<HashMap<Window, Redirected>>,
+    /// Since when an app owes a full redraw.
+    owed: Cell<Option<Instant>>,
     /// Which redirected frames hold only their app's own pixels.
     paint: RefCell<PaintTracker>,
     private_ok: bool,
@@ -400,6 +418,7 @@ impl X11Capture {
             probe: ProcProbe,
             target,
             redirected: RefCell::new(HashMap::new()),
+            owed: Cell::new(None),
             paint: RefCell::new(PaintTracker::default()),
             private_ok,
         })
@@ -409,9 +428,9 @@ impl X11Capture {
         windows::owned(&self.x.list(), &self.probe)
     }
 
-    /// Redirect each of the target's frames once, watch it for drawing
-    /// (Damage) and for map and size changes (StructureNotify), and ask the
-    /// app to repaint it all. Frames seen before keep their state.
+    /// Redirect each of the target's frames once and watch it for map and
+    /// size changes (StructureNotify); `ask` then has the app repaint it.
+    /// Frames seen before keep their state.
     fn track_target(&self, owned: &[Owned], target: TargetBinding) -> Result<(), String> {
         for o in owned
             .iter()
@@ -436,13 +455,16 @@ impl X11Capture {
                 &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
             )
             .map_err(e)?;
-            // Created after the redirect: the server's seed copy is never
-            // reported, only drawing that happens from now on.
-            let damage = c.generate_id().map_err(e)?;
-            c.damage_create(damage, w.frame, damage::ReportLevel::BOUNDING_BOX)
-                .map_err(e)?;
-            c.clear_area(true, w.id, 0, 0, 0, 0).map_err(e)?;
-            self.redirected.borrow_mut().insert(w.frame, damage);
+            let pings = self
+                .x
+                .prop32(w.id, self.x.atoms.wm_protocols, AtomEnum::ATOM, 32)
+                .contains(&self.x.atoms.wm_ping);
+            let window = Redirected {
+                client: w.id,
+                pings,
+                damage: None,
+            };
+            self.redirected.borrow_mut().insert(w.frame, window);
             self.paint
                 .borrow_mut()
                 .track(w.frame, client, [geo.width as i32, geo.height as i32]);
@@ -450,7 +472,59 @@ impl X11Capture {
         Ok(())
     }
 
-    /// Apply every pending Damage, map and configure event.
+    /// Ask each app that owes a full redraw for it: watch what it draws, have
+    /// the server tell it that all of its window needs drawing, and ping it.
+    /// The three go to the app in this order (see `PaintTracker`).
+    fn ask(&self) -> Result<(), String> {
+        let mut paint = self.paint.borrow_mut();
+        let mut redirected = self.redirected.borrow_mut();
+        for frame in paint.to_ask() {
+            let Some(w) = redirected.get_mut(&frame) else { continue };
+            let c = &self.x.conn;
+            // Every drawing is reported, in order, so none has to be fetched
+            // and none is missed. Only while a redraw is owed: this is a lot.
+            if w.damage.is_none() {
+                let damage = c.generate_id().map_err(e)?;
+                c.damage_create(damage, frame, damage::ReportLevel::RAW_RECTANGLES)
+                    .map_err(e)?;
+                w.damage = Some(damage);
+            }
+            let request = paint.ask(frame, w.pings);
+            c.clear_area(true, w.client, 0, 0, 0, 0).map_err(e)?;
+            if w.pings {
+                // The answer goes to the root window.
+                let root = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+                c.change_window_attributes(self.x.root, &root).map_err(e)?;
+                let atoms = &self.x.atoms;
+                let ping = [atoms.wm_ping, request, w.client, 0, 0];
+                let event = ClientMessageEvent::new(32, w.client, atoms.wm_protocols, ping);
+                c.send_event(false, w.client, EventMask::NO_EVENT, event).map_err(e)?;
+            }
+        }
+        if paint.waiting() {
+            self.owed.set(self.owed.get().or_else(|| Some(Instant::now())));
+        } else if self.owed.take().is_some() {
+            let root = ChangeWindowAttributesAux::new().event_mask(EventMask::NO_EVENT);
+            self.x.conn.change_window_attributes(self.x.root, &root).map_err(e)?;
+            for damage in redirected.values_mut().filter_map(|w| w.damage.take()) {
+                self.x.conn.damage_destroy(damage).map_err(e)?;
+            }
+        }
+        self.x.conn.flush().map_err(e)
+    }
+
+    /// Give an app that was just asked a moment to redraw, so the next frame
+    /// does not wait for the next capture. One that hangs costs this once.
+    fn settle(&self) -> Result<(), String> {
+        while self.owed.get().is_some_and(|since| since.elapsed() < REDRAW_WAIT) {
+            std::thread::sleep(Duration::from_millis(5));
+            self.pump()?;
+        }
+        Ok(())
+    }
+
+    /// Apply every pending Damage, answer, map and configure event, and ask
+    /// for the redraws that are owed then.
     fn pump(&self) -> Result<(), String> {
         self.x.conn.sync().map_err(e)?;
         while let Some(event) = self.x.conn.poll_for_event().map_err(e)? {
@@ -466,8 +540,12 @@ impl X11Capture {
                             d.area.height as i32,
                         ],
                     );
-                    // Re-arm: with a bounding-box level the next report comes only after a subtract.
-                    let _ = self.x.conn.damage_subtract(d.damage, x11rb::NONE, x11rb::NONE);
+                }
+                Event::ClientMessage(m) if m.type_ == self.x.atoms.wm_protocols && m.format == 32 => {
+                    let [kind, request, ..] = m.data.as_data32();
+                    if m.window == self.x.root && kind == self.x.atoms.wm_ping {
+                        paint.answered(request);
+                    }
                 }
                 Event::MapNotify(m) => paint.on_map_change(m.window),
                 Event::UnmapNotify(u) => paint.on_map_change(u.window),
@@ -479,7 +557,7 @@ impl X11Capture {
                 _ => {}
             }
         }
-        self.x.conn.flush().map_err(e)
+        self.ask()
     }
 
     fn full(&self, plan: &CapturePlan) -> Result<Canvas, String> {
@@ -580,8 +658,10 @@ impl X11Capture {
 
 impl Drop for X11Capture {
     fn drop(&mut self) {
-        for (w, damage) in self.redirected.borrow_mut().drain() {
-            let _ = self.x.conn.damage_destroy(damage);
+        for (w, seen) in self.redirected.borrow_mut().drain() {
+            if let Some(damage) = seen.damage {
+                let _ = self.x.conn.damage_destroy(damage);
+            }
             let _ = self
                 .x
                 .conn
@@ -614,10 +694,15 @@ impl Capture for X11Capture {
     fn windows(&self) -> Vec<WindowInfo> {
         let owned = self.owned();
         // A target window counts as on screen only once the app has drawn
-        // over its whole pixmap after the redirect (Damage). Until then
+        // over its whole pixmap after the redirect (`PaintTracker`). Until then
         // Private mode sends no frame of it; on any X error, none at all.
         let tracked = self.target.is_some_and(|target| {
-            self.private_ok && self.track_target(&owned, target).and_then(|_| self.pump()).is_ok()
+            self.private_ok
+                && self
+                    .track_target(&owned, target)
+                    .and_then(|_| self.pump())
+                    .and_then(|_| self.settle())
+                    .is_ok()
         });
         let paint = self.paint.borrow();
         windows::private_infos(&owned, self.target, |frame| tracked && paint.painted(frame))

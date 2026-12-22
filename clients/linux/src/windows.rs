@@ -117,12 +117,20 @@ pub fn private_sources(
 /// When Composite first redirects a window, or reallocates its pixmap (map
 /// after a minimize, resize), the server seeds the pixmap from the screen,
 /// other windows stacked on top included. A frame may use the window only
-/// after the Damage extension has reported drawing, made after that moment,
-/// that covers the whole client area. Until then the window counts as not
-/// on screen, so Private mode sends no frame of it.
+/// after the app has drawn over the whole client area since. Until then the
+/// window counts as not on screen, so Private mode sends no frame of it.
+///
+/// Damage alone cannot tell: it reports the box around what was drawn, also
+/// when the app left out a part that another window covered. An app may still
+/// be at such a drawing when the redirect happens. So each round asks the
+/// app to redraw everything and pings it, and only drawing that comes after
+/// its answer counts: by then it knows of the request. A toolkit may answer
+/// with an older partial redraw still queued, hence `ROUNDS`.
 #[derive(Debug, Default)]
 pub struct PaintTracker {
     frames: HashMap<u32, Paint>,
+    /// Requests made so far: each has a number of its own.
+    requests: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -131,9 +139,22 @@ struct Paint {
     client: [i32; 4],
     /// Frame size when tracking started, then from the last ConfigureNotify.
     size: [i32; 2],
-    /// Bounding box of the damage reported since the last reset.
+    /// Bounding box of the damage that counts in this round.
     covered: Option<[i32; 4]>,
-    painted: bool,
+    /// Full redraws seen since the pixmap was made.
+    rounds: u8,
+    /// This round's request to redraw, and whether the app has seen it.
+    asked: Option<u32>,
+    answered: bool,
+}
+
+/// Full redraws the app has to make, one after another.
+const ROUNDS: u8 = 2;
+
+impl Paint {
+    fn painted(&self) -> bool {
+        self.rounds >= ROUNDS
+    }
 }
 
 fn union(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
@@ -166,7 +187,9 @@ impl PaintTracker {
                 client,
                 size,
                 covered: None,
-                painted: false,
+                rounds: 0,
+                asked: None,
+                answered: false,
             },
         );
     }
@@ -176,8 +199,41 @@ impl PaintTracker {
     }
 
     fn reset(p: &mut Paint) {
-        p.covered = None;
-        p.painted = false;
+        (p.covered, p.rounds, p.asked, p.answered) = (None, 0, None, false);
+    }
+
+    /// Frames whose app has to be asked for a full redraw now.
+    pub fn to_ask(&self) -> Vec<u32> {
+        let mut out: Vec<u32> = self
+            .frames
+            .iter()
+            .filter(|(_, p)| !p.painted() && p.asked.is_none())
+            .map(|(f, _)| *f)
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// The request that is about to go to `frame`'s app; its number goes
+    /// with the ping. Without a ping (`pings` false) it counts as seen.
+    pub fn ask(&mut self, frame: u32, pings: bool) -> u32 {
+        self.requests = self.requests.wrapping_add(1);
+        if let Some(p) = self.frames.get_mut(&frame) {
+            (p.covered, p.asked, p.answered) = (None, Some(self.requests), !pings);
+        }
+        self.requests
+    }
+
+    /// The app answered the ping of `request`.
+    pub fn answered(&mut self, request: u32) {
+        for p in self.frames.values_mut().filter(|p| p.asked == Some(request)) {
+            p.answered = true;
+        }
+    }
+
+    /// Whether an app still has to redraw something.
+    pub fn waiting(&self) -> bool {
+        self.frames.values().any(|p| !p.painted())
     }
 
     /// The listing saw the client area at `client`: a move or resize inside
@@ -193,11 +249,14 @@ impl PaintTracker {
 
     /// DamageNotify with `area` relative to the frame.
     pub fn on_damage(&mut self, frame: u32, area: [i32; 4]) {
-        if let Some(p) = self.frames.get_mut(&frame) {
+        if let Some(p) = self.frames.get_mut(&frame)
+            && p.answered
+        {
             let covered = p.covered.map_or(area, |c| union(c, area));
             p.covered = Some(covered);
             if contains(covered, p.client) {
-                p.painted = true;
+                p.rounds = p.rounds.saturating_add(1);
+                (p.covered, p.asked, p.answered) = (None, None, false);
             }
         }
     }
@@ -220,7 +279,7 @@ impl PaintTracker {
     }
 
     pub fn painted(&self, frame: u32) -> bool {
-        self.frames.get(&frame).is_some_and(|p| p.painted)
+        self.frames.get(&frame).is_some_and(Paint::painted)
     }
 
     /// Pixels read per frame, kept only for frames still painted. Called after
@@ -240,6 +299,15 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    /// The app answers each request and draws `areas` for it.
+    fn redraw(t: &mut PaintTracker, frame: u32, areas: &[[i32; 4]]) {
+        for _ in 0..ROUNDS {
+            let request = t.ask(frame, true);
+            t.answered(request);
+            areas.iter().for_each(|a| t.on_damage(frame, *a));
+        }
+    }
+
     #[test]
     fn a_window_counts_only_after_damage_covers_it_and_again_after_map_or_resize() {
         let mut t = PaintTracker::default();
@@ -247,21 +315,26 @@ mod tests {
         t.on_damage(7, [0, 0, 100, 100]);
         assert!(!t.painted(7), "damage before tracking does not count");
         t.track(7, [0, 20, 400, 300], [400, 320]);
-        assert!(!t.painted(7), "freshly redirected: seeded from the screen");
-        t.on_damage(7, [0, 20, 400, 150]);
+        assert!(
+            !t.painted(7) && t.waiting(),
+            "freshly redirected: seeded from the screen"
+        );
+        redraw(&mut t, 7, &[[0, 20, 400, 150]]);
         assert!(!t.painted(7), "half the client area drawn");
-        t.on_damage(7, [0, 170, 400, 150]);
-        assert!(t.painted(7), "the whole client area drawn");
+        redraw(&mut t, 7, &[[0, 20, 400, 150], [0, 170, 400, 150]]);
+        assert!(t.painted(7) && !t.waiting(), "the whole client area drawn");
+        assert!(t.to_ask().is_empty());
         t.on_configure(7, 400, 320);
         t.on_configure(7, 400, 320);
         assert!(t.painted(7), "a move or a repeated size keeps it");
         t.on_configure(7, 500, 320);
         assert!(!t.painted(7), "resized: new pixmap");
-        t.on_damage(7, [0, 0, 500, 320]);
+        assert_eq!(t.to_ask(), [7], "and a new request");
+        redraw(&mut t, 7, &[[0, 0, 500, 320]]);
         assert!(t.painted(7));
         t.on_map_change(7);
         assert!(!t.painted(7), "remapped after a minimize");
-        t.on_damage(7, [0, 0, 500, 320]);
+        redraw(&mut t, 7, &[[0, 0, 500, 320]]);
         t.update_client(7, [0, 20, 400, 300]);
         assert!(t.painted(7), "same client area");
         t.update_client(7, [0, 20, 410, 300]);
@@ -270,13 +343,52 @@ mod tests {
         assert!(!t.tracked(7));
     }
 
+    /// The leak this is for: the app was drawing around a window on top of it
+    /// when the redirect came, and the box around that is the whole window.
+    #[test]
+    fn drawing_from_before_the_app_saw_the_request_does_not_count() {
+        const ALL: [i32; 4] = [0, 0, 400, 300];
+        let mut t = PaintTracker::default();
+        t.track(7, ALL, [400, 300]);
+        assert_eq!(t.to_ask(), [7]);
+        let first = t.ask(7, true);
+        assert!(t.to_ask().is_empty(), "asked once per round");
+        t.on_damage(7, ALL);
+        t.on_damage(7, ALL);
+        assert!(!t.painted(7), "it has not seen the request");
+        t.answered(first + 1);
+        t.on_damage(7, ALL);
+        assert!(!t.painted(7), "someone else's answer");
+        t.answered(first);
+        t.on_damage(7, ALL);
+        assert!(!t.painted(7), "maybe a redraw it had queued before");
+        t.on_damage(7, ALL);
+        assert!(!t.painted(7), "nothing counts between two requests");
+        let second = t.ask(7, true);
+        t.answered(first);
+        t.on_damage(7, ALL);
+        assert!(!t.painted(7), "an old answer");
+        t.answered(second);
+        t.on_damage(7, ALL);
+        assert!(t.painted(7));
+        // An app that takes no pings: two full redraws after a request each.
+        t.track(8, ALL, [400, 300]);
+        t.on_damage(8, ALL);
+        t.ask(8, false);
+        t.on_damage(8, ALL);
+        assert!(!t.painted(8));
+        t.ask(8, false);
+        t.on_damage(8, ALL);
+        assert!(t.painted(8));
+    }
+
     #[test]
     fn a_resize_right_after_tracking_unpaints_and_drops_what_was_read() {
         let mut t = PaintTracker::default();
         t.track(7, [0, 20, 400, 300], [400, 320]);
         t.track(8, [0, 0, 200, 100], [200, 100]);
-        t.on_damage(7, [0, 0, 400, 320]);
-        t.on_damage(8, [0, 0, 200, 100]);
+        redraw(&mut t, 7, &[[0, 0, 400, 320]]);
+        redraw(&mut t, 8, &[[0, 0, 200, 100]]);
         assert!(t.painted(7) && t.painted(8));
         // The first ConfigureNotify since tracking already carries a new size.
         t.on_configure(7, 500, 320);
@@ -302,7 +414,7 @@ mod tests {
         let frame = owned[0].win.frame;
         let mut paint = PaintTracker::default();
         paint.track(frame, [0, 0, 400, 300], [400, 300]);
-        paint.on_damage(frame, [0, 0, 400, 300]);
+        redraw(&mut paint, frame, &[[0, 0, 400, 300]]);
         paint.on_configure(frame, 500, 300);
 
         let (mut backends, _) = fakes::backends(Some(target));
@@ -329,7 +441,7 @@ mod tests {
         assert_eq!(*grabs.borrow(), 0, "nothing was grabbed or sent");
 
         // Once the app has drawn the new pixmap, the window shows again.
-        paint.on_damage(frame, [0, 0, 500, 300]);
+        redraw(&mut paint, frame, &[[0, 0, 500, 300]]);
         assert!(private_infos(&owned, Some(target), |f| paint.painted(f))[0].on_screen);
     }
 

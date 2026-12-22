@@ -348,6 +348,12 @@ fn bus_folder(bus: &str) -> &Path {
 /// their runtime folder, with the sound sockets of the real one.
 struct Folder(PathBuf);
 
+/// The runtime folder, when sockets in a folder of ours in it still have a
+/// path the kernel takes (107 bytes).
+fn short(runtime: Option<&Path>) -> Option<&Path> {
+    runtime.filter(|r| r.as_os_str().len() <= 60)
+}
+
 /// Remove `dir`, never what is mounted in it: a document portal shows the
 /// user's real files there.
 fn clear(dir: &Path) {
@@ -363,7 +369,8 @@ fn clear(dir: &Path) {
 impl Folder {
     fn new() -> Result<Folder, String> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let base = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let base = short(runtime.as_deref()).map_or_else(std::env::temp_dir, Path::to_path_buf);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = base.join(format!("fallingfast-desk-{}-{n}", std::process::id()));
         if dir.exists() {
@@ -374,8 +381,8 @@ impl Folder {
             .create(&dir)
             .map_err(|err| format!("{}: {err}", dir.display()))?;
         for sound in ["pipewire-0", "pulse"] {
-            if base.join(sound).exists() {
-                let _ = std::os::unix::fs::symlink(base.join(sound), dir.join(sound));
+            if let Some(real) = runtime.as_ref().map(|r| r.join(sound)).filter(|p| p.exists()) {
+                let _ = std::os::unix::fs::symlink(real, dir.join(sound));
             }
         }
         Ok(Folder(dir))
@@ -593,7 +600,12 @@ fn base(folder: &Folder) -> Result<Base, String> {
     let probe = X11::open(&server)?;
     while !(probe.managed() && socket.exists()) {
         if Instant::now() > deadline {
-            return Err("its desktop did not start in time".into());
+            let what = if socket.exists() {
+                "window manager"
+            } else {
+                "session bus"
+            };
+            return Err(format!("the {what} of its desktop did not start in time"));
         }
         thread::sleep(Duration::from_millis(20));
     }
@@ -732,6 +744,13 @@ impl Accessibility for DeskAx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_runtime_folder_is_not_used() {
+        assert!(short(Some(Path::new("/run/user/1000"))).is_some());
+        assert_eq!(short(Some(Path::new(&format!("/home/{}", "a".repeat(60))))), None);
+        assert_eq!(short(None), None);
+    }
 
     #[test]
     fn an_xauthority_entry_fits_any_display() {

@@ -27,11 +27,14 @@ fi
 
 mkdir -p "$ROOT/.scratch"
 SCRATCH=$(mktemp -d "$ROOT/.scratch/linux-e2e.XXXXXXXX")
+# Sockets go here: the path of one may have 107 bytes, and a checkout is deep.
+RUN=$(mktemp -d "${TMPDIR:-/tmp}/ff-e2e.XXXXXX")
 PIDS=()
 cleanup() {
   local result=$?
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
   for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
+  rm -rf --one-file-system -- "$RUN"
   if [ "$result" -eq 0 ]; then
     rm -rf -- "$SCRATCH"
   else
@@ -90,8 +93,7 @@ start_fixture "$SCRATCH/other.json" fallingfast-other '#e02020' 300 200
 sleep 0.5
 
 # Two apps for the assistant's own desktop to find by name.
-mkdir -p "$SCRATCH/data/applications" "$SCRATCH/run"
-chmod 700 "$SCRATCH/run"
+mkdir -p "$SCRATCH/data/applications"
 printf '[Desktop Entry]\nType=Application\nName=Desk Fixture\nExec="%s" "%s" "%s" --name desk-fixture %%U\nStartupWMClass=desk-fixture\n' \
   "$FIXTURE_PYTHON" "$ROOT/clients/linux/fixtures/gtk_fixture.py" "$SCRATCH/desk.json" \
   >"$SCRATCH/data/applications/desk-fixture.desktop"
@@ -102,5 +104,5 @@ export FALLINGFAST_LINUX_E2E=1
 export FALLINGFAST_FIXTURE_STATUS="$SCRATCH/target.json"
 export FALLINGFAST_OTHER_STATUS="$SCRATCH/other.json"
 cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test xvfb_e2e -- --nocapture
-XDG_DATA_HOME="$SCRATCH/data" XDG_RUNTIME_DIR="$SCRATCH/run" \
+XDG_DATA_HOME="$SCRATCH/data" XDG_RUNTIME_DIR="$RUN" \
   cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test own_desktop_e2e -- --nocapture
