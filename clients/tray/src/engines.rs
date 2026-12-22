@@ -530,7 +530,12 @@ fn run_plan(plan: &Plan, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result
     Ok(installed)
 }
 
-pub(crate) fn run_step(step: &Step, layout: &Layout, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result<(), String> {
+pub(crate) fn run_step(
+    step: &Step,
+    layout: &Layout,
+    progress: &dyn Fn(Progress),
+    cancel: &Cancel,
+) -> Result<(), String> {
     let mut cmd = Command::new(&step.program);
     cmd.args(&step.args)
         .envs(layout.env())

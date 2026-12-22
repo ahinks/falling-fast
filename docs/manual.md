@@ -48,7 +48,15 @@ Use a multilingual model (not `.en`) for other languages, and `-l auto` (the ser
 
 ### Wake phrase: "hey falling fast"
 
-Optional and off by default. `fallingfast wake` reads the microphone audio another program pipes into it (16 kHz, mono, 16-bit) and prints `wake` each time it hears the phrase. It is a part for the app to use: run by itself it listens to nothing.
+Optional and off by default. Turn on **Listen for "hey falling fast"** in the tray's Settings, under Voice. The first time, it downloads the listener (about 85 MB, 220 MB on disk) into its own folder. Then say the phrase and your request: "hey falling fast, find the invoice from March".
+
+- While it takes your request, the drop on your screen says **Listening**. It stops by itself about a second after you stop talking. The popover does not open, so it never takes the keyboard from what you are typing.
+- If you say nothing after the phrase, nothing is sent.
+- What you say after the phrase goes where push to talk goes: to the speech model you picked. That can be a cloud model.
+- Anyone the microphone hears can say it, a video too. Risky steps still ask you on screen, and a spoken "yes" does not approve one.
+- Turn it off and **Remove the download** appears, to get the space back.
+
+Without the tray, `fallingfast wake` reads the microphone audio another program pipes into it (16 kHz, mono, 16-bit) and prints `wake` each time it hears the phrase. It is a part for an app to use: run by itself it listens to nothing.
 
 ```bash
 pip install -e '.[wake]'      # Python 3.12 or newer, about 100 MB installed
@@ -60,7 +68,7 @@ fallingfast wake --remove     # delete the model
 What to know before you turn it on:
 
 - The microphone stays open the whole time it is on, and your system shows its microphone sign.
-- The sound never leaves your computer. `fallingfast wake` writes no audio anywhere and opens no connection. Only `--install` goes online, once, to GitHub, and checks the file by SHA-256.
+- Sound from before the phrase never leaves your computer. `fallingfast wake` writes no audio anywhere and opens no connection. Only `--install` goes online, once, to GitHub, and checks the file by SHA-256.
 - English only, and only this phrase.
 - Noise makes it miss more. In our test it heard 60 of 60 clean phrases, and about 40 of 60 with noise 10 dB below the voice. It did not wake on 54 similar sentences or 45 other ones.
 - It was tested only with synthetic voices, not with people in real rooms, and we have not counted false wakes over hours of everyday sound.

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use cxx_qt::{CxxQtType, Threading};
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use fallingfast_client_core::privacy::TargetBinding;
 use fallingfast_client_core::protocol::{
@@ -2119,7 +2119,7 @@ struct Wake {
 
 impl Wake {
     /// `count` tells its reports from those of one before.
-    fn start(layout: &Layout, count: u64, qt: &CxxQtThread<ffi::AssistantsModel>) -> Result<Wake, String> {
+    fn start(layout: &Layout, count: u64, qt: &CxxQtThread<qobject::AssistantsModel>) -> Result<Wake, String> {
         let reports = qt.clone();
         let listener = Listener::start(layout, move |heard| {
             let _ = reports.queue(move |model| model.wake_heard(count, heard));
@@ -3097,8 +3097,13 @@ impl qobject::AssistantsModel {
             (Some((_, step)), _) => format!("{step}..."),
             _ if !self.wake_message.is_empty() => self.wake_message.clone(),
             (None, true) => "Listening for it on this computer. The microphone stays open while this is on.".into(),
-            (None, false) if installed => "The microphone stays open while this is on. Nothing you say leaves this computer before the phrase.".into(),
-            (None, false) => format!("Downloads about {size} once. The microphone then stays open while this is on. Nothing you say leaves this computer before the phrase."),
+            (None, false) if installed => {
+                "The microphone stays open while this is on. Nothing you say leaves this computer before the phrase."
+                    .into()
+            }
+            (None, false) => format!(
+                "Downloads about {size} once. The microphone then stays open while this is on. Nothing you say leaves this computer before the phrase."
+            ),
         };
         serde_json::json!({
             "on": self.settings.wake_phrase,

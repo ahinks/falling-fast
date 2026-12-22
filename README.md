@@ -134,6 +134,7 @@ We tested the server with a real MCP client, a real window on Linux and no key a
 
 **Talk or type**
 - **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#decision-and-speech-models). Replies can be read aloud by your desktop's own voice.
+- **Or no key at all.** Turn on **Listen for "hey falling fast"** and just say it, then your request. Off by default. The listener runs on your computer, and nothing you say before the phrase leaves it. [How it does in tests](docs/manual.md#wake-phrase-hey-falling-fast)
 - **Ask about one part of the screen.** Press the corner button in the ask field, drag a box, then type or say your question. The model gets only that part, not the whole screen.
 - **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use your mouse and keyboard at a time.
 - **Change your mind while it works.** Say "actually, the blue one" or "use Firefox instead". It reads that before its next step and drops what it had planned. In the browser panel, type it and press **Add**.
@@ -381,7 +382,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Run a public set of tasks with real models and publish how many succeed
 - [ ] Own desktop: try everyday apps on a real computer, then learned requests there and a Windows version
 - [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
-- [ ] Start by voice without a key (wake word), off by default
+- [x] Start by voice without a key ("hey falling fast"), off by default. Still to be tried with real voices in real rooms
 - [ ] Hide chosen apps from screenshots: written for Windows, X11 and KDE Plasma 6.6+, still to be seen working on a real Windows and Plasma desktop
 - [ ] Hide secrets from every screenshot
 - [x] Undo the last request where the app allows it (so far only a ticked box and text typed into an empty field, in one app or page)

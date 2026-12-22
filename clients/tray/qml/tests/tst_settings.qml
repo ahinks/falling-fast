@@ -77,6 +77,12 @@ Item {
             offline_check: false,
             daily_cap_usd: 0,
             start_at_login: false,
+            wake: {
+                on: false,
+                busy: false,
+                removable: false,
+                note: "Downloads about 100 MB once."
+            },
             hidden_apps: "1Password, KeePassXC",
             hidden_apps_note: "Their windows are black in pictures of your screen.",
             drive_consent: false,
@@ -312,6 +318,21 @@ Item {
             mouseClick(child("smallInstall"));
             compare(engineInstall.count, 1);
             compare(engineInstall.signalArguments[0][0], "small");
+        }
+
+        function test_the_wake_phrase_says_its_size_and_its_download_can_go() {
+            verify(child("wakeNote").text.includes("100 MB"), "the size comes first");
+            verify(!child("wakePhrase").checked && !child("wakeRemove").visible);
+            changed.clear();
+            child("wakePhrase").toggled(true);
+            compare(changed.signalArguments[0][0], "wake_phrase");
+            compare(changed.signalArguments[0][1], "true");
+            const view = root.sample();
+            view.wake.removable = true;
+            show(view);
+            engineRemove.clear();
+            mouseClick(child("wakeRemove"));
+            compare(engineRemove.signalArguments[0][0], "wake");
         }
 
         function test_the_apps_to_hide_are_one_field() {

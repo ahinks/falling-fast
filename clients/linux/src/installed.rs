@@ -508,7 +508,7 @@ mod tests {
     fn folders_are_where_the_user_has_them() {
         let dirs = "# made by xdg\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\nXDG_MUSIC_DIR=\"/data/music\"\n\
             XDG_VIDEOS_DIR=\"../x\"\n";
-        let at = |w: &str| folder(w, Path::new("/home/a"), dirs).map(|p| p.to_string_lossy().into_owned());
+        let at = |w: &str| folder(w, Path::new("/home/a"), dirs).map(|p| p.to_string_lossy().replace('\\', "/"));
         assert_eq!(at("Downloads").as_deref(), Some("/home/a/Téléchargements"));
         assert_eq!(at("music").as_deref(), Some("/data/music"));
         assert_eq!(at("files").as_deref(), Some("/home/a"));

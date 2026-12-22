@@ -432,6 +432,42 @@ fn spoken_text_routes_like_typed() {
     );
 }
 
+/// The wake phrase: what follows it is a spoken request, without the phrase.
+#[test]
+fn a_request_that_began_with_the_wake_phrase_leaves_the_phrase_out() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, 0.5, true);
+    let mic = || {
+        Box::new(FakeMic {
+            seconds: 0.5,
+            closed: Arc::default(),
+        })
+    };
+    brain.hear("Hey, Falling Fast: say hello", None);
+    assert!(h.ui.listen_by_name(mic()));
+    let drop = h.ui.overlay().drops.remove(0);
+    assert_eq!((drop.label.as_str(), drop.busy), ("Listening", true), "it shows");
+    assert!(!h.ui.listen_by_name(mic()), "once at a time");
+    h.ui.listen_end();
+    assert_ne!(h.ui.overlay().drops[0].label, "Listening");
+    h.until("the task", |_, c| card(c, 0).title == "say hello");
+    // The phrase alone, or a sound taken for it: nothing is asked or said.
+    let said = h.devices.said.0.lock().expect("said").len();
+    brain.hear("Falling fast.", None);
+    assert!(h.ui.listen_by_name(mic()));
+    h.ui.listen_end();
+    h.until("its row", |ui, _| {
+        ui.activity().iter().any(|r| r.title == "Falling fast.")
+    });
+    assert_eq!(h.devices.said.0.lock().expect("said").len(), said);
+    assert_eq!(brain.texts.lock().expect("texts").len(), 1);
+    // Push to talk is not stripped.
+    brain.hear("fast forward the video", None);
+    h.talk();
+    h.until("typed as said", |_, _| brain.texts.lock().expect("texts").len() == 2);
+    assert_eq!(brain.texts.lock().expect("texts")[1]["text"], "fast forward the video");
+}
+
 #[test]
 fn spoken_requests_carry_their_transcript_and_speech_alone_keeps_its_row() {
     let brain = Brain::start();

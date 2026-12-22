@@ -30,6 +30,7 @@ screen, so nothing below counts as working until someone has ticked it.
 - [ ] Hold **Ctrl+Space**, speak, let go. Expect: "Listening", then your words as a request.
 - [ ] Hold it, switch windows, then let go. Expect: listening still ends.
 - [ ] Hold it for more than two minutes. Expect: it stops at 120 seconds by itself.
+- [ ] Settings, turn on **Listen for "hey falling fast"** and wait for the download. Say "hey falling fast, what is on my screen" from where you usually sit. Expect: the drop says "Listening", stops about a second after you do, and the request has no "hey falling fast" in it. Say it ten times and note how many it heard. Leave it on for an hour with music or a call and note any false starts. Turn it off: the desktop's microphone sign goes away.
 - [ ] Turn spoken replies on and ask something. Expect: the desktop's voice reads the reply; Stop silences it.
 - [ ] Save a key in Settings, quit, start again. Expect: the key is still there (KWallet or Windows Credential Manager) and never appears in `~/.fallingfast` or the settings file.
 

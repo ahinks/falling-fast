@@ -38,7 +38,7 @@ Item {
     }
 
     component Layer: Window {
-        id: layer
+        id: pane
 
         required property var modelData
         required property int index
@@ -56,10 +56,10 @@ Item {
         visible: prepared
 
         Component.onCompleted: {
-            picker.windowCreated(layer);
+            picker.windowCreated(pane);
             prepared = true;
             if (index === 0)
-                picker.keysWanted(layer);
+                picker.keysWanted(pane);
         }
 
         Item {
@@ -69,7 +69,7 @@ Item {
             focus: true
             Accessible.role: Accessible.Pane
             Accessible.name: "Drag a box around the part to ask about. Esc cancels."
-            Keys.onEscapePressed: picker.finish(layer.index, Qt.rect(0, 0, 0, 0))
+            Keys.onEscapePressed: picker.finish(pane.index, Qt.rect(0, 0, 0, 0))
 
             property point from
             property point to
@@ -127,7 +127,7 @@ Item {
                 cursorShape: Qt.CrossCursor
                 onPressed: mouse => {
                     if (mouse.button === Qt.RightButton) {
-                        picker.finish(layer.index, Qt.rect(0, 0, 0, 0));
+                        picker.finish(pane.index, Qt.rect(0, 0, 0, 0));
                         return;
                     }
                     board.from = Qt.point(mouse.x, mouse.y);
@@ -138,7 +138,7 @@ Item {
                 }
                 onReleased: mouse => {
                     if (mouse.button === Qt.LeftButton)
-                        picker.finish(layer.index, board.box);
+                        picker.finish(pane.index, board.box);
                 }
             }
         }

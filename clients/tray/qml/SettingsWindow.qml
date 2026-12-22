@@ -524,7 +524,7 @@ Item {
                 objectName: "wakeRemove"
                 visible: settings.view.wake?.removable || false
                 theme: settings.theme
-                text: "Remove the download"
+                label: "Remove the download"
                 onClicked: settings.engineRemoveRequested("wake")
             }
 

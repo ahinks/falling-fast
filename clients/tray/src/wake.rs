@@ -33,7 +33,7 @@ const PACKAGES: [&str; 3] = ["sherpa-onnx==2.0.4", "sherpa-onnx-core==2.0.4", "n
 const HTTPX: &str = "httpx==0.29.0";
 const PYTHON: &str = "3.13";
 /// About what turning it on downloads (Python, the engine and the model).
-pub const DOWNLOAD_BYTES: u64 = 100_000_000;
+pub const DOWNLOAD_BYTES: u64 = 85_000_000;
 
 // ------------------------------------------------------------------ installing
 
@@ -87,12 +87,7 @@ fn steps(layout: &Layout, uv: &Path) -> Vec<Step> {
         Step {
             label: "Downloading its model".into(),
             program: layout.python(),
-            args: vec![
-                os("-I"),
-                script(layout).into(),
-                model(layout).into(),
-                os("--install"),
-            ],
+            args: vec![os("-I"), script(layout).into(), model(layout).into(), os("--install")],
             watch: None,
             bytes: 0,
         },
@@ -331,7 +326,11 @@ impl Ears {
 
 /// Loudness in dB of full scale, without the microphone's constant offset.
 fn level_db(frame: &[u8]) -> f64 {
-    let samples = || frame.chunks_exact(2).map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])));
+    let samples = || {
+        frame
+            .chunks_exact(2)
+            .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])))
+    };
     let n = (frame.len() / 2).max(1) as f64;
     let mean = samples().sum::<f64>() / n;
     let power = samples().map(|s| (s - mean) * (s - mean)).sum::<f64>() / n;
@@ -471,13 +470,52 @@ mod tests {
         }
     }
 
+    /// The real thing, with a recording: downloads what it needs into
+    /// FF_WAKE_DIR once and plays FF_WAKE_PCM (16 bit, mono, 16 kHz) to it.
+    #[test]
+    #[ignore = "downloads about 85 MB; set FF_WAKE_DIR and FF_WAKE_PCM"]
+    fn the_real_listener_hears_a_recording() {
+        let folder = layout(Path::new(&std::env::var_os("FF_WAKE_DIR").unwrap()));
+        let pcm = std::fs::read(std::env::var_os("FF_WAKE_PCM").unwrap()).unwrap();
+        if !installed(&folder) {
+            let uv = engines::find_program("uv").expect("uv");
+            install(&folder, &uv, &|p| println!("{p:?}"), &Cancel::default()).unwrap();
+        }
+        assert!(installed(&folder));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let listener = Listener::start(&folder, move |heard| drop(tx.send(heard))).unwrap();
+        let wait = std::time::Duration::from_secs(20);
+        assert_eq!(rx.recv_timeout(wait), Ok(Heard::Ready));
+        let (mut ears, mut request) = (Ears::default(), None);
+        for (at, piece) in pcm.chunks(FRAME * 2).enumerate() {
+            let ended = ears.hear(piece);
+            listener.hear(piece.to_vec());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if rx.try_recv() == Ok(Heard::Phrase) {
+                println!("heard at {:.2} s", at as f64 / 50.0);
+                request = Some(ears.take());
+            }
+            if let Some(end) = ended {
+                println!("{end:?} at {:.2} s", at as f64 / 50.0);
+                let kept = request.take().map_or(0, |mut mic| mic.close().data.len());
+                println!("kept {:.2} s", kept as f64 / f64::from(RATE) / 2.0);
+                assert_eq!(end, End::Said);
+                return;
+            }
+        }
+        panic!("no request");
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_program_is_fed_and_heard_and_ends_with_its_owner() {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut cmd = Command::new("sh");
         // Says the phrase once it got four bytes.
-        cmd.args(["-c", "echo ready; head -c 4 >/dev/null; echo wake; echo oops >&2; cat >/dev/null"]);
+        cmd.args([
+            "-c",
+            "echo ready; head -c 4 >/dev/null; echo wake; echo oops >&2; cat >/dev/null",
+        ]);
         let listener = Listener::spawn(cmd, move |heard| tx.send(heard).unwrap()).unwrap();
         let next = || rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         assert_eq!(next(), Heard::Ready);
