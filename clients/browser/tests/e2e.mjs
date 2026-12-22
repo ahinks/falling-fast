@@ -94,7 +94,17 @@ const until = async (what, f, ms = 15000) => {
 const said = () => panel.evaluate(() => [...document.querySelectorAll("#log p")].map((p) => `${p.className}: ${p.textContent}`));
 const page = (name) => until(`a tab on ${name}`, () => ctx.pages().find((p) => p.url().startsWith(at(name))));
 const frontTab = () => worker.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url);
-const logged = () => (existsSync(runs) ? readdirSync(runs) : []).flatMap((f) => readFileSync(join(runs, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+// Every log line in the order it was found: each helper logs to a file of its own, so what is new
+// since the last call goes at the end, whichever file it is in.
+const lines = [], readTo = {};
+const logged = () => {
+  for (const f of existsSync(runs) ? readdirSync(runs) : []) {
+    const whole = readFileSync(join(runs, f), "utf8").split("\n").slice(0, -1);
+    lines.push(...whole.slice(readTo[f] || 0).filter(Boolean).map((l) => JSON.parse(l)));
+    readTo[f] = whole.length;
+  }
+  return [...lines];
+};
 async function start(turns, text = "do it") {
   writeFileSync(scriptFile, turns.join("\n---\n") + "\n");
   replies.splice(0, Infinity, ...turns);
@@ -454,7 +464,6 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await start([`open "${at("late")}"`, "wait 2500\npress #1", 'say "A box came up."']);
     await finished();
     assert.notEqual(await (await page("late")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
-    // Any new line: each helper logs to a file of its own, so the last one may be another's.
     assert.ok(logged().slice(before).some((e) => /The page shows a box/.test(e.context || "")), "the model was shown the box");
   },
   async "does not press a button that took another name"() {
