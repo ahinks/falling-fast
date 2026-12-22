@@ -717,6 +717,10 @@ impl Assistants {
     /// Push to talk is held: speech is cut off and the microphone opens.
     pub fn listen(&mut self) {
         self.refusal = None;
+        if self.listening_by_name() {
+            // The key takes over: the person says when they are done.
+            self.voice.cancel();
+        }
         self.by_name &= self.voice.listening() || !self.awaiting.is_empty();
         if let Err(e) = self.voice.listen() {
             self.refuse_aloud(&format!("{} {e}", voice::MIC_UNAVAILABLE), true);
