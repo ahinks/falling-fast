@@ -717,7 +717,7 @@ impl Assistants {
     /// Push to talk is held: speech is cut off and the microphone opens.
     pub fn listen(&mut self) {
         self.refusal = None;
-        self.by_name &= self.voice.listening();
+        self.by_name &= self.voice.listening() || !self.awaiting.is_empty();
         if let Err(e) = self.voice.listen() {
             self.refuse_aloud(&format!("{} {e}", voice::MIC_UNAVAILABLE), true);
         }
@@ -732,6 +732,11 @@ impl Assistants {
         self.refusal = None;
         self.by_name = true;
         true
+    }
+
+    /// The open microphone is the wake phrase's.
+    pub fn listening_by_name(&self) -> bool {
+        self.by_name && self.voice.listening() && self.awaiting.is_empty()
     }
 
     /// Push to talk was let go: the microphone closes and what it heard goes
@@ -1331,8 +1336,7 @@ impl Assistants {
         }
         // Said without a key or the popover: this is what shows it listens.
         let selected = self.coordinator.selected().0;
-        if self.by_name
-            && self.voice.listening()
+        if self.listening_by_name()
             && let Some(drop) = view.drops.iter_mut().find(|d| d.aid == selected)
         {
             (drop.state, drop.busy, drop.label) = ("working", true, "Listening".into());
@@ -3038,7 +3042,7 @@ impl qobject::AssistantsModel {
             return;
         }
         if let Some(ui) = self.as_mut().rust_mut().ui.as_mut()
-            && ui.listening()
+            && ui.listening_by_name()
         {
             match end {
                 End::Said => ui.listen_end(),

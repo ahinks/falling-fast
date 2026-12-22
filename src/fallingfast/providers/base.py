@@ -25,10 +25,10 @@ from __future__ import annotations
 
 import math
 import re
-import time
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Protocol, Sequence, runtime_checkable
 
+from ..clock import mono
 from ..types import Frame, Message, ToolSpec
 
 __all__ = [
@@ -162,9 +162,9 @@ def unreadable_reply(exc: BaseException) -> bool:
 
 @dataclass
 class StreamTiming:
-    """Wall-clock marks (time.monotonic seconds) for one streamed request."""
+    """Wall-clock marks (`clock.mono` seconds) for one streamed request."""
 
-    request_start: float = field(default_factory=time.monotonic)
+    request_start: float = field(default_factory=mono)
     headers_at: float | None = None  # response headers received (transport done)
     first_token_at: float | None = None  # first non-empty text delta
     done_at: float | None = None
@@ -184,14 +184,14 @@ class StreamTiming:
 
     def mark_headers(self) -> None:
         if self.headers_at is None:
-            self.headers_at = time.monotonic()
+            self.headers_at = mono()
 
     def mark_token(self) -> None:
         if self.first_token_at is None:
-            self.first_token_at = time.monotonic()
+            self.first_token_at = mono()
 
     def mark_done(self) -> None:
-        self.done_at = time.monotonic()
+        self.done_at = mono()
 
 
 @runtime_checkable

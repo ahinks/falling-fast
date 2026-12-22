@@ -18,21 +18,31 @@ shows how long the model took to write the command itself.
 
 from __future__ import annotations
 
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 
 CLOCKS = ("observation", "transport", "inference", "dispatch", "app_response", "feedback")
 
+# Before Python 3.13, monotonic() on Windows moves in steps of 16 ms: a picture
+# taken just after a moment got that same moment's time, and did not count as
+# new. perf_counter() does not have those steps.
+COARSE = sys.platform == "win32" and sys.version_info < (3, 13)
+
+
+def mono() -> float:
+    return time.perf_counter() if COARSE else time.monotonic()
+
 
 class SessionClock:
-    """Seconds since session start on the monotonic clock."""
+    """Seconds since session start, on `mono`."""
 
     def __init__(self) -> None:
-        self.t0_mono = time.monotonic()
+        self.t0_mono = mono()
         self.t0_wall = time.time()
 
     def now(self) -> float:
-        return time.monotonic() - self.t0_mono
+        return mono() - self.t0_mono
 
     def from_mono(self, mono: float) -> float:
         return mono - self.t0_mono

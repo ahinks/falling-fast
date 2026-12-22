@@ -118,7 +118,7 @@ def test_the_bridge_waits_for_a_brain_and_ends_with_the_browser(monkeypatch):
             pass
 
     monkeypatch.setattr(host, "attach", attach)
-    monkeypatch.setattr(host, "LOOK_S", 0.01)
+    monkeypatch.setattr(host, "LOOK_S", 0.1)  # the message sent first must arrive within a look or two
 
     def run(until_ready):
         there, browser = os.pipe()  # what the browser sends
@@ -134,7 +134,7 @@ def test_the_bridge_waits_for_a_brain_and_ends_with_the_browser(monkeypatch):
                     if until_ready:
                         host.write_message(says, {"t": "hello"})
                     else:
-                        await asyncio.sleep(0.05)
+                        await asyncio.sleep(0.3)
                     says.close()
                     return await task
 

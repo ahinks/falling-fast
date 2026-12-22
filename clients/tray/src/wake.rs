@@ -514,7 +514,7 @@ mod tests {
         // Says the phrase once it got four bytes.
         cmd.args([
             "-c",
-            "echo ready; head -c 4 >/dev/null; echo wake; echo oops >&2; cat >/dev/null",
+            "echo ready; head -c 4 >/dev/null; echo oops >&2; echo wake; cat >/dev/null",
         ]);
         let listener = Listener::spawn(cmd, move |heard| tx.send(heard).unwrap()).unwrap();
         let next = || rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
