@@ -36,6 +36,7 @@ python3 clients/browser/build.py
 - **Watch:** the panel shows what it sees. Click the picture or a tab's name to go there. **Follow along** brings the tab it works in to the front.
 - **Another** starts a task beside the one that runs, up to three. Each has its own tabs, tab group, conversation and questions, and cannot touch the others' tabs. An orange dot means it waits for you. **×** closes a task and the tabs it opened.
 - **Your open tabs:** press **Use this tab**, or open **Let it use your open tabs** and turn on the ones you want. **Take back** ends that. It never closes your tabs.
+- **Other AIs:** turn on **Let other AIs hand it tasks**, and an AI that uses Falling Fast over [MCP](../../docs/manual.md#tasks-in-your-browser) can start tasks here, each in tabs of its own. Off until you turn it on. The panel still asks you first before it sends, pays or deletes.
 - **Stop** ends the task at once.
 - When it is done, its tabs stay open so you can read them. **Close the ones it opened** tidies up.
 

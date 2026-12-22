@@ -100,6 +100,7 @@ It works in the browser, and in the tray when **Private** is on. A request that 
 - **Up to three tasks side by side.** Each has its own tabs, its own tab group and its own questions. One can wait for your answer while the others work on.
 - **Watch or ignore it.** The panel shows a live picture of what it does and a list of its tabs. Click one to go there, or turn on Follow along.
 - **Your open tabs, when you say so.** Turn on a tab in the panel and it can work in that one too. It never closes your tabs and cannot reach the others.
+- **Other AIs can use it too, if you allow it.** Claude Code or Hermes plans, and hands browser tasks to the panel. Each gets tabs of its own, and the panel still asks you before it sends, pays or deletes. Off until you turn it on.
 - **Text first.** It reads pages as text and sends the model a picture only when the text says too little.
 
 The picture below shows the real panel with example pages and a scripted model. It is an early version that you [load by hand](clients/browser/README.md). In Firefox some sites ignore its clicks, because Firefox gives extensions no real mouse or keyboard input.
@@ -273,7 +274,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Finish the real desktop checklist on KDE and Windows, then unlock Drive
 - [ ] Sign the Windows installer and publish a first release
 - [ ] Measure real token use and cost, voice and text
-- [ ] Browser extension: hand a task over from the tray or another AI, and store packages
+- [ ] Browser extension: store packages, and starting a browser task from the tray
 - [ ] Let the smartest model direct and a small or local one do the work, picked for you
 
 ## Credits

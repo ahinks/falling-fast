@@ -106,6 +106,8 @@ class Bridge:
             if "value" in response:
                 await self.close()
                 return response["value"]
+        if args.get("place"):
+            raise ValueError("Falling Fast is not running: the user opens it, then its side panel in the browser")
         if not self.local:
             self.local = Session(load_config())
         return await self.local.call(op, **args)
@@ -149,12 +151,17 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         provider: str | None = None,
         decider: str | None = None,
         wait_s: float = 0,
+        place: Literal["screen", "browser"] = "screen",
     ) -> dict:
         """Hand over a whole task in `mode`, or in the app's current mode (Background by default; dry-run
-        without the app). `wait_s` (up to 50) waits that long for it to end and returns the outcome, so
+        without the app). `place` "browser": in tabs of its own in the user's signed-in browser, behind
+        theirs, while they work on; up to three such tasks at once. The user allows that in the browser. `wait_s` (up to 50) waits that long for it to end and returns the outcome, so
         nothing needs polling; a task still running then has outcome null: wait again with
         fallingfast_task_status. Drive needs explicit app consent."""
-        return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider, wait_s=wait_s)
+        where = {} if place == "screen" else {"place": place}  # an older brain does not know the word
+        return await bridge.call(
+            "run_task", text=text, mode=mode, provider=provider, decider=decider, wait_s=wait_s, **where
+        )
 
     @m.tool()
     async def fallingfast_task_status(id: int, wait_s: float = 0) -> dict:

@@ -2,7 +2,7 @@
 // scripted model, against pages served here. Nothing leaves this computer.
 //   node clients/browser/tests/e2e.mjs [name...]     (needs playwright and the brain's Python)
 // BROWSER=/path/to/msedge runs another Chromium browser, HEADED=1 shows the window.
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -247,6 +247,52 @@ const tests = {
     await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
     await until("closed with its tab", async () => (await tabs()) === "form" && !ctx.pages().some((p) => p.url() === at("wipe")));
     assert.ok(await panel.evaluate(() => document.querySelector("#helpers").hidden));
+  },
+  async "takes a task from another AI once you allow it, in tabs of its own"() {
+    PAGES.reports = `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;
+    const mcp = (args) => new Promise((done) => execFile(python, ["-c", `
+import asyncio, json, sys
+from fallingfast.mcp import Bridge
+op, args = json.loads(sys.argv[1])
+try: print(json.dumps(asyncio.run(Bridge().call(op, **args))))
+except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(args)], { env }, (e, out, err) => done(out ? JSON.parse(out) : { crashed: err })));
+    const hand = (text, wait_s = 20) => mcp(["run_task", { text, place: "browser", wait_s }]);
+    const script = (...turns) => writeFileSync(scriptFile, turns.join("\n---\n") + "\n");
+    const pills = () => panel.evaluate(() => [...document.querySelectorAll("#helpers .pick")].map((b) => b.title));
+    await start([`open "${at("form")}"`, 'done "mine"'], "my own request");
+    await finished();
+    assert.match((await hand("look at the reports")).error, /has not let other AIs/);
+    await panel.evaluate(() => document.querySelector("#guests").click());
+    const alarm = () => worker.evaluate(async () => !!(await chrome.alarms.get("ready")));
+    await until("it looks for Falling Fast by itself", alarm);
+    script(`open "${at("prices")}"`, 'done "South is cheapest"');
+    const r = await hand("which one is cheapest?");
+    assert.deepEqual([r.outcome, r.notes], ["completed", ["South is cheapest"]], JSON.stringify(r));
+    await page("prices");
+    assert.equal(await frontTab(), at("yours"));
+    // Beside your own conversation, not in it, and nothing of yours is told.
+    assert.deepEqual(await pills(), ["my own request (ready)", "which one is cheapest? (ready)"]);
+    assert.ok(!(await said()).some((l) => l.startsWith("guest")));
+    // It still asks you, not the other AI, and No means no.
+    script(`open "${at("reports")}"`, "press #1", 'done "tried"');
+    const wiped = hand("clear the reports");
+    await until("a question there", async () => (await pills())[1]?.endsWith("(needs you)"));
+    await panel.evaluate(() => document.querySelectorAll("#helpers .pick")[1].click());
+    assert.match(await answer(false), /Delete everything/);
+    assert.notEqual((await wiped).outcome, null);
+    assert.equal(await (await page("reports")).textContent("#out"), "");
+    assert.ok((await said()).includes("guest: clear the reports"));
+    // Stop from the other AI ends its own task, not yours.
+    script(`open "${at("prices")}"`, "wait 9000", 'done "late"');
+    const { task_id } = await hand("wait there", 0);
+    await until("both", async () => (await pills()).some((p) => p.endsWith("(working)")));
+    await mcp(["stop", {}]);
+    assert.equal((await mcp(["task_status", { id: task_id, wait_s: 5 }])).outcome, "stopped");
+    await panel.evaluate(() => document.querySelector("#guests").click());
+    assert.match((await hand("again")).error, /has not let other AIs/);
+    assert.equal(await alarm(), false);
+    await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
+    await until("closed", async () => !(await pills())[1]);
   },
   async "works in an open tab you hand over, and leaves it open"() {
     const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));

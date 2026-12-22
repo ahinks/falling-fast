@@ -83,6 +83,15 @@ _PROCESS_TASK_BASE = secrets.randbelow(1 << _TASK_ID_PREFIX_BITS) * _TASK_ID_BLO
 _HUB_TASK_BLOCKS = itertools.count()
 
 
+HAND_OVER_S = 20  # for the browser to open a tab and show it
+NOT_TAKEN = {
+    "off": "the user has not let other AIs use their browser. They can turn on 'Let other AIs hand it tasks' in the "
+    "Falling Fast side panel. Ask them; do not look for another way in",
+    "busy": "all its helpers in the browser are busy: wait for one of your tasks to end",
+    "failed": "the browser could not open a tab for this task",
+}
+
+
 def _task_id_start() -> int:
     # +1: never 0, even when the random prefix is 0 (code reads a task id 0 as no task).
     return _PROCESS_TASK_BASE + next(_HUB_TASK_BLOCKS) * _TASK_ID_BLOCK + 1
@@ -106,6 +115,7 @@ class Hub:
         # starting block is per process, so a task id from before a brain
         # restart cannot name a task of the new process either (public #1159).
         self.task_ids = functools.partial(next, itertools.count(_task_id_start()))
+        self._hand_overs: dict[str, asyncio.Future] = {}  # asked of the browser, not answered yet
         self._nonces = set()  # owner nonces already used: a proof is good once
         self._control_tasks: set[asyncio.Task] = set()  # control requests in flight
 
@@ -141,6 +151,7 @@ class Hub:
         channel, from the browser extension's bridge (fallingfast.browser)."""
         s = Session(self.cfg, ws, task_ids=self.task_ids)
         s.browser = browser
+        s.on_hand_over = self.taken
         sessions = self.browsers if browser else self.sessions
         try:
             async with asyncio.timeout(10):
@@ -212,10 +223,7 @@ class Hub:
                     await writer.drain()
                     await self.session(Channel(reader, writer), browser=True)
                     return
-                if not self.sessions:
-                    result = {"offline": True}
-                else:
-                    result = {"value": await next(iter(self.sessions)).call(**req)}
+                result = await self.route(**req)
             except ValueError as exc:
                 result = {"error": str(exc)}
             except Exception:
@@ -226,6 +234,61 @@ class Hub:
             # Also on cancellation, which propagates: nothing is answered then.
             self._control_tasks.discard(task)
             writer.close()
+
+    async def route(self, op, **args) -> dict:
+        """One MCP request: to the app's oldest session, or to the browser for
+        the tasks handed over to it. What the user does in the browser
+        themselves is never listed, answered for or stopped here."""
+        if op == "run_task" and (place := args.pop("place", "screen")) != "screen":
+            if place != "browser":
+                raise ValueError("place must be screen or browser")
+            return {"value": await self.hand_over(**args)}
+        if op == "task_status":
+            for s in self.browsers:
+                if args.get("id") in s.handed:
+                    return {"value": await s.call(op, **args)}
+        if op == "stop":
+            for s in list(self.browsers):
+                if s.current in s.handed:
+                    await s.stop()
+        if not self.sessions:
+            return {"offline": True}
+        value = await next(iter(self.sessions)).call(op=op, **args)
+        if op == "tasks" and (handed := [s for s in self.browsers if s.handed]):
+            value = value + [t for s in handed for t in await s.call(op) if t["task_id"] in s.handed]
+        return {"value": value}
+
+    async def hand_over(self, text, wait_s=0, **args) -> dict:
+        """A task from another AI for the browser extension. The browser first
+        makes a helper with a tab of its own ready, or says why not."""
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("empty task")
+        why = None
+        for asked in [s for s in self.browsers if "handover" in s.capabilities]:
+            key = secrets.token_hex(8)
+            answer = self._hand_overs[key] = asyncio.get_running_loop().create_future()
+            try:
+                await asked.emit("handover.request", request_id=key, text=text.strip()[:2000])
+                async with asyncio.timeout(HAND_OVER_S):
+                    helper, why = await answer
+            except (TimeoutError, ConnectionClosed):
+                why = "failed"
+                continue
+            finally:
+                self._hand_overs.pop(key, None)
+            if helper is not None:
+                started = await helper.call("run_task", text=text, **args)
+                helper.handed.add(started["task_id"])
+                return await helper.call("task_status", id=started["task_id"], wait_s=wait_s)
+        if why is None:
+            raise ValueError("the browser is not connected: the user opens the Falling Fast side panel there first")
+        raise ValueError(NOT_TAKEN.get(why, NOT_TAKEN["failed"]))
+
+    def taken(self, session, request_id, why) -> None:
+        """handover.reply: `session` is ready for the task, or `why` nobody is."""
+        answer = self._hand_overs.get(request_id)
+        if answer is not None and not answer.done():
+            answer.set_result((session if why is None else None, why))
 
     async def cancel_control(self) -> None:
         """Brain shutdown: cancel the control requests still running and wait

@@ -114,7 +114,18 @@ hermes skills install ahinks/falling-fast/skills/falling-fast
 - This follows Hermes' own documentation. Our server was tested with only the variables Hermes hands to it, but nobody has reported a run with the Hermes app yet.
 - Keep Falling Fast open. Hermes then works in its first assistant, in the mode you chose there.
 - Hermes has its own computer and browser tools. To make it use Falling Fast, turn those two off with `hermes tools`.
-- Hermes can start several helpers at once. There is one screen, so let one of them use Falling Fast at a time.
+- Hermes can start several helpers at once. There is one screen, so let one of them use it at a time. In the browser up to three can work at once, see below.
+
+### Tasks in your browser
+
+Another AI can hand tasks to the [browser extension](../clients/browser/README.md), with `place` set to `browser` in `fallingfast_run_task`. They run in tabs of their own, behind yours, up to three at once.
+
+This is off until you turn on **Let other AIs hand it tasks** in the side panel, under **Other AIs**. Think before you do: the work happens in your own browser, where you are signed in.
+
+- The panel asks you before it sends, pays or deletes. The other AI cannot answer for you. With the panel closed, a question shows as **!** on the extension's button.
+- Sites it must never touch stay out of reach.
+- The other AI gets the outcome and notes of its own tasks. It cannot see or stop the ones you started in the panel.
+- Browser tasks use the model you picked in Falling Fast.
 
 ### Skill and tools
 
@@ -125,7 +136,7 @@ Tools:
 | Tool | What it does |
 |---|---|
 | `fallingfast_observe` | Latest screen frame plus label, mode and tasks |
-| `fallingfast_run_task` | Hand over a task (`text`, `mode`, optional `provider` and `decider`). `wait_s` (up to 50) returns the outcome in the same call; without it you get a task id |
+| `fallingfast_run_task` | Hand over a task (`text`, `mode`, optional `provider` and `decider`). `wait_s` (up to 50) returns the outcome in the same call; without it you get a task id. `place`: `browser` runs it in the user's browser, if they allow it |
 | `fallingfast_task_status`, `fallingfast_tasks` | Follow one task (`wait_s` waits for its end) or list them |
 | `fallingfast_act` | Send command lines, validated and passed through the safety gate |
 | `fallingfast_decide` | Ask the decision model typed questions about the current frame |

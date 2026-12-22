@@ -10,7 +10,7 @@
       "data_collection_permissions": { "required": ["websiteContent", "websiteActivity"] }
     }
   },
-  "permissions": ["nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "webNavigation"],
+  "permissions": ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "webNavigation"],
   "host_permissions": ["<all_urls>"],
   "background": { "scripts": ["background.js"], "type": "module" },
   "sidebar_action": { "default_panel": "panel.html", "default_title": "Falling Fast", "open_at_install": false },

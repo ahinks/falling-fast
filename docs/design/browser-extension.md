@@ -28,7 +28,8 @@ front; it is off at first.
 be read and acted in until it is taken back. It is never closed, and tabs that
 were not handed over are out of reach.
 
-Later: other AIs (a director such as Claude Code) handing it work through MCP.
+Other AIs (a director such as Claude Code) can hand it work through MCP, once the
+user allows that in the panel.
 
 ## How it works
 
@@ -104,6 +105,14 @@ in the tray, because each one costs model calls. What they share is the list of
 learned requests, the sites never to touch, and Follow along, which follows the
 helper the panel shows.
 
+Tasks from other AIs: `run_task` with `place: "browser"` goes to the brain, which
+asks the extension with `handover.request`. The extension answers from the helper
+that has a tab ready, and the brain starts the task there like any MCP task: not
+as the user, so it is never learned and never repeated without the model. The
+switch is the user's and lives in the extension, not in the brain, so no other
+program can turn it on. With it on, the extension reconnects by itself, once a
+minute at most, so it works with the panel closed.
+
 Known limits: Chrome and Edge show a "started debugging this browser" bar while
 it works. In Firefox the clicks and keys are made by a script, so some sites
 ignore them, and alert boxes have to be answered by hand. Extensions cannot act on browser settings pages or the web store.
@@ -115,4 +124,4 @@ ignore them, and alert boxes have to be answered by hand. Extensions cannot act 
 2. Many tabs and several tasks side by side (done); screenshots only when
    needed (done); token counts with and without them.
 3. Firefox. Edge check.
-4. Handing work over from MCP and the tray; installer steps; store packages.
+4. Handing work over from MCP (done) and the tray; installer steps; store packages.

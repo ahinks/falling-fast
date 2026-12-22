@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, KindUsage, LearnedSet, Mode, NackScope, ev};
+use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, HandoverReply, KindUsage, LearnedSet, Mode, NackScope, ev};
 
 // ------------------------------------------------------------------ client -> brain
 
@@ -415,6 +415,7 @@ pub enum ClientEvent {
     MemorySet(MemorySet),
     RoutinesSet(RoutinesSet),
     LearnedSet(LearnedSet),
+    HandoverReply(HandoverReply),
     AnswerInsert(AnswerInsert),
     DrawEvent(DrawEvent),
 }
@@ -454,6 +455,7 @@ impl ClientEvent {
             ev::MEMORY_SET => ClientEvent::MemorySet(d(kind, data)?),
             ev::ROUTINES_SET => ClientEvent::RoutinesSet(d(kind, data)?),
             ev::LEARNED_SET => ClientEvent::LearnedSet(d(kind, data)?),
+            ev::HANDOVER_REPLY => ClientEvent::HandoverReply(d(kind, data)?),
             ev::ANSWER_INSERT => ClientEvent::AnswerInsert(d(kind, data)?),
             ev::DRAW_EVENT => ClientEvent::DrawEvent(d(kind, data)?),
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
@@ -482,6 +484,7 @@ impl ClientEvent {
             ClientEvent::MemorySet(_) => ev::MEMORY_SET,
             ClientEvent::RoutinesSet(_) => ev::ROUTINES_SET,
             ClientEvent::LearnedSet(_) => ev::LEARNED_SET,
+            ClientEvent::HandoverReply(_) => ev::HANDOVER_REPLY,
             ClientEvent::AnswerInsert(_) => ev::ANSWER_INSERT,
             ClientEvent::DrawEvent(_) => ev::DRAW_EVENT,
         }

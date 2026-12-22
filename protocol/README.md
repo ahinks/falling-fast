@@ -129,3 +129,17 @@ newest first.
 - `replayed`: the kept steps ran and the screen was as expected. Has `steps`
   (done) and `of` (in total).
 - `took_over`: some kept steps ran, then the model went on. Has `steps` and `of`.
+
+## Tasks from other AIs in the browser
+
+A session of the browser extension advertises `handover`. When another AI asks
+for a browser task over MCP, the brain sends `handover.request` with
+`request_id` and `text` (for display). The extension answers with
+`handover.reply`:
+
+- Without `reason`, from the session that will do it, after it sent a frame of
+  its own tab. The brain then starts the task in that session.
+- With `reason`: `off` (the user has not allowed it), `busy` or `failed`.
+
+The brain gives up after 20 s. It refuses `handover.reply` from any session
+that is not the browser extension's.

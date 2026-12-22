@@ -14,7 +14,7 @@ const now = () => performance.now() / 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const web = (url) => /^https?:/i.test(url || "");
 
-const settings = { follow: false, blocked: [] };
+const settings = { follow: false, blocked: [], guests: false }; // guests: other AIs may hand it tasks
 
 // ------------------------------------------------------------------- shared
 const helpers = [];
@@ -39,6 +39,7 @@ const loaded = (async () => {
     s.current = s.tabs.has(k.current) ? k.current : [...s.tabs.keys()].at(-1) ?? null;
     s.group = k.group;
     s.title = k.title;
+    s.guest = k.guest;
     s.log.unshift(...k.log);
   }
   if (!helpers.length) helper(1);
@@ -46,7 +47,7 @@ const loaded = (async () => {
 })();
 let keeping = "";
 function keep() {
-  const kept = { chosen: chosen.n, helpers: helpers.map(({ n, s }) => ({ n, tabs: [...s.tabs], current: s.current, group: s.group, title: s.title, log: s.log.slice(-60) })) };
+  const kept = { chosen: chosen.n, helpers: helpers.map(({ n, s }) => ({ n, tabs: [...s.tabs], current: s.current, group: s.group, title: s.title, guest: s.guest, log: s.log.slice(-60) })) };
   const now = JSON.stringify(kept);
   if (now !== keeping) { keeping = now; chrome.storage.session.set({ kept }); }
 }
@@ -64,7 +65,7 @@ function show() {
   const state = {
     n, link: s.link, label: s.label, model: s.model, busy: busy(), ask: s.ask, offer: s.offer, learned, log: s.log.slice(-60),
     tabs: [...s.tabs].map(([id, t]) => ({ id, ...t, current: id === s.current })),
-    follow: settings.follow, blocked: settings.blocked, preview: s.preview, firefox: FIREFOX,
+    follow: settings.follow, guests: settings.guests, blocked: settings.blocked, preview: s.preview, firefox: FIREFOX,
     helpers: helpers.map((h) => ({ n: h.n, title: h.s.title, busy: h.busy(), ask: !!h.s.ask })), more: helpers.length < MOST,
     taken: helpers.filter((h) => h !== chosen).flatMap((h) => [...h.s.tabs.keys()]),
   };
@@ -147,6 +148,37 @@ function dialogPage(d, tab) {
   };
 }
 
+function addHelper() {
+  let n = 1;
+  while (helpers.some((h) => h.n === n)) n++;
+  return helper(n);
+}
+
+// ------------------------------------------------------- tasks from other AIs
+// The brain asks for a helper; the one that answers gets the task. It is one
+// that did such tasks before, an unused one, or a new one, never one you talk to.
+async function takeOver(asked, { request_id, text }) {
+  const no = (reason) => asked.send("handover.reply", { request_id, reason });
+  if (!settings.guests) return no("off");
+  const free = (h) => !h.busy() && !h.s.promised;
+  const h = helpers.find((h) => free(h) && h.s.guest) || helpers.find((h) => free(h) && !h.s.log.length && !h.s.tabs.size) || (helpers.length < MOST ? addHelper() : null);
+  if (!h) return no("busy");
+  h.s.promised = true;
+  setTimeout(() => { h.s.promised = false; }, 20000);
+  if (!(await h.host(request_id, text))) { h.s.promised = false; no("failed"); }
+}
+// With that allowed, it stays connected while the panel is closed, and looks
+// again each minute for a Falling Fast that was not running.
+const stayReady = () => settings.guests && helpers.every((h) => !["ready", "connecting"].includes(h.s.link)) && chosen.start();
+async function watchForGuests() {
+  if (settings.guests) await chrome.alarms.create("ready", { periodInMinutes: 1 });
+  else await chrome.alarms.clear("ready");
+  stayReady();
+}
+chrome.alarms.onAlarm.addListener(() => loaded.then(stayReady));
+chrome.runtime.onStartup.addListener(() => {}); // wakes this page with the browser
+loaded.then(watchForGuests);
+
 // --------------------------------------------------------------- one helper
 function helper(n) {
   const s = {
@@ -155,6 +187,7 @@ function helper(n) {
     offer: null, // a finished task it could repeat without a model
     tabs: new Map(), // tab id -> {mine, title, url}
     current: null, group: null, dialog: null, preview: null,
+    guest: false, promised: false, // its tasks come from another AI; one is about to
   };
   let port = null, seq = 0, table = 0, scale = 1;
   let ran = null; // the last command that ran, named with what has focus since
@@ -182,7 +215,7 @@ function helper(n) {
         send("session.create", {
           client: "FallingFast.browser/0.1", modes: ["dry-run", "background"], mode: "background", target_app: TARGET,
           capture: "app", platform: /win/i.test(navigator.userAgent) ? "windows" : /mac/i.test(navigator.userAgent) ? "macos" : "linux",
-          capabilities: ["ax.elements", "learned"], displays: [{ id: 1, width_pt: VIEW, height_pt: 800, scale: 1, origin: [0, 0] }],
+          capabilities: ["ax.elements", "learned", "handover"], displays: [{ id: 1, width_pt: VIEW, height_pt: 800, scale: 1, origin: [0, 0] }],
         });
       } else if (m.state === "offline") s.link = "offline";
       else if (typeof m.t === "string") heard(JSON.parse(m.t));
@@ -208,7 +241,8 @@ function helper(n) {
       s.link = "ready";
       s.model = data.provider || "";
       if (data.learned) send("learned.set", {});
-    } else if (type === "learned.list") learned = data;
+    } else if (type === "handover.request") takeOver(me, data);
+    else if (type === "learned.list") learned = data;
     else if (type === "computer.label.updated") s.label = data.label;
     else if (type === "say") log("say", data.text);
     else if (type === "error") log("error", data.message);
@@ -218,6 +252,7 @@ function helper(n) {
       const t = s.tasks.find((x) => x.id === data.task_id) || s.tasks[s.tasks.push({ id: data.task_id }) - 1];
       const was = t.running;
       t.running = data.state === "active";
+      if (t.running) s.promised = false;
       if (was && !t.running) {
         s.ask = null;
         if (data.state === "done" && data.notes?.length) log("done", data.notes.at(-1) + used(data.usage) + replayed(data.learned, data.usage));
@@ -534,12 +569,31 @@ function helper(n) {
     send("computer.input.nack", { scope: "escape", cmd_ids: [], released: [] });
   }
 
-  async function ask(text) {
-    if (!text.trim()) return;
+  async function ready() {
     if (!port) connect();
     for (let i = 0; i < 100 && s.link === "connecting"; i++) await sleep(50);
-    if (s.link !== "ready") return log("error", "Falling Fast is not running on this computer. Open it, then try again.");
-    if (busy()) return log("error", "It is still working. Press Stop first.");
+    return s.link === "ready";
+  }
+  async function host(request_id, text) { // a task from another AI: a tab and a look at it, then the brain starts it
+    if (!(await ready())) return false;
+    let done = false;
+    s.guest = true;
+    s.offer = null;
+    s.title = text.slice(0, 80);
+    log("guest", text);
+    await line(async () => {
+      if (s.current == null) await newTab("about:blank");
+      await look();
+      send("handover.reply", { request_id });
+      done = true;
+    });
+    return done;
+  }
+  async function ask(text) {
+    if (!text.trim()) return;
+    if (!(await ready())) return log("error", "Falling Fast is not running on this computer. Open it, then try again.");
+    if (busy() || s.promised) return log("error", "It is still working. Press Stop first.");
+    s.guest = false;
     s.offer = null;
     s.title = text.trim().slice(0, 80);
     log("you", text.trim());
@@ -559,7 +613,7 @@ function helper(n) {
   }
   const start = () => { if (!port) connect(); };
 
-  const me = { n, s, busy, follows, log, send, start, ask, stop, peek, look, line, adopt, use, release, gone, closeMine, end, pageEvent };
+  const me = { n, s, busy, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, pageEvent };
   helpers.push(me);
   helpers.sort((a, b) => a.n - b.n);
   return me;
@@ -575,9 +629,7 @@ const actions = {
   learned(m, h) { h.send("learned.set", m.set); },
   add() {
     if (helpers.length >= MOST) return;
-    let n = 1;
-    while (helpers.some((h) => h.n === n)) n++;
-    chosen = helper(n);
+    chosen = addHelper();
     chosen.start();
   },
   async pick(m) {
@@ -596,6 +648,11 @@ const actions = {
     settings.follow = m.on === true;
     await chrome.storage.local.set({ follow: settings.follow });
     if (settings.follow && s.current != null && busy()) await bring(s.current);
+  },
+  async guests(m) {
+    settings.guests = m.on === true;
+    await chrome.storage.local.set({ guests: settings.guests });
+    await watchForGuests();
   },
   async block(m) {
     const host = String(m.site).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/[/?#:].*$/, "");

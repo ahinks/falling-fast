@@ -20,10 +20,23 @@ fallingfast_run_task(text="In Firefox, open the Downloads page and clear the lis
 ```
 
 - Say the app, the goal and what done looks like. Put exact names and text in quotes.
-- One task at a time. There is one screen, so do not give Falling Fast to several helpers at once.
+- On the screen, one task at a time: there is one screen, so do not give it to several helpers at once.
 - One goal per task. Split long work into tasks that each end in something visible on screen.
 - `outcome` null means still running: call `fallingfast_task_status(id=..., wait_s=45)`. Never poll without `wait_s`.
 - Simple commands use no planning model at all: `open Firefox`, `scroll down`, `next tab`, `run workflow <name>`. Send them word for word as the task.
+
+## Web work: use the browser, side by side
+
+For anything on a website, add `place="browser"`:
+
+```
+fallingfast_run_task(text="On example.com, find the cheapest train to Porto on Friday", place="browser", wait_s=45)
+```
+
+- It works in tabs of its own in the user's signed-in browser, behind theirs, so they can go on working.
+- Up to three run at once. Start independent ones with `wait_s=0`, then wait for each with `fallingfast_task_status`.
+- Give the web address when you know it. A follow-up task goes on in the same tabs once the first has ended.
+- If it says the user has not allowed this, tell them where the switch is and stop there. If the browser is not connected, ask them to open the side panel, or do it on the screen.
 
 ## Read the outcome
 

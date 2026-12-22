@@ -35,6 +35,8 @@ section, details, #composer { background: var(--glass); border: 1px solid var(--
 #log:empty { display: none; }
 #log p { white-space: pre-wrap; }
 #log .you { align-self: flex-end; background: var(--mark); color: #fff; border-radius: 12px 12px 3px 12px; padding: 6px 10px; max-width: 90%; }
+#log .guest { align-self: flex-end; border: 1.5px solid var(--mark); border-radius: 12px 12px 3px 12px; padding: 6px 10px; max-width: 90%; }
+#log .guest::before { content: "From another AI"; display: block; font-size: 11px; font-weight: 650; color: var(--accent); }
 #log .done { border-left: 3px solid var(--good); padding-left: 8px; }
 #log .error { border-left: 3px solid var(--bad); padding-left: 8px; }
 #log .step { color: var(--soft); font: 11.5px/1.4 ui-monospace, monospace; }

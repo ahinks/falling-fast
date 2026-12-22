@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "learned", "acting.shared"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "learned", "handover", "acting.shared"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -73,10 +73,10 @@
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
-          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set", "learned.set",
+          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set", "learned.set", "handover.reply",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query", "learned.list"
+          "live.state", "live.transcript", "live.activity", "ax.query", "learned.list", "handover.request"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -100,6 +100,7 @@
         {"if": {"properties": {"type": {"const": "memory.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/MemorySet"}}}},
         {"if": {"properties": {"type": {"const": "routines.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/RoutinesSet"}}}},
         {"if": {"properties": {"type": {"const": "learned.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/LearnedSet"}}}},
+        {"if": {"properties": {"type": {"const": "handover.reply"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/HandoverReply"}}}},
         {"if": {"properties": {"type": {"const": "answer.insert"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AnswerInsert"}}}},
         {"if": {"properties": {"type": {"const": "draw.event"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/DrawEvent"}}}},
         {"if": {"properties": {"type": {"const": "session.created"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SessionCreated"}}}},
@@ -116,7 +117,8 @@
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
         {"if": {"properties": {"type": {"const": "live.activity"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveActivity"}}}},
         {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}},
-        {"if": {"properties": {"type": {"const": "learned.list"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LearnedList"}}}}
+        {"if": {"properties": {"type": {"const": "learned.list"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LearnedList"}}}},
+        {"if": {"properties": {"type": {"const": "handover.request"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/HandoverRequest"}}}}
       ]
     },
     "BrainEnvelope": {
@@ -228,6 +230,20 @@
         }}
       },
       "examples": [{"routines": []}, {"routines": [{"name": "weekly report", "plan": {"request": "Export this week", "target": "FixtureApp", "steps": [{"action": "press", "role": "AXButton", "label": "Export"}]}}]}]
+    },
+    "HandoverRequest": {
+      "x-events": ["handover.request"], "x-direction": "brain-to-client",
+      "description": "Another AI on this computer (over MCP) has a task for the browser extension. Only to a browser session with the handover capability. The extension answers with handover.reply from the session that will do it, once that one has a tab of its own and has sent a frame of it; the brain then starts the task there.",
+      "type": "object", "required": ["request_id", "text"], "additionalProperties": false,
+      "properties": {"request_id": {"type": "string", "minLength": 1, "maxLength": 64}, "text": {"type": "string", "minLength": 1, "maxLength": 2000}},
+      "examples": [{"request_id": "5f0c1a2b3c4d5e6f", "text": "Find the cheapest train to Porto on Friday"}]
+    },
+    "HandoverReply": {
+      "x-events": ["handover.reply"], "x-direction": "client-to-brain",
+      "description": "Without reason: this session is ready for the task. reason: off (the user has not allowed it), busy (no helper is free), failed (no tab could be opened).",
+      "type": "object", "required": ["request_id"], "additionalProperties": false,
+      "properties": {"request_id": {"type": "string", "minLength": 1, "maxLength": 64}, "reason": {"enum": ["off", "busy", "failed"]}},
+      "examples": [{"request_id": "5f0c1a2b3c4d5e6f"}, {"request_id": "5f0c1a2b3c4d5e6f", "reason": "off"}]
     },
     "LearnedSet": {
       "x-events": ["learned.set"], "x-direction": "client-to-brain",

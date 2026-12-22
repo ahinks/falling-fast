@@ -276,6 +276,7 @@ class Session:
     # Set by the Hub for the browser extension's bridge, never by what a client
     # says: this session acts in browser tabs of its own.
     browser = False
+    on_hand_over = None  # the Hub's, for the browser's answers to handover.request
 
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -375,6 +376,7 @@ class Session:
         self.app_notes = getattr(cfg, "app_notes", True)  # per-app notes in the prompt
         self.last_error = None
         self.capabilities = set()
+        self.handed = set()  # ids of the tasks another AI gave this browser session
         # (t, verb, line) per acknowledged mutating command, newest ACTION_TIMES_KEPT
         # only: the lines hold typed text, and benches read just their own run.
         self.acted: deque[tuple] = deque(maxlen=ACTION_TIMES_KEPT)
@@ -933,6 +935,11 @@ class Session:
                 self.routines = routines.catalog(d)
             case "learned.set":
                 await self.change_learned(d)
+            case "handover.reply":
+                key, why = d.get("request_id"), d.get("reason")
+                if not self.browser or not isinstance(key, str) or why not in (None, "off", "busy", "failed"):
+                    raise ValueError("invalid handover.reply")
+                self.on_hand_over(self, key, why)
             case "memory.set":
                 text = d.get("text")
                 if not isinstance(text, str) or len(text) > MAX_MEMORY_CHARS:

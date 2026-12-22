@@ -36,6 +36,8 @@ pub mod ev {
     pub const MEMORY_SET: &str = "memory.set";
     pub const ROUTINES_SET: &str = "routines.set";
     pub const LEARNED_SET: &str = "learned.set";
+    /// The browser extension's answer to `handover.request`; no other client sends it.
+    pub const HANDOVER_REPLY: &str = "handover.reply";
     pub const ANSWER_INSERT: &str = "answer.insert";
     /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with
     /// the `draw` capability, which this client does not have yet.
@@ -57,9 +59,10 @@ pub mod ev {
     pub const LIVE_ACTIVITY: &str = "live.activity";
     pub const AX_QUERY: &str = "ax.query";
     pub const LEARNED_LIST: &str = "learned.list";
+    pub const HANDOVER_REQUEST: &str = "handover.request";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 20] = [
+pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -78,10 +81,11 @@ pub const CLIENT_TO_BRAIN: [&str; 20] = [
     ev::MEMORY_SET,
     ev::ROUTINES_SET,
     ev::LEARNED_SET,
+    ev::HANDOVER_REPLY,
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 16] = [
+pub const BRAIN_TO_CLIENT: [&str; 17] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -98,6 +102,7 @@ pub const BRAIN_TO_CLIENT: [&str; 16] = [
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
     ev::LEARNED_LIST,
+    ev::HANDOVER_REQUEST,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
@@ -510,6 +515,15 @@ pub struct LearnedSet {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remove: Option<bool>,
+}
+
+/// The browser is ready for another AI's task, or `reason` it is not.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HandoverReply {
+    pub request_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
