@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use fallingfast_client_core::privacy::{self, Hiding};
 use serde_json::{Value, json};
 
 use crate::mcp_server::{self, McpClient, McpError, McpServer};
@@ -22,6 +23,19 @@ use crate::skill;
 /// Copy under the pointer model switch.
 pub const POINTER_NOTE: &str = "Works in Private mode. Frames of the chosen app go to this server.";
 const OPENAI_ACCOUNT: &str = "OPENAI_API_KEY";
+
+/// Copy under the list of apps to hide: what this desktop does with it.
+pub fn hidden_apps_note(hiding: Hiding) -> &'static str {
+    match hiding {
+        Hiding::Painted => {
+            "Their windows are black in pictures of your screen. Small previews and notifications are not covered."
+        }
+        Hiding::ByCompositor => {
+            "KDE leaves their windows out while Falling Fast runs, also from your own screenshots and recordings."
+        }
+        Hiding::No => "This does not work on this desktop: these apps can show in pictures. Use Private to be sure.",
+    }
+}
 
 /// What an edit asks the app to do besides saving the file.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -209,6 +223,7 @@ impl SettingsController {
                 "hermes_link": mcp_server::hermes_link(&self.fallingfast),
                 "skill": skill::state(skill::claude_folder().as_deref()),
             },
+            "hidden_apps": s.hidden_apps,
             "speak_replies": s.speak_replies,
             "confirmations": s.confirmations,
             "hard_blocks": s.hard_blocks,
@@ -371,6 +386,7 @@ impl SettingsController {
                 self.saved.remove(&dexter_key_account(&name));
                 effects.time_servers = true;
             }
+            "hidden_apps" => s.hidden_apps = privacy::app_list(value).join(", "),
             "speak_replies" => s.speak_replies = on(),
             "confirmations" => s.confirmations = on(),
             "hard_blocks" => s.hard_blocks = on(),
@@ -822,6 +838,17 @@ mod tests {
         let result = c.key_job(s, kind, Some(value))?.run();
         c.key_done(result.clone());
         result.map(|_| ())
+    }
+
+    #[test]
+    fn the_apps_to_hide_are_kept_as_one_tidy_list() {
+        let mut c = SettingsController::new(Secrets::in_memory());
+        let mut s = Settings::default();
+        assert!(c.view(&s, true)["hidden_apps"].as_str().unwrap().contains("KeePassXC"));
+        c.apply(&mut s, "hidden_apps", " KeePassXC ,, Proton Pass;").unwrap();
+        assert_eq!(s.hidden_apps, "KeePassXC, Proton Pass");
+        assert_eq!(c.view(&s, true)["hidden_apps"], "KeePassXC, Proton Pass");
+        assert!(hidden_apps_note(Hiding::No).contains("does not work"));
     }
 
     #[test]

@@ -77,6 +77,8 @@ Item {
             offline_check: false,
             daily_cap_usd: 0,
             start_at_login: false,
+            hidden_apps: "1Password, KeePassXC",
+            hidden_apps_note: "Their windows are black in pictures of your screen.",
             drive_consent: false,
             drive_platform: true,
             message: "",
@@ -310,6 +312,15 @@ Item {
             mouseClick(child("smallInstall"));
             compare(engineInstall.count, 1);
             compare(engineInstall.signalArguments[0][0], "small");
+        }
+
+        function test_the_apps_to_hide_are_one_field() {
+            compare(child("hiddenApps").value, "1Password, KeePassXC");
+            verify(child("hiddenAppsNote").visible);
+            changed.clear();
+            child("hiddenApps").committed("KeePassXC");
+            compare(changed.signalArguments[0][0], "hidden_apps");
+            compare(changed.signalArguments[0][1], "KeePassXC");
         }
 
         function test_local_hides_the_key_field() {

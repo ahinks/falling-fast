@@ -20,7 +20,7 @@ use std::thread;
 use fallingfast_client_core::ClientConfig;
 use fallingfast_client_core::backend::{Accessibility, Capture};
 use fallingfast_client_core::fakes::{FakeAccessibility, FakeCapture, FakeProbe};
-use fallingfast_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::privacy::{self, CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::{DisplayInfo, Mode};
 use fallingfast_client_core::runner::FAKE_TARGET;
 use fallingfast_client_core::safety::ConfirmPolicy;
@@ -66,6 +66,7 @@ pub fn client_config(spec: &SessionSpec, drive_consent: bool) -> ClientConfig {
     cfg.learned = true;
     cfg.schedule = true;
     cfg.own_desktop = spec.own_desktop;
+    cfg.hide = platform::hide_list();
     if let Some(target) = &spec.target {
         cfg.scope = CaptureScope::Private {
             display: 1,
@@ -170,6 +171,11 @@ fn start(
     notify: Notify,
     screens: Vec<DisplayInfo>,
 ) -> Result<Started, Offline> {
+    // Before anything can take a picture.
+    platform::hide_list().set(privacy::app_list(&settings.hidden_apps));
+    if backends == Backends::Real {
+        platform::hide_apps();
+    }
     let url = brain.ensure(&settings).map_err(offline)?;
     let lease = Arc::new(Mutex::new(Lease::new()));
     // Where Drive leaves the pointer, for Wayland's takeover watch.
@@ -234,6 +240,7 @@ fn start(
         assistants,
         settings_changed: Box::new(move |settings: Settings| {
             *lock(&consent) = settings.drive_consent;
+            platform::hide_list().set(privacy::app_list(&settings.hidden_apps));
         }),
         brain_changed: Box::new(move |settings: Settings| {
             let brain = brain.clone();

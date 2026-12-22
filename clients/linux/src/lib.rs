@@ -256,7 +256,7 @@ fn build(mode: Mode, private: Option<&str>, keep: Option<portal::Ask>) -> Result
 #[cfg(target_os = "linux")]
 pub mod tray {
     use fallingfast_client_core::backend::{Accessibility, Capture, Input};
-    use fallingfast_client_core::privacy::{HideList, ProcessProbe, TargetBinding};
+    use fallingfast_client_core::privacy::{HideList, Hiding, ProcessProbe, TargetBinding};
 
     use crate::display::{self, DisplayServer};
     use crate::kwin_hide;
@@ -352,12 +352,14 @@ pub mod tray {
     }
 
     /// Whether the hidden apps really stay out of the pictures on this
-    /// desktop, now.
-    pub fn hiding_apps_works(list: &HideList) -> bool {
+    /// desktop, now. Asks nothing of the desktop.
+    pub fn hiding() -> Hiding {
         match display_server() {
-            DisplayServer::X11 => true,
-            DisplayServer::Wayland => kwin_hide::start(list.clone()).works(),
-            DisplayServer::None => false,
+            DisplayServer::X11 => Hiding::Painted,
+            DisplayServer::Wayland if kwin_hide::running().is_some_and(kwin_hide::KwinHide::works) => {
+                Hiding::ByCompositor
+            }
+            _ => Hiding::No,
         }
     }
 

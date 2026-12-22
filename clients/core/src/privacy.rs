@@ -207,6 +207,17 @@ pub fn is_hidden_app<S: AsRef<str>>(names: &[S], hide: &[String]) -> bool {
         .any(|h| !h.is_empty() && names.iter().any(|n| app_key(n.as_ref()) == h))
 }
 
+/// How this desktop keeps the listed apps out of full-screen pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hiding {
+    /// The client paints their windows black (X11, Windows).
+    Painted,
+    /// The compositor leaves them out of every capture (KWin on Wayland).
+    ByCompositor,
+    /// Not possible here: they can show.
+    No,
+}
+
 /// The list every session of an app reads, so an edit counts at once.
 #[derive(Debug, Clone, Default)]
 pub struct HideList(Arc<RwLock<Vec<String>>>);

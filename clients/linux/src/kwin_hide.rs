@@ -44,7 +44,7 @@ pub fn script(owner: &str, names: &[String]) -> String {
 }
 
 #[cfg(target_os = "linux")]
-pub use live::{KwinHide, start};
+pub use live::{KwinHide, running, start};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -100,10 +100,16 @@ mod live {
         }
     }
 
+    static HIDE: OnceLock<KwinHide> = OnceLock::new();
+
+    /// This process's hiding, if it was started.
+    pub fn running() -> Option<&'static KwinHide> {
+        HIDE.get()
+    }
+
     /// Start hiding `list` (edits of it count within a second) for as long
     /// as this process runs. Once per process; returns at once.
     pub fn start(list: HideList) -> &'static KwinHide {
-        static HIDE: OnceLock<KwinHide> = OnceLock::new();
         HIDE.get_or_init(|| {
             let state = State {
                 list,

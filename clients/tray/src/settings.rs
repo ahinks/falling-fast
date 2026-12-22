@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use fallingfast_client_core::owner;
+use fallingfast_client_core::privacy::DEFAULT_HIDDEN_APPS;
 use serde::{Deserialize, Serialize};
 
 use crate::secrets::Secrets;
@@ -97,6 +98,8 @@ pub struct Settings {
     /// (Local engines sets it up); empty when there is none.
     pub local_pointer: String,
     pub mcp_http: bool,
+    /// Apps a full-screen picture never shows, names with commas.
+    pub hidden_apps: String,
     /// What Auto picked (set by the pointer timing check, never saved).
     #[serde(skip)]
     pub auto_pointer: Option<AutoPick>,
@@ -127,6 +130,7 @@ impl Default for Settings {
             dexter_servers: Vec::new(),
             local_pointer: String::new(),
             mcp_http: false,
+            hidden_apps: DEFAULT_HIDDEN_APPS.into(),
             auto_pointer: None,
         }
     }
@@ -898,6 +902,9 @@ mod tests {
         }
         // A settings file from before the switches keeps asking and blocking.
         let old = toml::from_str::<Settings>("model = \"x\"").unwrap();
+        assert_eq!(old.hidden_apps, DEFAULT_HIDDEN_APPS, "an older file gets the list");
+        let none = toml::from_str::<Settings>("hidden_apps = \"\"").unwrap();
+        assert_eq!(none.hidden_apps, "", "an emptied list stays empty");
         assert!(old.confirmations && old.hard_blocks);
     }
 

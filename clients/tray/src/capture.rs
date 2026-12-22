@@ -398,6 +398,7 @@ mod tests {
             region: [x, 0.0, 1280.0, 800.0],
             keep: None,
             windows: None,
+            hide: Vec::new(),
         }
     }
 

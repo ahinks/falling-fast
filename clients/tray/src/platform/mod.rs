@@ -13,14 +13,14 @@
 //! Windows uses RegisterHotKey and a keyboard hook only while it is held.
 //! Esc twice also stops everything while an assistant acts (Windows, X11).
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use crate::desktop::qobject::QObject;
 use fallingfast_client_core::backend::{Accessibility, AxAction, Capture, Input};
 use fallingfast_client_core::plan::PlannedEvent;
-use fallingfast_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
+use fallingfast_client_core::privacy::{AxNode, HideList, Hiding, ProcessProbe, TargetBinding};
 use fallingfast_client_core::protocol::{AxElement, Mode};
 
 #[cfg(target_os = "linux")]
@@ -43,6 +43,24 @@ use other as os;
 pub struct App {
     pub binding: TargetBinding,
     pub name: String,
+}
+
+/// The apps no full-screen picture shows: one list for every session of this
+/// process, so an edit in Settings counts at once.
+pub fn hide_list() -> HideList {
+    static LIST: OnceLock<HideList> = OnceLock::new();
+    LIST.get_or_init(HideList::default).clone()
+}
+
+/// Make this desktop keep the listed apps out of the pictures, for as long as
+/// the app runs (the real desktop only).
+pub fn hide_apps() {
+    os::hide_apps(&hide_list());
+}
+
+/// Whether they really stay out of the pictures here.
+pub fn hiding() -> Hiding {
+    os::hiding()
 }
 
 /// Apps with a window, for the target picker.

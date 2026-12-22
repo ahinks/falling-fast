@@ -12,7 +12,7 @@ use std::thread;
 
 use fallingfast_client_core::backend::{Accessibility, Capture, Frame, Input};
 use fallingfast_client_core::plan::PlannedEvent;
-use fallingfast_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::privacy::{CapturePlan, HideList, Hiding, ProcessProbe, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::{DisplayInfo, Mode};
 use fallingfast_client_core::safety::{KillSwitch, UserEventKind};
 use fallingfast_linux::display::DisplayServer;
@@ -167,6 +167,14 @@ pub fn accessibility(target: Option<TargetBinding>, _background: bool) -> Result
 
 pub fn process_probe() -> Box<dyn ProcessProbe> {
     tray::process_probe()
+}
+
+pub fn hide_apps(list: &HideList) {
+    tray::hide_apps(list);
+}
+
+pub fn hiding() -> Hiding {
+    tray::hiding()
 }
 
 /// Background acts on elements; Drive posts through XTest on X11 and the
@@ -637,6 +645,7 @@ mod tests {
             region: [0.0, 0.0, 2.0, 2.0],
             keep: None,
             windows: None,
+            hide: Vec::new(),
         }
     }
 
