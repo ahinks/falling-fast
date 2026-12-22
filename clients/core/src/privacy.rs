@@ -211,6 +211,8 @@ pub struct AxNode {
     /// `dialog` of every element under it, as on macOS: the gate reads an OK
     /// button under "Delete Report 12? This cannot be undone." as a delete.
     pub dialog: bool,
+    /// A text field known to hold one line; false when it may hold more.
+    pub single_line: bool,
     pub children: Vec<AxNode>,
 }
 
@@ -314,6 +316,7 @@ pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) 
             value: n.value.clone(),
             enabled: (!n.enabled).then_some(false),
             dialog,
+            single_line: n.single_line.then_some(true),
             x: n.rect[0],
             y: n.rect[1],
             w: n.rect[2],

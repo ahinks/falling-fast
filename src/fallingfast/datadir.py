@@ -17,12 +17,14 @@ import sqlite3
 import stat
 import sys
 import tempfile
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
 from .app_notes import FILE_NAME as NOTES_FILE
 
 TASKS_FILE = "tasks.sqlite"
+SPEND_FILE = "spend.sqlite"
 CATALOG_DIR = "catalog"
 RUNS_DIR = "runs"
 # What telemetry names a session log: YYYYMMDD-HHMMSS-xxxxxx.jsonl.
@@ -129,6 +131,15 @@ def _tasks_problem(path: Path) -> str:
     return ""
 
 
+def _spend_problem(path: Path) -> str:
+    try:
+        with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+            db.execute("SELECT count(*) FROM days").fetchone()
+    except sqlite3.Error as exc:
+        return f"cannot be read ({exc})"
+    return ""
+
+
 def _catalog_problem(folder: Path) -> str:
     if not folder.is_dir():
         return ""
@@ -153,6 +164,9 @@ def stores(data_dir: str | Path) -> list[Store]:
     tasks = folder / TASKS_FILE
     if tasks.exists():
         out.append(Store(TASKS_FILE, "tasks, notes and history", _tree_size(tasks), _tasks_problem(tasks)))
+    spend = folder / SPEND_FILE
+    if spend.exists():
+        out.append(Store(SPEND_FILE, "model costs per day (sums only)", _tree_size(spend), _spend_problem(spend)))
     catalog = folder / CATALOG_DIR
     if catalog.is_dir():
         lists = len(list(catalog.glob("*.json")))

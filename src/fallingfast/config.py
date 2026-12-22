@@ -96,6 +96,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_fast_path",
         "confirmations",
         "hard_blocks",
+        "daily_spend_cap_usd",
         "drive_allowed",
         "pointer",
         "dexter_url",
@@ -231,6 +232,9 @@ class Config:
     # `confirmations` is off too). Only the user's own config, environment or
     # app can turn it off, never a project folder.
     hard_blocks: bool = True
+    # Ask before a task goes on once today's reported costs reach this many
+    # dollars (spend.py). 0: no limit.
+    daily_spend_cap_usd: float = 0.0
     # Providers and deciders an MCP caller (fallingfast_run_task) or the client's
     # live.start may choose besides `provider`, `decider` and `live_provider`
     # (safety/egress.py). Local ones are always allowed. An entry without a
@@ -609,6 +613,11 @@ def load_config(
         raise ConfigError(
             "max_turns must be 0 (the mode's default) or more "
             "(check --max-turns, FALLINGFAST_MAX_TURNS or the config file)"
+        )
+    if not 0 <= cfg.daily_spend_cap_usd < float("inf"):  # nan fails both
+        raise ConfigError(
+            "daily_spend_cap_usd must be 0 (no limit) or more "
+            "(check FALLINGFAST_DAILY_SPEND_CAP_USD or the config file)"
         )
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check FALLINGFAST_FRAMES_PER_TURN or the config file)")

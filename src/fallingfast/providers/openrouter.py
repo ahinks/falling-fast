@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import AsyncIterator, Sequence
 
+from .anthropic import cached_text
 from .base import Frame, Message, ProviderError, ToolSpec
 from .openai_compatible import OpenAICompatibleProvider
 
@@ -51,6 +52,12 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             # Keep latency low: no reasoning tokens unless the model requires them.
             p["reasoning"] = {"enabled": False}
         p["usage"] = {"include": True}
+        if self.model.startswith("anthropic/"):
+            # Claude caches only a marked prefix; the other vendors here do it
+            # on their own or not at all.
+            for m in p["messages"]:
+                if m["role"] == "system" and m["content"]:
+                    m["content"] = cached_text(m["content"])
         return p
 
     def read_usage(self, usage: dict) -> None:

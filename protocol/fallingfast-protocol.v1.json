@@ -352,6 +352,7 @@
         "help": {"type": "string", "description": "AX help text (tooltip)."},
         "ancestor": {"type": "string", "description": "For an element with no name: its nearest named ancestor (not a window)."},
         "dialog": {"type": "string", "description": "The title and text of the sheet, dialog or alert the element sits in."},
+        "single_line": {"type": "boolean", "description": "true: a text field of one line, which the client focuses and types into through accessibility only (never a click or keys at its centre). Omitted when it has several lines or the client cannot tell."},
         "layer": {"type": "string", "enum": ["menu", "popover", "sheet", "dialog"], "description": "The open menu, popover, sheet or dialog the element sits in, on top of the app. Listed first."},
         "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"}
       },

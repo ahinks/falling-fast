@@ -63,8 +63,10 @@ fn is_dialog_name(role_name: &str) -> bool {
 /// AtspiStateType bits used here.
 pub mod state {
     pub const ENABLED: u32 = 8;
+    pub const MULTI_LINE: u32 = 17;
     pub const SENSITIVE: u32 = 24;
     pub const SHOWING: u32 = 25;
+    pub const SINGLE_LINE: u32 = 26;
     pub const VISIBLE: u32 = 30;
 }
 
@@ -89,6 +91,9 @@ pub struct Accessible {
     /// A dialog, alert or file chooser by its numeric role (`is_dialog`);
     /// the role name is checked in `to_ax` too.
     pub dialog: bool,
+    pub placeholder: Option<String>,
+    /// The app says this text field holds one line (and not that it holds several).
+    pub single_line: bool,
     pub children: Vec<Accessible>,
 }
 
@@ -101,7 +106,7 @@ pub fn to_ax(a: &Accessible, app: TargetBinding) -> AxNode {
         role: role.to_string(),
         title: some(&a.name),
         label: some(&a.description),
-        placeholder: None,
+        placeholder: if secure { None } else { a.placeholder.clone() },
         id: None,
         value: if secure { None } else { a.text.clone() },
         enabled: a.enabled,
@@ -109,6 +114,7 @@ pub fn to_ax(a: &Accessible, app: TargetBinding) -> AxNode {
         owner: Some(app),
         rect: a.rect,
         dialog: !secure && (a.dialog || is_dialog_name(&a.role_name)),
+        single_line: !secure && role == "field" && a.single_line,
         children: if secure {
             Vec::new()
         } else {
@@ -165,6 +171,8 @@ pub trait Source {
     fn children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, String>;
     /// Text interface contents, at most `max` characters.
     fn text(&mut self, obj: &ObjRef, max: i32) -> Option<String>;
+    /// The hint shown in an empty field ("Card number"): often its only name.
+    fn placeholder(&mut self, obj: &ObjRef) -> Option<String>;
     /// Application name (the root accessible's Name), for `--private`.
     fn app_name(&mut self, app: &ObjRef) -> Option<String> {
         self.info(app).ok().map(|i| i.name)
@@ -301,6 +309,8 @@ impl Walk<'_> {
         } else {
             None
         };
+        let field = !secure && norm == "field";
+        let placeholder = if field { self.src.placeholder(obj) } else { None };
         let enabled = has_state(&info.states, state::ENABLED) || has_state(&info.states, state::SENSITIVE);
         let mut a = Accessible {
             role_name,
@@ -310,6 +320,10 @@ impl Walk<'_> {
             enabled,
             rect,
             dialog: !secure && is_dialog(info.role, &info.role_name),
+            placeholder: placeholder.as_deref().and_then(some),
+            single_line: field
+                && has_state(&info.states, state::SINGLE_LINE)
+                && !has_state(&info.states, state::MULTI_LINE),
             children: Vec::new(),
         };
         if secure {
@@ -705,6 +719,9 @@ pub mod tests {
             self.text_reads.push(o.clone());
             self.nodes.get(o).and_then(|n| n.2.clone())
         }
+        fn placeholder(&mut self, o: &ObjRef) -> Option<String> {
+            (o.path == "/name").then(|| "Your name".to_string())
+        }
         fn do_action(&mut self, o: &ObjRef, _preferred: &[&str]) -> Result<(), String> {
             self.acted.push(("press".into(), o.clone()));
             Ok(())
@@ -786,6 +803,33 @@ pub mod tests {
         };
         let (roots, listed) = read_tree(&mut bus, reused, &probe, [0.0, 0.0, 10.0, 10.0], [10, 10]).unwrap();
         assert!(roots.is_empty() && listed.is_empty() && bus.info_reads.is_empty());
+    }
+
+    #[test]
+    fn only_a_field_the_app_calls_single_line_is_marked() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let marked = |bits: &[u32]| {
+            let mut bus = FakeBus::fixture();
+            let mut states = showing();
+            for b in bits {
+                states[(b / 32) as usize] |= 1 << (b % 32);
+            }
+            for path in ["/name", "/pw", "/go"] {
+                bus.nodes.get_mut(&obj(":1.5", path)).unwrap().0.states = states.clone();
+            }
+            let (roots, _) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [800, 600]).unwrap();
+            let (table, _) = element_table(&roots, target, [800, 600]);
+            assert!(table.iter().any(|e| e.placeholder.as_deref() == Some("Your name")));
+            table
+                .into_iter()
+                .filter(|e| e.single_line == Some(true))
+                .filter_map(|e| e.title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(marked(&[state::SINGLE_LINE]), ["Name"], "never a button or a password");
+        assert!(marked(&[]).is_empty(), "unknown is not single line");
+        assert!(marked(&[state::SINGLE_LINE, state::MULTI_LINE]).is_empty());
     }
 
     #[test]

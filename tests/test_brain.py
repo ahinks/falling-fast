@@ -1,4 +1,6 @@
 import asyncio
+
+import pytest
 from unittest.mock import patch
 
 from fallingfast.act.ax import AXElement
@@ -236,6 +238,50 @@ def test_early_step_done_below_threshold_lets_the_turn_act():
     result = asyncio.run(brain.run("t"))
     assert result.status == "done" and result.turns == 2 and result.summary == "x"
     assert len(clicks(backend)) == 2
+
+
+def _step_done_calls(decider):
+    return sum("step_done" in c["questions"] for c in decider.calls)
+
+
+@pytest.mark.parametrize(
+    "p, last_turn, moves, asked",
+    [
+        (0.6, 'done "x"\n', False, 1),  # nothing happened since the early answer: it stands
+        (0.6, 'done "x"\n', True, 2),  # the screen changed since
+        (0.6, 'click 20 20\ndone "x"\n', False, 2),  # the planner acted since
+        (0.4, 'done "x"\n', False, 2),  # it said no: the claimed summary gets its own check
+    ],
+)
+def test_done_reuses_the_early_answer_only_on_the_same_screen(p, last_turn, moves, asked):
+    decider = FakeDecider({"risk": 0, "step_done": p}, delay_s=0.02)
+    brain, provider, backend, _ = make(
+        ["click 10 10\n", last_turn], decider=decider, app_response_timeout_s=0.05, max_turns=2
+    )
+    brain.cfg.dry_run = False
+    run = brain.executor.execute
+
+    async def execute(cmd, frame):  # a click changes the screen, `done` does not
+        res = await run(cmd, frame)
+        if cmd.verb == "click":
+            old = brain.ring.newest()
+            brain.ring.push(Frame(old.jpeg, old.width, old.height, old.t, display=DISPLAY))
+        return res
+
+    brain.executor.execute = execute
+    if moves:
+        early = brain._early_done
+
+        async def then_the_screen_moves():
+            answer = await early()
+            old = brain.ring.newest()
+            brain.ring.push(Frame(old.jpeg, old.width, old.height, old.t, display=DISPLAY))
+            return answer
+
+        brain._early_done = then_the_screen_moves
+    result = asyncio.run(brain.run("t"))
+    assert result.status == ("done" if p >= 0.5 else "unverified")
+    assert _step_done_calls(decider) == asked
 
 
 def test_early_step_done_is_off_in_dry_run_and_when_disabled():

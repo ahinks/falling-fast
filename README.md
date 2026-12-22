@@ -83,7 +83,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 - **Cloud models.** OpenAI, Anthropic, Gemini, OpenRouter and DeepSeek, with your own key.
 - **Local models.** Ollama, LM Studio, vLLM or any OpenAI-compatible server.
 - **A small local pointer.** Dexter-1 or a small vision model can find the button to click on your own hardware. Settings downloads either one, says the size first, and Auto times what you have and picks.
-- **Other AIs.** Claude Code, Codex and Cursor can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs.
+- **Other AIs.** Claude Code, Codex and Cursor can use Falling Fast through MCP, behind the same safety checks. Turn it on in Settings, under Other AIs. The included [skill](skills/falling-fast/SKILL.md) teaches them to hand over whole tasks, so the big model directs and a small or local one does the clicking.
 
 **Made to look at home**
 - **Liquid Glass or Smoked glass**, following your desktop's light or dark setting. The text is tested for contrast of at least 4.5 to 1, over busy wallpapers too.
@@ -121,6 +121,11 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 ## Token use and speed
 
 Every request shows what it used: model calls, tokens, screenshots, time, and the cost when the provider reports one. Voice and typing are counted separately, and a number nobody reported is never made up.
+
+What keeps it low:
+- **Set a daily limit** in Settings. At the limit a task pauses and asks before it spends more. It counts only the costs your provider reports.
+- **Claude models read the standing instructions from the cache**, and skip the hidden thinking step where the model allows it.
+- **No repeat checks.** When the screen has not changed since the last "is it done?" check, that answer is used again. In Linux browsers and GTK apps, clicking into or typing one line in an ordinary text field is checked on your computer, without a model. KDE and Windows apps do not say which fields hold one line, so those still ask.
 
 <p align="center">
   <picture>

@@ -564,6 +564,34 @@ Item {
                 text: settings.view.offline_check ? "The safety check uses no tokens and sends no screenshot. It goes by words and cannot see the screen, so it can miss more." : "With an OpenAI key saved, OpenAI gets a screenshot to check each click, press and typed line. Turn this on to save those tokens."
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Daily limit for model costs, in dollars"
+                    color: settings.theme.text
+                    font.pixelSize: 14
+                    wrapMode: Text.WordWrap
+                }
+
+                GlassField {
+                    objectName: "dailyCap"
+                    Layout.preferredWidth: 90
+                    theme: settings.theme
+                    accessibleName: "Daily limit for model costs, in dollars"
+                    placeholder: "None"
+                    value: settings.view.daily_cap_usd ? String(settings.view.daily_cap_usd) : ""
+                    onCommitted: text => settings.changed("daily_cap_usd", text)
+                }
+            }
+
+            Note {
+                objectName: "dailyCapNote"
+                text: settings.view.daily_cap_usd ? "At the limit, a task pauses and asks before it spends more. Only costs the provider reports count: OpenRouter reports them, and calls without a price are named in the question." : "No limit. With one, a task pauses and asks before it spends more."
+            }
+
             // ---------------------------------------------------------- Privacy and Drive
             Heading {
                 text: "Privacy and Drive"

@@ -178,6 +178,8 @@ def parse_table(data: dict) -> ElementTable:
                 el[k] = v
         if e.get("enabled") is False:
             el["enabled"] = False
+        if e.get("single_line") is True:
+            el["single_line"] = True
         if e.get("layer") in LAYERS:
             el["layer"] = e["layer"]
         out[n] = el

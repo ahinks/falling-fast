@@ -254,6 +254,7 @@ Window {
                 confirmations: false,
                 hard_blocks: false,
                 offline_check: true,
+                daily_cap_usd: 2,
                 start_at_login: false,
                 drive_consent: true,
                 drive_platform: true,

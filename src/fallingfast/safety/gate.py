@@ -1710,7 +1710,9 @@ TEXT_VERBS = {"type", "el_type"}
 # inside a field, a truncated table can mislead the hit test, and a page can
 # fake a text role. AXTextArea is left out (documents, terminals, code
 # editors), and so is AXComboBox (a select-style combo box picks an option,
-# such as Delete, from one typed letter).
+# such as Delete, from one typed letter). The Linux client calls every text
+# input "field", a document or an editor too: there only one it marks
+# `single_line` counts. Its focus and typing never fall back to the centre.
 FAST_INPUT_ROLES = {"AXTextField", "AXSearchField"}
 FAST_VERBS = {"el_press", "el_type"}
 # A fast line goes to the client with `ax_only`: if the field refuses AX
@@ -2083,7 +2085,8 @@ class SafetyGate:
         if not isinstance(el, dict):
             return False
         role = str(el.get("role") or "")
-        if role not in FAST_INPUT_ROLES or "secure" in f"{role} {el.get('subrole') or ''}".lower():
+        one_line = role in FAST_INPUT_ROLES or (role == "field" and el.get("single_line") is True)
+        if not one_line or "secure" in f"{role} {el.get('subrole') or ''}".lower():
             return False
         if not element_name(el) or element_dialog(el):
             return False  # unnamed, or in a dialog: the screen decides

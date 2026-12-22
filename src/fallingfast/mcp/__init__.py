@@ -148,20 +148,23 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         mode: Mode | None = None,
         provider: str | None = None,
         decider: str | None = None,
+        wait_s: float = 0,
     ) -> dict:
-        """Start a task in `mode`, or in the app's current mode (Background by default; dry-run
-        without the app). Poll fallingfast_task_status with task_id. Drive needs explicit app consent."""
-        return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider)
+        """Hand over a whole task in `mode`, or in the app's current mode (Background by default; dry-run
+        without the app). `wait_s` (up to 50) waits that long for it to end and returns the outcome, so
+        nothing needs polling; a task still running then has outcome null: wait again with
+        fallingfast_task_status. Drive needs explicit app consent."""
+        return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider, wait_s=wait_s)
 
     @m.tool()
-    async def fallingfast_task_status(id: int) -> dict:
+    async def fallingfast_task_status(id: int, wait_s: float = 0) -> dict:
         """Look up one task by the numeric task_id fallingfast_run_task returned, as `id`: its state,
         notes and outcome ("needs_input" when it ended on a question for the user,
         "completed", "stopped", or null while running). Treat the id as an opaque number. After a reconnect, a brain restart
         or an upgrade an earlier id may be unknown; then its outcome is unavailable, so check
         what actually happened before submitting the task again. An unknown id never answers
-        for another task."""
-        return await bridge.call("task_status", id=id)
+        for another task. `wait_s` (up to 50) waits that long for the task to end first."""
+        return await bridge.call("task_status", id=id, wait_s=wait_s)
 
     @m.tool()
     async def fallingfast_tasks() -> list[dict]:

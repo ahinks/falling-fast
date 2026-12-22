@@ -151,3 +151,45 @@ def test_a_zero_random_block_still_starts_ids_at_one(monkeypatch):
     monkeypatch.setattr(server, "_HUB_TASK_BLOCKS", iter([0]))
     hub = Hub(Config())
     assert hub.task_ids() == 1
+
+
+# --------------------------------------------------------- wait_s: one call, not a poll per look
+
+
+def test_run_task_waits_for_the_end_and_returns_the_outcome(monkeypatch):
+    async def slow(self, b, t, routine=None):
+        await asyncio.sleep(0.2)
+        self.tasks.note("ok", t.id)
+        self.tasks.done(t.id)
+        self.current = None
+
+    monkeypatch.setattr(Session, "plan", slow)
+    monkeypatch.setattr(Session, "brain", lambda self, *a, **k: SimpleNamespace(cfg=SimpleNamespace(guide=False)))
+
+    async def body(session):
+        session.capture = SimpleNamespace(stop=lambda: None)  # no screen here
+        session.cfg.provider = "fake:demo"
+        started = await session.call("run_task", text="tidy the desk")
+        assert started["state"] == "active" and "outcome" not in started, "without wait_s nothing changes"
+        waited = await session.call("task_status", id=started["task_id"], wait_s=5)
+        assert waited["outcome"] == "completed" and waited["notes"] == ["ok"]
+        both = await session.call("run_task", text="tidy the shelf", wait_s=5)
+        assert both["outcome"] == "completed" and both["task_id"] != started["task_id"]
+        running = await session.call("run_task", text="tidy the attic", wait_s=0.01)
+        assert running["outcome"] is None, "still running when the wait is over"
+
+    with_session(body)
+
+
+@pytest.mark.parametrize("wait_s", [-1, 51, True, "5", float("nan")])
+def test_a_wait_outside_its_range_is_refused(wait_s):
+    async def body(session):
+        t = session.tasks.add("x", activate=True)
+        with pytest.raises(ValueError, match="wait_s"):
+            await session.call("task_status", id=t.id, wait_s=wait_s)
+        session.start = AsyncMock()
+        with pytest.raises(ValueError, match="wait_s"):
+            await session.call("run_task", text="x", wait_s=wait_s)
+        session.start.assert_not_called()
+
+    with_session(body)

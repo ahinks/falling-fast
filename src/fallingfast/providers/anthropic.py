@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import AsyncIterator, Sequence
 
 from ._http import sse_json
@@ -9,6 +10,27 @@ from ..usage import cache_written_tokens, cached_tokens
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 API_VERSION = "2023-06-01"
+
+# The planner writes a few command lines and waits on nothing else, so
+# thinking only adds seconds and tokens, and `max_tokens` counts it. These
+# models think unless told not to, and accept `disabled` at the default effort:
+# https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration
+THINKING_CAN_BE_OFF = re.compile(r"claude-(haiku-5-5|sonnet-5|opus-5)(-\d{8})?")
+# These always think and answer `disabled` with HTTP 400: the lowest effort,
+# with room for the thinking on top of the turn's own max_tokens (billed only
+# when used), like OpenRouter's mandatory reasoning.
+ALWAYS_THINKS = re.compile(r"claude-(opus-5-[56]|sonnet-5-[56]|(fable|mythos)-5(-[12])?)(-\d{8})?")
+THINKING_HEADROOM = 2048
+
+# The rules prompt is the same on every turn and every task: read from the
+# cache it costs a fraction of its price and starts sooner. A model whose
+# minimum it does not reach ignores the mark and bills nothing for it.
+CACHE_MARK = {"type": "ephemeral"}
+
+
+def cached_text(text: str) -> list[dict]:
+    """`text` as one content block, the end of the cached prefix."""
+    return [{"type": "text", "text": text, "cache_control": dict(CACHE_MARK)}]
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -28,7 +50,12 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
         convo[-1]["content"] = blocks + convo[-1]["content"]
     payload = {"model": model, "max_tokens": max_tokens, "messages": convo, "stream": True}
     if system:
-        payload["system"] = system
+        payload["system"] = cached_text(system)
+    if THINKING_CAN_BE_OFF.fullmatch(model):
+        payload["thinking"] = {"type": "disabled"}
+    elif ALWAYS_THINKS.fullmatch(model):
+        payload["output_config"] = {"effort": "low"}
+        payload["max_tokens"] = max_tokens + THINKING_HEADROOM
     return payload
 
 

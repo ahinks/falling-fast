@@ -66,6 +66,7 @@ Item {
             confirmations: true,
             hard_blocks: true,
             offline_check: false,
+            daily_cap_usd: 0,
             start_at_login: false,
             drive_consent: false,
             drive_platform: true,
@@ -324,6 +325,20 @@ Item {
             verify(child("hardBlocksNote").text.indexOf("nothing asks") >= 0, "both off says so");
             verify(child("stopNote").visible, "the stop keys have no switch");
             verify(child("offlineCheckNote").text.indexOf("no screenshot") >= 0);
+        }
+
+        function test_the_daily_limit_is_empty_until_set_and_says_what_it_counts() {
+            show(root.sample());
+            compare(child("dailyCap").value, "");
+            verify(child("dailyCapNote").text.indexOf("No limit") >= 0);
+            child("dailyCap").committed("2.50");
+            compare(changed.signalArguments[0][0], "daily_cap_usd");
+            compare(changed.signalArguments[0][1], "2.50");
+            const view = root.sample();
+            view.daily_cap_usd = 2.5;
+            show(view);
+            compare(child("dailyCap").value, "2.5");
+            verify(child("dailyCapNote").text.indexOf("without a price") >= 0, "unknown costs are owned up to");
         }
 
         function test_drive_consent_can_be_revoked() {

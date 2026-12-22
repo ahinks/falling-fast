@@ -51,6 +51,9 @@ impl<S: Source> Accessibility for AtspiAx<S> {
         .obj
         .clone();
         match action {
+            // "press #N" on a text field only focuses it (the planner prompt
+            // says so). Its own "activate" action is Enter: it would submit.
+            AxAction::Press if element.role == "field" => self.src.grab_focus(&found).map(|_| "ax-focus"),
             AxAction::Press => self.src.do_action(&found, &PRESS_ACTIONS).map(|_| "ax-press"),
             AxAction::Focus => self.src.grab_focus(&found).map(|_| "ax-focus"),
             AxAction::Insert(text) => self.src.insert_text(&found, text).map(|_| "ax-insert"),
@@ -80,11 +83,14 @@ mod tests {
             .clone();
         assert_eq!(ax.act(target, &go, &AxAction::Press), Ok("ax-press"));
         assert_eq!(ax.act(target, &name, &AxAction::Focus), Ok("ax-focus"));
+        // Never the field's own "activate", which is Enter in GTK.
+        assert_eq!(ax.act(target, &name, &AxAction::Press), Ok("ax-focus"));
         assert_eq!(ax.act(target, &name, &AxAction::Insert("hi".into())), Ok("ax-insert"));
         assert_eq!(
             ax.src.acted,
             vec![
                 ("press".into(), obj(":1.5", "/go")),
+                ("focus".into(), obj(":1.5", "/name")),
                 ("focus".into(), obj(":1.5", "/name")),
                 ("insert hi".into(), obj(":1.5", "/name"))
             ]

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import sqlite3
 import struct
 import sys
 import time
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .. import draw, instant, verdict, workflows
+from .. import draw, instant, spend, verdict, workflows
 from ..workflows import Workflows
 from ..app_notes import AppNotes
 from ..audio import local_speech
@@ -203,6 +204,9 @@ def timed_out(text: str) -> bool:
     return "Timeout" in text or "timed out" in text or "time limit" in text
 
 
+MAX_WAIT_S = 50  # MCP wait_s: under the 60 s after which many clients give up on a tool call
+
+
 def failure_message(result) -> str:
     """What the user sees when a planned task ends without `done`: the
     status in plain words, plus the error when there is one (keys scrubbed,
@@ -237,9 +241,9 @@ def failure_message(result) -> str:
     return text[:300]
 
 
-def voice_usage() -> UsageSink:
+def voice_usage(spent=None) -> UsageSink:
     """An empty sink for one utterance: what it uses counts as voice."""
-    sink = UsageSink()
+    sink = UsageSink(spent)
     sink.modality = "voice"
     return sink
 
@@ -338,6 +342,10 @@ class Session:
         # display.
         self.capture_mode = "screen"
         self.confirmations = getattr(cfg, "confirmations", True)
+        # The daily limit in dollars, 0 for none; costs are kept only with one.
+        self.spend_cap = getattr(cfg, "daily_spend_cap_usd", 0)
+        self.ledger = spend.Ledger.in_data_dir(cfg.data_dir) if self.spend_cap > 0 else None
+        self.spent = self.ledger.record if self.ledger else None
         # True when this session presented the owner token of the app that
         # started the brain (Hub.is_owner, public #958). Only the owner may
         # loosen the brain's own settings; others can only tighten them.
@@ -640,7 +648,7 @@ class Session:
             try:
                 if not early_enabled(self.cfg):
                     return
-                self.early = EarlyTranscriber(make_stt(self.cfg.stt, self.cfg), 24000, usage=voice_usage())
+                self.early = EarlyTranscriber(make_stt(self.cfg.stt, self.cfg), 24000, usage=voice_usage(self.spent))
             except Exception:
                 return  # a bad setting or STT: transcribe at release as before
         self.early.feed(payload, self.audio)
@@ -675,7 +683,7 @@ class Session:
 
     async def listen(self, pcm, early=None, transcript: str | None = None, transcribe_only=False):
         # This speech's usage; an early run (used or discarded) counts too.
-        spoken = early.usage if early is not None and early.usage is not None else voice_usage()
+        spoken = early.usage if early is not None and early.usage is not None else voice_usage(self.spent)
         try:
             failure = None
             text = transcript
@@ -862,7 +870,7 @@ class Session:
                 absorbed = known
                 if absorbed is None and said == "voice":
                     # Spoken, but heard by another session: voice, nothing to absorb.
-                    absorbed = voice_usage()
+                    absorbed = voice_usage()  # nothing in it to count
                 if spoken:
                     # The app's on-device transcript of the push to talk this
                     # brain could not transcribe (`speech_fallback`): handled
@@ -999,7 +1007,7 @@ class Session:
         """Start (or resume) counting this task's usage; returns its UsageSink.
         `spoken`: what the speech that started the task already used (its
         speech-to-text); the task is then a voice request."""
-        run = self.runs.setdefault(t.id, TaskRun(self.clock, instant))
+        run = self.runs.setdefault(t.id, TaskRun(self.clock, instant, self.spent))
         run.start(instant)
         if spoken is not None:
             run.usage.absorb(spoken)
@@ -1030,6 +1038,18 @@ class Session:
         else:
             d["outcome"] = None
         return d
+
+    async def ended(self, t, wait_s):
+        """`describe_mcp` once the task ends, or as it stands after `wait_s`
+        seconds (at most MAX_WAIT_S): one call for an AI that hands a task over,
+        instead of a model turn of its own for every look at the status."""
+        until = self.clock.now() + wait_s
+        while (now := self.tasks.get(t.id)) is not None:
+            t = now
+            if (out := self.describe_mcp(t))["outcome"] is not None or self.clock.now() >= until:
+                return out
+            await asyncio.sleep(0.05)
+        return self.describe_mcp(t)
 
     async def publish_tasks(self, completed=None, candidate=None):
         if self.ws is None:
@@ -1245,6 +1265,7 @@ class Session:
         if user:
             self.user_tasks.add(t.id)
         b.usage = self.begin_run(t, instant=False, spoken=spoken)
+        b.before_turn = self.over_budget
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
@@ -1319,6 +1340,36 @@ class Session:
             self.fresh_after = None
             return
 
+    async def over_budget(self):
+        """Before each planning turn: None to go on, else why not. At the daily
+        limit the person is asked, whatever the other prompts are set to."""
+        cap = self.spend_cap
+        if self.ledger is None:
+            return None
+        try:
+            day = self.ledger.today()
+            if not spend.reached(day, cap):
+                return None
+            key = uuid.uuid4().hex
+            await self.label("Waiting for you")
+            yes = await self.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=None,
+                summary=spend.question(day, cap),
+                countdown_s=60,
+            )
+            if yes is True:
+                # From what is spent now: one Yes is always one more limit's worth.
+                self.ledger.allow_more(day.usd - day.extra)
+                await self.label("Working")
+                return None
+        except (OSError, sqlite3.Error) as exc:
+            return f"the daily limit could not be checked ({type(exc).__name__})"
+        return f"your daily limit of {spend.dollars(cap)} is reached"
+
     async def _cancelled_job(self, t):
         # Closing Live can cancel a job through its delegate watcher.
         # Explicit Stop and session shutdown already finish it in stop().
@@ -1352,6 +1403,7 @@ class Session:
                             replayed, b = b, self.brain(planning=True)
                             # The same task goes on: one count, the same hold.
                             b.usage, b.acting_hold = replayed.usage, replayed.acting_hold
+                            b.before_turn = replayed.before_turn
                             b.gate.confirmations = replayed.gate.confirmations
                             b.gate.hard_blocks = replayed.gate.hard_blocks
                             self.planning = b
@@ -1985,6 +2037,9 @@ class Session:
             await self.stop(False)
 
     async def call(self, op, **args):
+        wait_s = args.pop("wait_s", 0)
+        if isinstance(wait_s, bool) or not isinstance(wait_s, (int, float)) or not 0 <= wait_s <= MAX_WAIT_S:
+            raise ValueError(f"wait_s must be from 0 to {MAX_WAIT_S}")
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
@@ -2030,7 +2085,7 @@ class Session:
                     # in its own block, so this is an id from an earlier app
                     # session or brain process (or none at all): never another task.
                     raise ValueError("unknown task: not started in this app session")
-                return self.describe_mcp(t)
+                return await self.ended(t, wait_s)
             case "set_mode":
                 self.idle()
                 self.validate_mode(args["mode"])
@@ -2051,7 +2106,9 @@ class Session:
                         except ValueError as exc:
                             log(f"refused run_task: {exc}")
                             raise
-                return await self.start(**args, user=False)  # an MCP client, not the user
+                started = await self.start(**args, user=False)  # an MCP client, not the user
+                t = self.tasks.get(started["task_id"]) if wait_s else None
+                return started if t is None else await self.ended(t, wait_s)
             case "act":
                 self.idle()
                 self.validate_mode(self.mode)

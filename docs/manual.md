@@ -70,13 +70,15 @@ Cursor (`.cursor/mcp.json`):
 { "mcpServers": { "fallingfast": { "command": "fallingfast", "args": ["mcp"] } } }
 ```
 
+The skill in [`skills/falling-fast`](../skills/falling-fast/SKILL.md) teaches the AI that calls these tools to hand over whole tasks, pick the cheapest worker and wait without polling. For Claude Code, copy that folder to `~/.claude/skills/`.
+
 Tools:
 
 | Tool | What it does |
 |---|---|
 | `fallingfast_observe` | Latest screen frame plus label, mode and tasks |
-| `fallingfast_run_task` | Start a task (`text`, `mode`, optional `provider` and `decider`); returns a task id |
-| `fallingfast_task_status`, `fallingfast_tasks` | Follow one task or list them |
+| `fallingfast_run_task` | Hand over a task (`text`, `mode`, optional `provider` and `decider`). `wait_s` (up to 50) returns the outcome in the same call; without it you get a task id |
+| `fallingfast_task_status`, `fallingfast_tasks` | Follow one task (`wait_s` waits for its end) or list them |
 | `fallingfast_act` | Send command lines, validated and passed through the safety gate |
 | `fallingfast_decide` | Ask the decision model typed questions about the current frame |
 | `fallingfast_point` | Hand one mouse step (`Click the "Apply" button`) to the optional pointer lane |

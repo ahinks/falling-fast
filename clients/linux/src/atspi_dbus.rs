@@ -166,6 +166,15 @@ impl Source for DbusSource {
         self.call(&o.bus, &o.path, TEXT, "GetText", &(0i32, max)).ok()
     }
 
+    fn placeholder(&mut self, o: &ObjRef) -> Option<String> {
+        let all: std::collections::HashMap<String, String> =
+            self.call(&o.bus, &o.path, ACCESSIBLE, "GetAttributes", &()).ok()?;
+        // GTK, Firefox and Chromium name it "placeholder-text"; "placeholder" is the older spelling.
+        ["placeholder-text", "placeholder"]
+            .iter()
+            .find_map(|k| all.get(*k).cloned())
+    }
+
     fn do_action(&mut self, o: &ObjRef, preferred: &[&str]) -> Result<(), String> {
         let actions: Vec<(String, String, String)> = self.call(&o.bus, &o.path, ACTION, "GetActions", &())?;
         if actions.is_empty() {

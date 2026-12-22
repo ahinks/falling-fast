@@ -498,11 +498,13 @@ class Brain:
         self._seq_at_mutation: int | None = None  # the ring's newest frame seq before that command
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
+        self._early_answer: tuple[float, int | None] | None = None  # (p, ring.changes it judged)
         self._turn_mutated = False
         self._model_failed = False  # the last turn ended because the model call failed
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
         self._blip_sleep = asyncio.sleep  # the wait before planning a turn again after a model blip; tests replace it
         self.last_point = None  # PointResult of the last `point` line
+        self.before_turn = None  # async: why no further model turn may start (the daily limit), or None
         self.usage = UsageSink()  # every model call of this task, by kind (the session may share one across runs)
         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
         self._showed = False  # guide: this turn had a line that was not refused
@@ -2324,6 +2326,7 @@ class Brain:
             return None
         if self._app_check():
             return 0.0
+        changes = getattr(self.ring, "changes", None)
         answers = await self._decide(
             [dq.step_done()],
             text=f"Task: {self.task}\nExpected effect: everything the task asks for is complete."
@@ -2333,7 +2336,20 @@ class Brain:
         if not answers or answers[0].probability is None:
             return None
         self.print(f"early step_done p={answers[0].probability:.2f} ({answers[0].latency_ms:.0f} ms)")
+        self._early_answer = (answers[0].probability, changes)
         return answers[0].probability
+
+    def _still_answered(self) -> float | None:
+        """The early step_done answer, when it already covers this `done`: it
+        passed done_threshold for the whole task, the planner did nothing since
+        and no newer frame changed. Asking again would send the same screen."""
+        if self._early_answer is None or self._turn_mutated or self._frames_held_now() or self._app_check():
+            return None
+        p, changes = self._early_answer
+        if changes is None or changes != getattr(self.ring, "changes", None) or p < self.cfg.done_threshold:
+            return None
+        self.print(f"step_done p={p:.2f} (same screen as the early check, not asked again)")
+        return p
 
     async def _verify_done(self, summary: str) -> float | None:
         # The caller settled: the done turn may have acted, judge the frame that shows it.
@@ -2401,6 +2417,8 @@ class Brain:
                 "error",
                 error="no frames captured (Screen Recording permission? The Mac app also holds frames while Accessibility is off or a focused password field cannot be hidden)",
             )
+        if self.before_turn is not None and (why := await self.before_turn()):
+            return RunResult("stopped", summary=why)
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
@@ -2414,6 +2432,9 @@ class Brain:
                 break
             if self.clock.now() - start > self.cfg.max_seconds:
                 result.status = "timeout"
+                break
+            if turn and self.before_turn is not None and (why := await self.before_turn()):
+                result.status, result.summary = "stopped", why
                 break
             if self.interrupted.is_set():
                 await self._let_go_before_exit("interrupted")
@@ -2430,7 +2451,7 @@ class Brain:
                 self.print(f"stopped: {result.error}")
                 break
             turn += 1
-            early = None
+            early = self._early_answer = None
             if (
                 self._turn_mutated
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
@@ -2566,7 +2587,9 @@ class Brain:
                     result.status, result.summary = "unverified", summary
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
                     break
-                p = await self._verify_done(summary) if self.cfg.verify_done else None
+                p = None
+                if self.cfg.verify_done and (p := self._still_answered()) is None:
+                    p = await self._verify_done(summary)
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:
                     # The action may have succeeded. A missing verdict is no reason to repeat it.

@@ -509,3 +509,39 @@ def test_brain_still_asks_before_send(monkeypatch):
     ran, risk = asyncio.run(run_task(monkeypatch, 'type #1 "hi"\npress #3\ndone "sent"\n'))
     assert risk == ["Proposed action: press #3"]
     assert "press #3" not in ran  # the floor asked and the test refused
+
+
+# ------------------------------------------------ the Linux client's one-line fields
+LINUX = el(1, "field", "Subject", single_line=True)
+
+
+@pytest.mark.parametrize("line", ["press #1", 'type #1 "Weekly report"'])
+def test_a_linux_field_marked_single_line_skips_the_decider(line):
+    d = FakeDecider({"risk": 0})
+    v, _ = asyncio.run(assess(line, LINUX, gate=SafetyGate(d, platform="linux"), decider=d))
+    assert v.action == "allow" and v.fast and risk_calls(d) == 0
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        el(1, "field", "Subject"),  # several lines, an editor, or a client that does not say (Windows)
+        el(1, "field", "Subject", single_line="yes"),  # only a real true counts
+        el(1, "field", "", single_line=True),
+        el(1, "field", "Password", single_line=True),
+        el(1, "field", "Name", placeholder="Card number", single_line=True),
+        el(1, "field", "Name", dialog="Rename the file", single_line=True),
+        el(1, "document", "Notes", single_line=True),
+        el(1, "combobox", "Notes", single_line=True),
+    ],
+)
+def test_other_linux_fields_still_ask_the_decider(element):
+    d = FakeDecider({"risk": 0})
+    v, _ = asyncio.run(assess("press #1", element, gate=SafetyGate(d, platform="linux"), decider=d))
+    assert not v.fast and risk_calls(d) == 1
+
+
+def test_return_in_a_linux_field_still_asks():
+    d = FakeDecider({"risk": 0})
+    v, _ = asyncio.run(assess('type #1 "one\\ntwo"', LINUX, gate=SafetyGate(d, platform="linux"), decider=d))
+    assert v.action == "confirm" and not v.fast

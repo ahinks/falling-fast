@@ -175,6 +175,7 @@ pub fn to_ax(e: &UiaElement, start_time: &dyn Fn(u32) -> Option<u64>) -> AxNode 
         }),
         rect: e.rect,
         dialog: !e.is_password && is_dialog(e),
+        single_line: false, // UI Automation does not say: the brain checks these the normal way
         children: if e.is_password {
             Vec::new()
         } else {
@@ -292,11 +293,13 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
     let field = matches!(role(e.control_type), "field" | "combobox" | "document");
     Ok(match action {
         AxAction::Focus => UiaAct::Focus,
+        // "press #N" on a text field only focuses it (the planner prompt says
+        // so), even when the field also offers an action of its own.
+        AxAction::Press if role(e.control_type) == "field" => UiaAct::Focus,
         AxAction::Press if p.invoke => UiaAct::Invoke,
         AxAction::Press if p.toggle => UiaAct::Toggle,
         AxAction::Press if p.selection_item => UiaAct::Select,
         AxAction::Press if p.expand_collapse => UiaAct::Expand,
-        // "press #N" on a text field focuses it (the planner prompt says so).
         AxAction::Press if field => UiaAct::Focus,
         // Only when no modern pattern is there: one action, chosen here, never a try-and-fall-through.
         AxAction::Press if p.default_action => UiaAct::DefaultAction,
@@ -557,6 +560,7 @@ mod tests {
             ..Default::default()
         };
         field.patterns.default_action = true;
+        field.patterns.invoke = true;
         assert_eq!(plan_act(&field, &AxAction::Press, None, false).unwrap(), UiaAct::Focus);
         // Never on a password field, and never for typing.
         let mut pw = UiaElement {

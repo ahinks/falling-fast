@@ -198,6 +198,7 @@ impl SettingsController {
             "confirmations": s.confirmations,
             "hard_blocks": s.hard_blocks,
             "offline_check": s.offline_check,
+            "daily_cap_usd": s.daily_cap(),
             "ptt_key": s.ptt_key,
             "look": serde_json::to_value(s.look).unwrap_or(Value::Null),
             "confirm_countdown_s": s.confirm_countdown(),
@@ -349,6 +350,15 @@ impl SettingsController {
             "confirmations" => s.confirmations = on(),
             "hard_blocks" => s.hard_blocks = on(),
             "offline_check" => s.offline_check = on(),
+            "daily_cap_usd" => {
+                let text = value.trim().trim_start_matches('$').trim();
+                let usd: f64 = if text.is_empty() { Ok(0.0) } else { text.parse() }
+                    .map_err(|_| "Enter an amount in dollars, like 2 or 0.50.")?;
+                if !usd.is_finite() || usd < 0.0 {
+                    return Err("Enter an amount in dollars, like 2 or 0.50.".into());
+                }
+                s.daily_cap_usd = usd;
+            }
             "start_at_login" => {
                 s.start_at_login = on();
                 effects.login = Some(on());
@@ -724,6 +734,7 @@ pub fn brain_differs(a: &Settings, b: &Settings) -> bool {
         || a.confirmations != b.confirmations
         || a.hard_blocks != b.hard_blocks
         || a.offline_check != b.offline_check
+        || a.daily_cap() != b.daily_cap()
 }
 
 /// Brain changes wait for the assistants: restarting under a running task
@@ -1028,6 +1039,20 @@ mod tests {
     }
 
     #[test]
+    fn the_daily_limit_takes_dollars_and_empty_means_none() {
+        let (mut c, mut s) = controller();
+        assert_eq!(c.view(&s, true)["daily_cap_usd"], json!(0.0));
+        for (typed, want) in [("2", 2.0), (" $0.50 ", 0.5), ("", 0.0), ("1.25", 1.25)] {
+            c.apply(&mut s, "daily_cap_usd", typed).unwrap();
+            assert_eq!(s.daily_cap_usd, want, "{typed}");
+        }
+        for bad in ["-1", "nan", "inf", "two"] {
+            assert!(c.apply(&mut s, "daily_cap_usd", bad).is_err(), "{bad}");
+        }
+        assert_eq!(s.daily_cap_usd, 1.25, "a refused edit changes nothing");
+    }
+
+    #[test]
     fn only_the_brains_own_settings_ask_for_a_restart() {
         let base = Settings::default();
         let with = |f: &dyn Fn(&mut Settings)| {
@@ -1041,6 +1066,7 @@ mod tests {
         assert!(with(&|s| s.confirmations = false));
         assert!(with(&|s| s.hard_blocks = false));
         assert!(with(&|s| s.offline_check = true));
+        assert!(with(&|s| s.daily_cap_usd = 2.0));
         assert!(with(&|s| s.provider = "OpenAI".into()));
         assert!(with(&|s| s.model = "gpt-6-luna".into()));
         assert!(with(&|s| s.pointer = PointerMode::Off));

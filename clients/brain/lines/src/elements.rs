@@ -228,6 +228,9 @@ pub fn parse_table(data: &Map<String, Value>) -> Result<ElementTable, &'static s
         if e.get("enabled") == Some(&Value::Bool(false)) {
             el.insert("enabled".into(), Value::Bool(false));
         }
+        if e.get("single_line") == Some(&Value::Bool(true)) {
+            el.insert("single_line".into(), Value::Bool(true));
+        }
         if let Some(Value::String(layer)) = e.get("layer")
             && LAYERS.contains(&layer.as_str())
         {

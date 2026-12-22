@@ -40,9 +40,15 @@ def cached_tokens(usage) -> int | None:
 
 def cache_written_tokens(usage) -> int | None:
     """Input tokens written to the provider's prompt cache (billed at their own
-    rate): Anthropic `cache_creation_input_tokens`. None when not reported."""
-    if isinstance(usage, dict) and _number(usage.get("cache_creation_input_tokens")):
+    rate): Anthropic `cache_creation_input_tokens`, OpenRouter
+    `prompt_tokens_details.cache_write_tokens`. None when not reported."""
+    if not isinstance(usage, dict):
+        return None
+    if _number(usage.get("cache_creation_input_tokens")):
         return usage["cache_creation_input_tokens"]
+    details = usage.get("prompt_tokens_details")
+    if isinstance(details, dict) and _number(details.get("cache_write_tokens")):
+        return details["cache_write_tokens"]
     return None
 
 
@@ -118,7 +124,8 @@ def usage_kw(sink: UsageSink | None) -> dict:
 
 
 class UsageSink:
-    def __init__(self) -> None:
+    def __init__(self, spent=None) -> None:
+        self.spent = spent  # called with (calls, cost_usd or None) as calls finish: the daily ledger
         self.by_kind: dict[str, KindUsage] = {}
         self.pointer: str | None = None  # the pointer lane that ran, if one did
         self.modality = "text"  # "voice" when the request came from speech
@@ -143,6 +150,8 @@ class UsageSink:
         without them does not make the sums partial."""
         if calls <= 0:
             return
+        if self.spent is not None:
+            self.spent(calls, cost_usd)
         k = self.by_kind.setdefault(kind, KindUsage())
         k.calls += calls
         if kind != "stt" and not (_number(input_tokens) and _number(output_tokens)):
@@ -210,7 +219,9 @@ class UsageSink:
 
     def absorb(self, other: "UsageSink") -> None:
         """Add what `other` counted before this task existed (the speech that
-        started it) and take over its modality."""
+        started it) and take over its modality. Its cost is in the day's
+        ledger already."""
+        spent, self.spent = self.spent, None
         for kind, k in other.by_kind.items():
             self.record(
                 kind,
@@ -224,6 +235,7 @@ class UsageSink:
                 images=k.images,
                 image_px=None if k.px_unknown else k.image_px,
             )
+        self.spent = spent
         self.partial = self.partial or other.partial
         if other.modality == "voice":
             self.modality = "voice"
@@ -292,9 +304,9 @@ class TaskRun:
     """One task's usage and wall time, across every run of it (a re-activated
     task keeps adding to the same numbers)."""
 
-    def __init__(self, clock, instant: bool) -> None:
+    def __init__(self, clock, instant: bool, spent=None) -> None:
         self.clock = clock
-        self.usage = UsageSink()
+        self.usage = UsageSink(spent)
         self.instant = instant
         self.elapsed_s = 0.0
         self.started: float | None = None

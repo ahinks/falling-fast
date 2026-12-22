@@ -78,6 +78,8 @@ pub struct Settings {
     /// The safety check runs in the brain (words, no screenshot, no tokens)
     /// even with an OpenAI key saved.
     pub offline_check: bool,
+    /// Ask once today's reported model costs reach this many dollars; 0: no limit.
+    pub daily_cap_usd: f64,
     pub ptt_key: String,
     pub start_at_login: bool,
     pub look: Look,
@@ -104,6 +106,7 @@ impl Default for Settings {
             confirmations: true,
             hard_blocks: true,
             offline_check: false,
+            daily_cap_usd: 0.0,
             ptt_key: "Ctrl+Space".into(),
             start_at_login: false,
             look: Look::default(),
@@ -351,6 +354,7 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
     // Settings show something else than what the brain does.
     env.push(("FALLINGFAST_CONFIRMATIONS".into(), s.confirmations.to_string()));
     env.push(("FALLINGFAST_HARD_BLOCKS".into(), s.hard_blocks.to_string()));
+    env.push(("FALLINGFAST_DAILY_SPEND_CAP_USD".into(), s.daily_cap().to_string()));
     if s.offline_check {
         env.push(("FALLINGFAST_DECIDER".into(), "local".into()));
     }
@@ -585,6 +589,13 @@ impl Settings {
         Ok(name)
     }
 
+    /// The daily limit in dollars, 0 for none (also for a negative or broken
+    /// value in a hand-edited file: Settings then shows no limit).
+    pub fn daily_cap(&self) -> f64 {
+        let usd = self.daily_cap_usd;
+        if usd.is_finite() && usd > 0.0 { usd } else { 0.0 }
+    }
+
     /// The confirm countdown in seconds: a missing, negative or zero value
     /// (or NaN, from a hand-edited file) is the default, and it never waits
     /// longer than two minutes. The pill also caps it at the brain's
@@ -805,7 +816,9 @@ mod tests {
         );
         assert_eq!(get(&env, "FALLINGFAST_HARD_BLOCKS"), Some("true"));
         assert_eq!(get(&env, "FALLINGFAST_DECIDER"), None);
+        assert_eq!(get(&env, "FALLINGFAST_DAILY_SPEND_CAP_USD"), Some("0"), "no limit");
         let s = Settings {
+            daily_cap_usd: 2.5,
             confirmations: false,
             hard_blocks: false,
             offline_check: true,
@@ -815,6 +828,14 @@ mod tests {
         assert_eq!(get(&env, "FALLINGFAST_CONFIRMATIONS"), Some("false"));
         assert_eq!(get(&env, "FALLINGFAST_HARD_BLOCKS"), Some("false"));
         assert_eq!(get(&env, "FALLINGFAST_DECIDER"), Some("local"));
+        assert_eq!(get(&env, "FALLINGFAST_DAILY_SPEND_CAP_USD"), Some("2.5"));
+        for broken in [f64::NAN, f64::INFINITY, -1.0] {
+            let s = Settings {
+                daily_cap_usd: broken,
+                ..Settings::default()
+            };
+            assert_eq!(s.daily_cap(), 0.0);
+        }
         // A settings file from before the switches keeps asking and blocking.
         let old = toml::from_str::<Settings>("model = \"x\"").unwrap();
         assert!(old.confirmations && old.hard_blocks);
