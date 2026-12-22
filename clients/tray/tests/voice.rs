@@ -452,14 +452,14 @@ fn a_request_that_began_with_the_wake_phrase_leaves_the_phrase_out() {
     assert_ne!(h.ui.overlay().drops[0].label, "Listening");
     h.until("the task", |_, c| card(c, 0).title == "say hello");
     // The phrase alone, or a sound taken for it: nothing is asked or said.
-    let said = h.devices.said.0.lock().expect("said").len();
     brain.hear("Falling fast.", None);
     assert!(h.ui.listen_by_name(mic()));
     h.ui.listen_end();
     h.until("its row", |ui, _| {
         ui.activity().iter().any(|r| r.title == "Falling fast.")
     });
-    assert_eq!(h.devices.said.0.lock().expect("said").len(), said);
+    assert!(!h.devices.said.spoke(NOT_HEARD), "{:?}", h.devices.said.all());
+    assert_eq!(h.ui.refusal(), None);
     assert_eq!(brain.texts.lock().expect("texts").len(), 1);
     // Push to talk is not stripped.
     brain.hear("fast forward the video", None);
