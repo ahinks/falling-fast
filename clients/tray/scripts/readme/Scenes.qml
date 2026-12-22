@@ -23,6 +23,7 @@ Item {
             "popover": [900, 830],
             "learn": [900, 760],
             "browser": [900, 640],
+            "desktop": [900, 760],
             "confirm": [1200, 640],
             "activity": [900, 600],
             "settings": [900, 1000],
@@ -447,6 +448,53 @@ Item {
             headline: "Waiting for you"
             headlineTone: "approval"
             cards: scene.browserCards
+        }
+    }
+
+    // An app on the assistant's own desktop, watched from the popover
+    Item {
+        anchors.fill: parent
+        visible: scene.name === "desktop"
+
+        AppWindow {
+            visible: scene.propsShown
+            x: 40
+            y: 60
+            width: 620
+            height: 480
+            dark: scene.dark
+        }
+        Popover {
+            visible: scene.name === "desktop" && scene.glassShown
+            x: 450
+            y: 40
+            width: 392
+            height: implicitHeight
+            theme: looks
+            mode: "background"
+            ownDesktop: true
+            ownDesktopOffer: "ready"
+            deskView: Qt.resolvedUrl("desktop.svg")
+            headline: "Working"
+            headlineTone: "running"
+            cards: [
+                {
+                    aid: 0,
+                    number: 1,
+                    title: "Write a packing list for Lisbon",
+                    status: "Working",
+                    tone: "running",
+                    detail: "Typing in Text Editor",
+                    queued: 0,
+                    busy: true,
+                    closable: false,
+                    instant: false,
+                    replay: "",
+                    offer: "",
+                    kept: false,
+                    plan: ""
+                }
+            ]
         }
     }
 

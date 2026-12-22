@@ -495,8 +495,21 @@ class Session:
         Guide always (Guide never sends input). Otherwise only background
         mode for a client that limits capture and input to one declared app
         (`target_app`, e.g. FixtureApp in tests and benches): events then go
-        to that app's pid and nowhere else."""
-        return mode in ("dry-run", "guide") or (mode == "background" and bool(self.target_app) and not self.local)
+        to that app's pid and nowhere else. Or on a desktop of its own."""
+        limited = bool(self.target_app) or self.own_desktop
+        return mode in ("dry-run", "guide") or (mode == "background" and limited and not self.local)
+
+    @property
+    def own_desktop(self):
+        """The client's screen is a desktop of the assistant's own: its
+        pictures, elements and input are of that one, never of the user's."""
+        return "own_desktop" in self.capabilities and self.mode == "background" and not self.local
+
+    @property
+    def reads_elements(self):
+        """Element tables come from one app at a time: the target app, or the
+        one in front of the assistant's own desktop."""
+        return (bool(self.target_app) or self.own_desktop) and not self.local
 
     async def create(self, data):
         modes = data.get("modes", [])
@@ -984,9 +997,10 @@ class Session:
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
-                # Only from a client bound to one target app: its tables hold
-                # that app's elements and nothing else (PROTOCOL.md).
-                if not self.target_app or self.local:
+                # Only from a client bound to one target app (or on a desktop
+                # of its own): its tables hold that app's elements and
+                # nothing else (PROTOCOL.md).
+                if not self.reads_elements:
                     raise ValueError("element tables need a client with a target app")
                 self.elements.receive(d)
             case "task.activate" | "task.dismiss" | "task.finish":
@@ -1158,7 +1172,7 @@ class Session:
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.target_app and not self.local else None,
+            elements=self.elements if self.reads_elements else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
@@ -1176,6 +1190,7 @@ class Session:
                 platform=self.platform,
                 app_client=not self.local,
                 background=self.mode == "background",
+                own_desktop=self.own_desktop,
                 private_drive=self.mode == "drive" and self.capture_mode == "app" and bool(self.target_app),
                 # Drawing is a client feature: only a client that says it
                 # draws (capability `draw`) gets shapes, cards and ink.
@@ -1680,6 +1695,8 @@ class Session:
         "open_scheme_refused": "only HTTP, HTTPS and mailto drafts are supported",
         "open_invalid_url": "check the link or mail address",
         "open_not_found": "no app or folder by that name",
+        "open_in_use": "it is open on your own desktop, and one copy is all it allows. Close it there first",
+        "open_no_window": "it ended without showing a window",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
@@ -2016,7 +2033,7 @@ class Session:
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None
                 decider = get_decider(cfg.decider, cfg)
-                elements = self.elements if self.target_app and not self.local else None
+                elements = self.elements if self.reads_elements else None
                 resolver = Resolver(
                     ax,
                     grounder,

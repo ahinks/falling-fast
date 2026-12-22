@@ -18,6 +18,10 @@
 //!   Action, EditableText and Component.GrabFocus, never the pointer. Password
 //!   text is never read. Full-screen sessions do not touch AT-SPI at all.
 //!
+//! - A desktop of the assistant's own ([`desk`]): a second X server nobody
+//!   looks at, with its own session bus, where Background mode opens apps and
+//!   has a pointer and a keyboard that are not the user's.
+//!
 //! `platform: "linux"` in session.create comes from the client name (core
 //! `platform_of`). User input reaches the session through the core runner's
 //! `RunHooks.user_events`; acting modes are refused without a working stop
@@ -31,6 +35,7 @@ pub mod atspi;
 pub mod ax;
 pub mod display;
 pub mod input;
+pub mod installed;
 pub mod keysyms;
 pub mod monitor;
 pub mod pixels;
@@ -41,6 +46,8 @@ pub mod windows;
 
 #[cfg(target_os = "linux")]
 pub mod atspi_dbus;
+#[cfg(target_os = "linux")]
+pub mod desk;
 #[cfg(target_os = "linux")]
 pub mod portal_dbus;
 #[cfg(all(target_os = "linux", feature = "pipewire"))]

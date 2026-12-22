@@ -615,7 +615,11 @@ impl Worker {
         cfg.drive_consent &= cfg.owner_token.is_some();
         let mut client = Client::new(cfg, transport, (self.make)());
         let (events, notify, ink_generation) = (self.events.clone(), self.notify.clone(), generation.clone());
+        let own_desktop = self.cfg.own_desktop;
         client.set_overlay(Box::new(move |ink, _target, mapping| {
+            if own_desktop {
+                return false; // its places are not on the person's screen
+            }
             // A clear needs no frame; a line without its frame's mapping
             // has no place on screen.
             let Some(mark) = overlay::mark_for(*ink, mapping.as_ref()) else {
@@ -821,6 +825,8 @@ impl Worker {
             BrainEvent::ConfirmRequest(r) => emit(AssistantEvent::Confirm(r)),
             BrainEvent::ConfirmClosed(c) => emit(AssistantEvent::ConfirmClosed(c.confirm_id)),
             BrainEvent::Learned(list) => emit(AssistantEvent::Learned(list)),
+            // On a desktop of its own the places are not on this screen.
+            BrainEvent::Commands(_) if self.cfg.own_desktop => {}
             BrainEvent::Commands(c) => {
                 // Ink went to the overlay as it ran; the drop follows the rest.
                 for cmd in c

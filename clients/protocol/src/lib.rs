@@ -118,6 +118,9 @@ pub const ACTING_SHARED: &str = "acting.shared";
 /// Opt-in, for an app that shows what the brain learned: it offers to keep a
 /// finished task's steps and repeats kept requests without a model.
 pub const LEARNED: &str = "learned";
+/// Capability: Background shows and acts on a desktop of the assistant's own,
+/// not the user's.
+pub const OWN_DESKTOP: &str = "own_desktop";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]

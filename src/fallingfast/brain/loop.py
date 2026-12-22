@@ -218,6 +218,9 @@ class BrainConfig:
     # refused here with feedback, and the rest of that turn is skipped: its
     # typing would land in the target app instead.
     background: bool = False
+    # Background on a desktop of the assistant's own: `open` starts apps and
+    # brings them to the front there (prompt.py).
+    own_desktop: bool = False
     # The longest a run waits while the client holds screen frames (it
     # cannot hide a password field, or Accessibility is off) before it stops
     # and names the cause.
@@ -761,7 +764,9 @@ class Brain:
                     self._finish_timing(timing)
                     return
                 self.confirmed.append(f"{cmd.as_written} (refused: background mode)")
-                can_open = self.cfg.app_client and resolve_platform(self.cfg.platform) == "macos"
+                can_open = self.cfg.own_desktop or (
+                    self.cfg.app_client and resolve_platform(self.cfg.platform) == "macos"
+                )
                 how = (
                     'To launch or switch to an app write open "App Name".'
                     if can_open
@@ -1552,7 +1557,7 @@ class Brain:
                 self._opened = None
             else:
                 self._opened = res.opened_app or cmd.args["text"]
-            if self.cfg.background and res.opened_kind == "app":
+            if self.cfg.background and not self.cfg.own_desktop and res.opened_kind == "app":
                 # Background never brings an app forward, so the next
                 # screenshot still shows the old app in front. Without this a
                 # model opened the app again and again ("switch to safari"
@@ -1858,6 +1863,7 @@ class Brain:
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
             browser=self.cfg.browser,
+            own_desktop=self.cfg.own_desktop,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(

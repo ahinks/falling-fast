@@ -22,10 +22,11 @@ use x11rb::protocol::damage::{self, ConnectionExt as _};
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    self, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, ImageFormat, ImageOrder, MapState, Window,
+    self, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, ImageFormat,
+    ImageOrder, MapState, Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
-use x11rb::rust_connection::RustConnection;
+use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::input::{Hid, HidInput, Op};
@@ -46,6 +47,15 @@ struct Atoms {
     wm_pid: u32,
     wm_state: u32,
     wm_state_hidden: u32,
+    active_window: u32,
+}
+
+/// An X server that is not the user's: its display number and the secret
+/// that opens it.
+#[derive(Clone)]
+pub struct Server {
+    pub display: u32,
+    pub cookie: [u8; 16],
 }
 
 /// One X connection with what every backend needs from it.
@@ -59,6 +69,20 @@ pub struct X11 {
 impl X11 {
     pub fn connect() -> Result<X11, String> {
         let (conn, screen) = RustConnection::connect(None).map_err(e)?;
+        X11::with(conn, screen)
+    }
+
+    /// Connect to `server`, never to the user's display.
+    pub fn open(server: &Server) -> Result<X11, String> {
+        let path = format!("/tmp/.X11-unix/X{}", server.display);
+        let stream = std::os::unix::net::UnixStream::connect(path).map_err(e)?;
+        let (stream, _) = DefaultStream::from_unix_stream(stream).map_err(e)?;
+        let auth = b"MIT-MAGIC-COOKIE-1".to_vec();
+        let conn = RustConnection::connect_to_stream_with_auth_info(stream, 0, auth, server.cookie.to_vec());
+        X11::with(conn.map_err(e)?, 0)
+    }
+
+    fn with(conn: RustConnection, screen: usize) -> Result<X11, String> {
         let root = conn.setup().roots[screen].root;
         let atom = |name: &[u8]| -> Result<u32, String> {
             Ok(conn.intern_atom(false, name).map_err(e)?.reply().map_err(e)?.atom)
@@ -69,6 +93,7 @@ impl X11 {
             wm_pid: atom(b"_NET_WM_PID")?,
             wm_state: atom(b"_NET_WM_STATE")?,
             wm_state_hidden: atom(b"_NET_WM_STATE_HIDDEN")?,
+            active_window: atom(b"_NET_ACTIVE_WINDOW")?,
         };
         Ok(X11 {
             conn,
@@ -197,6 +222,46 @@ impl X11 {
         out.into_iter().map(|(_, r)| r).collect()
     }
 
+    /// Both parts of a window's WM_CLASS.
+    pub fn classes(&self, w: Window) -> Vec<String> {
+        self.conn
+            .get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|r| r.value)
+            .unwrap_or_default()
+            .split(|b| *b == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .collect()
+    }
+
+    /// The window the window manager says is in front.
+    pub fn active(&self) -> Option<X11Window> {
+        let id = *self
+            .prop32(self.root, self.atoms.active_window, AtomEnum::WINDOW, 1)
+            .first()?;
+        (id != x11rb::NONE).then(|| self.describe(id))?
+    }
+
+    /// Ask the window manager to bring a window to the front.
+    pub fn activate(&self, w: Window) -> Result<(), String> {
+        // Source 2: a pager, which window managers obey.
+        let event = ClientMessageEvent::new(32, w, self.atoms.active_window, [2u32, 0, 0, 0, 0]);
+        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        self.conn.send_event(false, self.root, mask, event).map_err(e)?;
+        self.conn.flush().map_err(e)
+    }
+
+    /// Whether a window manager runs (it names its check window).
+    pub fn managed(&self) -> bool {
+        let Ok(atom) = self.conn.intern_atom(false, b"_NET_SUPPORTING_WM_CHECK").map_err(e) else {
+            return false;
+        };
+        atom.reply()
+            .is_ok_and(|a| !self.prop32(self.root, a.atom, AtomEnum::WINDOW, 1).is_empty())
+    }
+
     fn format(&self, depth: u8, visual: u32) -> Result<PixelFormat, String> {
         let setup = self.conn.setup();
         let pf = setup
@@ -287,19 +352,7 @@ impl X11 {
                 continue;
             };
             let mut names = crate::proc::names(pid);
-            let class = self
-                .conn
-                .get_property(false, w.id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
-                .ok()
-                .and_then(|c| c.reply().ok())
-                .map(|r| r.value)
-                .unwrap_or_default();
-            names.extend(
-                class
-                    .split(|b| *b == 0)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| String::from_utf8_lossy(s).into_owned()),
-            );
+            names.extend(self.classes(w.id));
             out.push(Candidate {
                 binding: TargetBinding { pid, start_time },
                 names,

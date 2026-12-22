@@ -43,6 +43,12 @@ _LINUX_SHORTCUTS = """- Press win (the Super key) to open the app search, ctrl+l
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
 - Shift+Delete deletes files permanently in file managers. Never use destructive shell commands."""
 
+_LINUX_SEARCH_LINE = _LINUX_SHORTCUTS.splitlines()[0]
+# A desktop of the assistant's own (capability `own_desktop`): nothing on it
+# until an app is opened, no panel, no app search.
+_OWN_DESKTOP_LINES = """- You have a desktop of your own that the user does not see. It is empty until you write open "App name" (open "Kate", open "LibreOffice Calc"), which starts an app or brings it to the front; there is no panel, taskbar or app search. One window fills it, press alt+tab switches.
+- Their files are here (ctrl+o, ctrl+s), what is open on their own screen is not. When they should see the result, save it and say where."""
+
 _TEMPLATE = """You are Falling Fast, an agent that operates a {os_name} computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
@@ -303,6 +309,7 @@ def system_prompt(
     draw: bool = True,
     draw_visible: bool = False,
     browser: bool = False,
+    own_desktop: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -322,6 +329,7 @@ def system_prompt(
     draw_visible: the drawings are in the screenshots (capability
     `draw.visible`): the prompt says which marks are the model's own.
     browser: the browser extension's tabs, read as text first (BROWSER_PROMPT).
+    own_desktop: the client's screen is a desktop of the assistant's own.
     """
     if browser:
         prompt = BROWSER_PROMPT
@@ -333,6 +341,10 @@ def system_prompt(
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
+        )
+    if own_desktop and not guide:
+        prompt = prompt.replace(_LINUX_SEARCH_LINE, _OWN_DESKTOP_LINES).replace(
+            "wait MS ", 'open "Name"               (start an app, or bring it to the front)\nwait MS ', 1
         )
     if not draw:
         prompt = prompt.replace(DRAW_SECTION, "")

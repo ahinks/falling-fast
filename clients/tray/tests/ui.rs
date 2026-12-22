@@ -741,6 +741,40 @@ fn a_browser_task_sends_nothing_of_the_screen() {
 }
 
 #[test]
+fn background_on_a_desktop_of_its_own_needs_no_app_and_no_input_lease() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.ui.set_private(true);
+    h.ui.set_own_desktop(true);
+    let spec = |h: &Harness| h.opened().last().cloned().expect("opened").1;
+    assert!(!spec(&h).own_desktop, "Background only");
+    h.submit("hold one");
+    assert_eq!(
+        h.ui.refusal(),
+        Some(NO_APP_CHOSEN),
+        "Private still guards the other modes"
+    );
+    assert!(h.ui.set_mode(Mode::Background, false));
+    h.submit("finish one");
+    assert_eq!(h.ui.refusal(), None);
+    h.until("done", |c| c[0].status == "Done");
+    let own = spec(&h);
+    assert!(own.own_desktop && own.target.is_none() && own.mode == Mode::Background);
+    // A chosen app is for Background on the person's desktop.
+    h.ui.set_target(Some(Target {
+        binding: APP,
+        name: "Files".into(),
+    }));
+    assert_eq!(spec(&h), own);
+    h.ui.set_own_desktop(false);
+    let theirs = spec(&h);
+    assert!(
+        !theirs.own_desktop && theirs.target.is_some(),
+        "off: at once, back to the chosen app"
+    );
+}
+
+#[test]
 fn private_mode_without_an_app_is_refused() {
     let brain = Brain::start();
     let mut h = Harness::new(&brain.url, Mode::DryRun);

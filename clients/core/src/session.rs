@@ -43,6 +43,11 @@ pub struct ClientConfig {
     pub shared_acting: bool,
     /// Offers to keep what worked and repeats it without a model (`LEARNED`).
     pub learned: bool,
+    /// The backends show and act on a desktop of the assistant's own that
+    /// the user neither sees nor works on. Background then has the whole of
+    /// it: a pointer, a keyboard, `open`, and the elements of whatever app
+    /// is in front there.
+    pub own_desktop: bool,
 }
 
 impl ClientConfig {
@@ -57,6 +62,7 @@ impl ClientConfig {
             owner_token: None,
             shared_acting: false,
             learned: false,
+            own_desktop: false,
         }
     }
 }
@@ -169,6 +175,9 @@ pub struct Client<T: Transport> {
     overlay: Option<Overlay>,
     /// The brain answers `learned.set` in this session.
     learns: bool,
+    /// The app in front on a desktop of the assistant's own, as of the last
+    /// frame: its elements are the table, so they are what `#N` acts on.
+    front: Option<(TargetBinding, String)>,
     /// The confirmation waiting for the app (`ConfirmPolicy::Ask`).
     pending_confirm: Option<ConfirmRequest>,
     /// Local-only notes (never sent to the brain or a model).
@@ -206,6 +215,7 @@ impl<T: Transport> Client<T> {
             monitor: None,
             overlay: None,
             learns: false,
+            front: None,
             pending_confirm: None,
             log: Vec::new(),
             said: Vec::new(),
@@ -276,7 +286,13 @@ impl<T: Transport> Client<T> {
     }
 
     fn binding(&self) -> Option<TargetBinding> {
-        self.cfg.scope.binding()
+        let front = || self.front.as_ref().map(|(app, _)| *app);
+        self.cfg.scope.binding().or_else(front)
+    }
+
+    /// Background on a desktop of the assistant's own.
+    fn own_desktop(&self) -> bool {
+        self.cfg.own_desktop && self.cfg.mode == Mode::Background
     }
 
     /// Send `session.create` and wait for `session.created`.
@@ -290,7 +306,10 @@ impl<T: Transport> Client<T> {
             CaptureScope::FullScreen { .. } => None,
         };
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
-        if target_app.is_some() {
+        if self.own_desktop() {
+            capabilities.push(OWN_DESKTOP.to_string());
+        }
+        if target_app.is_some() || self.own_desktop() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
         if self.cfg.shared_acting {
@@ -477,6 +496,9 @@ impl<T: Transport> Client<T> {
         ));
         while self.frames.len() > KEEP_FRAMES {
             self.frames.pop_front();
+        }
+        if self.own_desktop() {
+            self.front = self.b.ax.front();
         }
         if let Some(target) = self.binding() {
             self.send_table(target, seq, plan.region, size)?;
@@ -718,7 +740,8 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "noop" }));
         }
         let target = self.binding();
-        safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        let bound = target.is_some() || self.own_desktop();
+        safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, bound)?;
         if line.is_element() {
             return self.run_element(c, &line);
         }
@@ -814,9 +837,9 @@ impl<T: Transport> Client<T> {
     }
 
     /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    fn open(&self, name: &str) -> Result<Value, String> {
+    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; only a
+    /// desktop of the assistant's own has a launcher (`Input::open`).
+    fn open(&mut self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
             && app(name) != app(target)
@@ -826,7 +849,8 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        let opened = self.b.input.open(name)?;
+        Ok(json!({ "via": "noop", "open": "app", "opened_app": opened }))
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
@@ -878,6 +902,7 @@ impl<T: Transport> Client<T> {
         // recoverably so the planner can use coordinates or ask for Drive.
         // Dry-run above already planned it without posting anything.
         if self.cfg.mode == Mode::Background
+            && !self.cfg.own_desktop
             && (matches!(action, AxAction::Focus)
                 || (matches!(action, AxAction::Press)
                     && matches!(current.role.as_str(), "field" | "combobox" | "document")))

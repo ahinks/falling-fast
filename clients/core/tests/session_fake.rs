@@ -862,6 +862,68 @@ fn a_failed_post_releases_and_so_do_release_all_and_exit() {
 }
 
 #[test]
+fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("fallingfast-test/0.1");
+    cfg.mode = Mode::Background;
+    cfg.own_desktop = true;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "fallingfast/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    let create = brain.expect("session.create");
+    assert_eq!(
+        create["capabilities"],
+        json!(["ax.query", "own_desktop", "ax.elements"])
+    );
+    assert_eq!(create.get("target_app"), None);
+
+    // Empty: a picture, no elements, and still a pointer.
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    assert!(brain.idle(), "no app in front: no table");
+    let line = |line: &str, seq: u32| json!([{"cmd_id": "c1", "line": line, "frame_seq": seq, "mode": "background"}]);
+    let r = command(&mut brain, &mut c, line("click 10 10", 1));
+    assert_eq!(r[0]["observed"]["via"], json!("hid-events"));
+
+    h.apps.borrow_mut().extend([
+        ("kate".into(), Ok("Kate".into())),
+        ("firefox".into(), Err("open_in_use".into())),
+    ]);
+    let r = command(&mut brain, &mut c, line("open \"kate\"", 1));
+    assert_eq!(
+        r[0]["observed"],
+        json!({"via": "noop", "open": "app", "opened_app": "Kate"})
+    );
+    let r = command(&mut brain, &mut c, line("open \"firefox\"", 1));
+    assert_eq!(r[0]["error"], json!("open_in_use"));
+
+    // The elements are those of the app in front, and may take the focus.
+    *h.front.borrow_mut() = Some((APP, "Kate".into()));
+    h.tree.borrow_mut().push(AxNode {
+        role: "field".into(),
+        ..button("Text", [100, 100, 80, 30], true)
+    });
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let table = brain.expect("ax.elements");
+    assert_eq!(table["elements"][0]["title"], json!("Text"));
+    let focus = json!([{"cmd_id": "c2", "line": "focus #1", "frame_seq": 2, "mode": "background", "element": {"table": table["table"], "n": 1}}]);
+    let r = command(&mut brain, &mut c, focus);
+    assert_eq!(r[0]["observed"]["via"], json!("ax-focus"));
+    // Nothing the person does on their own desktop is a takeover.
+    let moved = UserEvent {
+        kind: UserEventKind::MouseMove,
+        tag: 0,
+        t: 1.0,
+    };
+    assert_eq!(c.on_user_event(moved).unwrap(), Decision::Ignore);
+}
+
+#[test]
 fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
     let open = |name: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("open \"{name}\""), "frame_seq": 1, "mode": mode}]);
     let (mut c, mut brain, _) = session(Mode::DryRun, false);

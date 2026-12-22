@@ -12,6 +12,7 @@ pub mod brain;
 pub mod capture;
 pub mod coordinator;
 pub mod cue;
+pub mod desks;
 // As for `overlay`.
 #[allow(clippy::missing_safety_doc)]
 pub mod desktop;

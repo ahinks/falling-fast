@@ -67,7 +67,10 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 - [ ] Load the [browser extension](../browser/README.md), pick **Browser**, close its panel and ask for something on a website. Expect: a tab opens behind yours, your own tab stays in front, no screen sharing dialog, and the answer shows in the tray.
 - [ ] Ask it to press a harmless button named Delete. Expect: the question shows in the tray and in the panel; answering one closes the other.
 
-Known gap: opening an app by name is refused on Linux and Windows for now.
+- [ ] Linux, with `xorg-server-xvfb` and `openbox` installed: Background, **Own desktop** on, then "open KCalc and add 12 and 30" while you type in another window. Expect: nothing opens on your desktop, your pointer and focus never move, no screen sharing dialog, and the popover shows a picture of its desktop. Turn it off. Expect: KCalc is gone (`pgrep kcalc` finds nothing).
+- [ ] The same with an app that is already open on your desktop and allows one copy, such as Firefox. Expect: it says so and opens nothing.
+
+Known gap: opening an app by name on your own desktop is refused on Linux and Windows for now.
 
 ## 6. Local models and other AIs (20 minutes, plus downloads)
 

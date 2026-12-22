@@ -5,7 +5,7 @@
 # real screen is captured or touched: each run starts its own display.
 #
 # Ubuntu packages:
-#   sudo apt-get install -y xvfb at-spi2-core dbus dbus-x11 python3-gi gir1.2-gtk-3.0
+#   sudo apt-get install -y xvfb openbox at-spi2-core dbus dbus-x11 python3-gi gir1.2-gtk-3.0
 #
 # Set FALLINGFAST_PYTHON to a Python with the brain installed to also run the
 # whole client against the brain with the scripted fake model.
@@ -89,7 +89,18 @@ start_fixture "$SCRATCH/target.json" fallingfast-fixture '#2050c0' 100 100
 start_fixture "$SCRATCH/other.json" fallingfast-other '#e02020' 300 200
 sleep 0.5
 
+# Two apps for the assistant's own desktop to find by name.
+mkdir -p "$SCRATCH/data/applications" "$SCRATCH/run"
+chmod 700 "$SCRATCH/run"
+printf '[Desktop Entry]\nType=Application\nName=Desk Fixture\nExec="%s" "%s" "%s" --name desk-fixture %%U\nStartupWMClass=desk-fixture\n' \
+  "$FIXTURE_PYTHON" "$ROOT/clients/linux/fixtures/gtk_fixture.py" "$SCRATCH/desk.json" \
+  >"$SCRATCH/data/applications/desk-fixture.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Quits At Once\nExec=true\n' >"$SCRATCH/data/applications/quits.desktop"
+export FALLINGFAST_DESK_STATUS="$SCRATCH/desk.json"
+
 export FALLINGFAST_LINUX_E2E=1
 export FALLINGFAST_FIXTURE_STATUS="$SCRATCH/target.json"
 export FALLINGFAST_OTHER_STATUS="$SCRATCH/other.json"
 cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test xvfb_e2e -- --nocapture
+XDG_DATA_HOME="$SCRATCH/data" XDG_RUNTIME_DIR="$SCRATCH/run" \
+  cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test own_desktop_e2e -- --nocapture

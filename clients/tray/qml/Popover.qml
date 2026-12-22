@@ -16,6 +16,13 @@ Item {
     property var cards: []
     property string mode: "dry-run"
     property bool privateMode: false
+    // Background on a desktop of the assistant's own: "" where there is no
+    // such thing, "ready", or what is missing.
+    property bool ownDesktop: false
+    property string ownDesktopOffer: ""
+    readonly property bool deskInUse: ownDesktop && mode === "background"
+    // What it shows now (an image URL), and whether someone looks at it.
+    property string deskView: ""
     property string targetName: ""
     property bool driveConsent: false
     property bool drivePlatform: false
@@ -55,6 +62,9 @@ Item {
     // The person allowed Drive on the consent sheet.
     signal driveConsentGiven
     signal privateToggled(bool on)
+    signal ownDesktopToggled(bool on)
+    // A click on the small picture of it: show it large.
+    signal deskOpened
     signal chooseTarget
     signal stopRequested(int aid)
     signal closeRequested(int aid)
@@ -88,6 +98,10 @@ Item {
 
     implicitWidth: 392
     implicitHeight: (consentAsked ? consentSheet.implicitHeight : (activityShown ? activityView.implicitHeight : column.implicitHeight)) + 36
+
+    // The switch was tapped, so what is missing is worth saying.
+    property bool deskAsked: false
+    onOwnDesktopToggled: deskAsked = true
 
     onDriveConsentChanged: if (driveConsent)
         consentAsked = false
@@ -475,7 +489,7 @@ Item {
                 Text {
                     objectName: "caption"
                     Layout.fillWidth: true
-                    text: popover.captions[popover.mode] || ""
+                    text: popover.deskInUse ? "Opens apps on a desktop of its own. Yours stays yours. Turning it off closes them." : (popover.captions[popover.mode] || "")
                     color: popover.theme.textSecondary
                     font.pixelSize: 14
                     wrapMode: Text.WordWrap
@@ -484,7 +498,8 @@ Item {
                 Rectangle {
                     id: privateChip
                     objectName: "private"
-                    visible: popover.mode !== "browser"
+                    // On its own desktop everything open is the assistant's.
+                    visible: popover.mode !== "browser" && !popover.deskInUse
                     implicitWidth: privateLabel.implicitWidth + 22
                     implicitHeight: 28
                     radius: 14
@@ -514,13 +529,105 @@ Item {
                 }
             }
 
-            TargetPicker {
-                objectName: "targetPicker"
+            // Which app, or a desktop where it opens its own.
+            RowLayout {
                 Layout.fillWidth: true
                 visible: popover.mode === "background" || (popover.privateMode && popover.mode !== "browser")
-                theme: popover.theme
-                targetName: popover.targetName
-                onChoose: popover.chooseTarget()
+                spacing: 10
+
+                TargetPicker {
+                    objectName: "targetPicker"
+                    Layout.fillWidth: true
+                    visible: !popover.deskInUse && parent.visible
+                    theme: popover.theme
+                    targetName: popover.targetName
+                    onChoose: popover.chooseTarget()
+                }
+
+                Text {
+                    objectName: "deskNote"
+                    Layout.fillWidth: true
+                    visible: popover.deskInUse
+                    text: popover.deskView === "" ? "It starts with the first task." : "Click its picture to see it large."
+                    color: popover.theme.textSecondary
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                }
+
+                Rectangle {
+                    id: deskChip
+                    objectName: "ownDesktop"
+                    visible: popover.mode === "background" && popover.ownDesktopOffer !== ""
+                    implicitWidth: deskChipLabel.implicitWidth + 22
+                    implicitHeight: 28
+                    radius: 14
+                    color: popover.ownDesktop ? popover.theme.segment : popover.theme.chip
+                    border.width: activeFocus ? 2 : 1
+                    border.color: activeFocus ? popover.theme.focus : popover.theme.chipRim
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: "Own desktop"
+                    Accessible.description: "Opens apps where your pointer and windows are not"
+                    Accessible.checked: popover.ownDesktop
+                    Accessible.onToggleAction: popover.ownDesktopToggled(!popover.ownDesktop)
+                    Keys.onSpacePressed: popover.ownDesktopToggled(!popover.ownDesktop)
+
+                    Text {
+                        id: deskChipLabel
+                        anchors.centerIn: parent
+                        text: "Own desktop"
+                        color: popover.ownDesktop ? popover.theme.segmentText : popover.theme.chipText
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+
+                    TapHandler {
+                        onTapped: popover.ownDesktopToggled(!popover.ownDesktop)
+                    }
+                }
+            }
+
+            Text {
+                objectName: "ownDesktopMissing"
+                Layout.fillWidth: true
+                visible: popover.mode === "background" && popover.deskAsked && popover.ownDesktopOffer !== "ready"
+                text: popover.ownDesktopOffer
+                color: popover.theme.alert
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
+            }
+
+            Image {
+                id: deskPicture
+                objectName: "deskView"
+                visible: popover.deskInUse && popover.deskView !== ""
+                Layout.fillWidth: true
+                Layout.preferredHeight: width * 800 / 1280
+                source: visible ? popover.deskView : ""
+                retainWhileLoading: true
+                asynchronous: true
+                mipmap: true
+                fillMode: Image.PreserveAspectFit
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: "Its desktop"
+                Accessible.description: "Show it large"
+                Accessible.onPressAction: popover.deskOpened()
+                Keys.onSpacePressed: popover.deskOpened()
+                Keys.onReturnPressed: popover.deskOpened()
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: "transparent"
+                    border.width: deskPicture.activeFocus ? 2 : 1
+                    border.color: deskPicture.activeFocus ? popover.theme.focus : popover.theme.chipRim
+                }
+
+                TapHandler {
+                    onTapped: popover.deskOpened()
+                }
             }
 
             Rectangle {

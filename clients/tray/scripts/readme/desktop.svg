@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800" font-family="Inter">
+  <rect width="1280" height="800" fill="#3b3f58"/>
+  <rect x="150" y="70" width="980" height="640" rx="10" fill="#ffffff"/>
+  <path d="M150 80a10 10 0 0 1 10-10h960a10 10 0 0 1 10 10v42H150z" fill="#e4e6ee"/>
+  <text x="640" y="104" font-size="22" font-weight="600" fill="#30333f" text-anchor="middle">Packing list, Text Editor</text>
+  <circle cx="1100" cy="96" r="11" fill="#c3c7d6"/>
+  <g font-size="30" fill="#30333f">
+    <text x="200" y="190" font-size="38" font-weight="700">Weekend in Lisbon</text>
+    <text x="200" y="256">Rain jacket, it may shower on Saturday</text>
+    <text x="200" y="310">Walking shoes</text>
+    <text x="200" y="364">Charger and plug adapter</text>
+    <text x="200" y="418">Sunglasses</text>
+    <text x="200" y="472">Book for the flight</text>
+  </g>
+  <rect x="482" y="446" width="3" height="34" fill="#6d28d9"/>
+</svg>

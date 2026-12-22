@@ -25,6 +25,8 @@ const ACTION: &str = "org.a11y.atspi.Action";
 const COORD_SCREEN: u32 = 0;
 /// A busy application must not stall the client.
 const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
+/// The first call on a new session bus also starts at-spi2-core there.
+const START_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn e<E: std::fmt::Display>(err: E) -> String {
     format!("at-spi: {err}")
@@ -40,7 +42,21 @@ impl DbusSource {
     /// Called only for Private mode (an element table of the bound target);
     /// full-screen sessions never connect, so they never switch it on.
     pub fn connect() -> Result<DbusSource, String> {
-        let session = Connection::session().map_err(e)?;
+        DbusSource::through(&Connection::session().map_err(e)?)
+    }
+
+    /// The accessibility bus of the session bus at `address`, which is not
+    /// the user's (`desk`).
+    pub fn connect_to(address: &str) -> Result<DbusSource, String> {
+        let session = zbus::blocking::connection::Builder::address(address)
+            .map_err(e)?
+            .method_timeout(START_TIMEOUT)
+            .build()
+            .map_err(e)?;
+        DbusSource::through(&session)
+    }
+
+    fn through(session: &Connection) -> Result<DbusSource, String> {
         // org.a11y.Status.IsEnabled = true: GTK4 and Qt only expose their
         // trees once an assistive technology is announced. Best effort.
         let _ = session.call_method(

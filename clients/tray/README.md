@@ -109,6 +109,10 @@ Ubuntu 24.04 ships Qt 6.4. CI builds on Arch Linux and Windows
   accessibility. On Wayland (`platform/linux.rs`, `Portal`) each stream's
   portal session reopens with its restore token, and once Drive is picked
   the full screen's session carries RemoteDesktop for Drive.
+- `src/desks.rs`: each assistant's own desktop (Background, Linux): the
+  backends of `fallingfast_linux::desk`, with no input lease and no takeover,
+  and the picture the popover shows of it. Design:
+  [own-desktop.md](../../docs/design/own-desktop.md).
 - `src/takeover.rs`: the user takes the pointer back from Drive on Wayland:
   the stream's cursor more than 24 px from where Drive put it stops the
   Drive lease holder.

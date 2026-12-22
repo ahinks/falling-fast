@@ -50,6 +50,21 @@ Use a multilingual model (not `.en`) for other languages, and `-l auto` (the ser
 
 `fallingfast browser install` tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast. `fallingfast browser remove` undoes it. Then add the extension: [clients/browser](../clients/browser/README.md).
 
+## A desktop of its own (Linux)
+
+In the tray, pick **Background** and turn on **Own desktop**. The assistant then opens apps on a separate desktop that you do not see. Your pointer, your focus and your windows are not touched, and nothing of your screen is captured. The popover shows a small live picture of it; click the picture for a large one.
+
+It needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed xorg-server-xvfb openbox`). Up to three assistants can work at once, each on its own desktop.
+
+| Good to know | |
+|---|---|
+| **It is not a sandbox** | Apps there run as you, with your files and your network. The safety questions stay the same |
+| **Turning it off closes its apps** | Work that was not saved there is lost. Closing the assistant or quitting Falling Fast does the same |
+| **Some apps allow one copy** | A browser, an Electron app or LibreOffice that is open on your desktop cannot open there too. It says so. For websites use **Browser** |
+| **Not yet** | Keeping and repeating requests, and hardware graphics |
+
+How it works: [own-desktop.md](design/own-desktop.md).
+
 ## Requests it can repeat
 
 After a task you asked for goes well, Falling Fast can offer to keep how it did it. The card asks "Next time I can do this without the model", with **Keep** and **No**. Nothing is saved before you press **Keep**. **No** is remembered for that session only.

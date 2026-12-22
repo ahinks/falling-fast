@@ -23,6 +23,9 @@ On KDE Plasma (the CachyOS default) you also want `xdg-desktop-portal-kde`. It
 is usually installed already; `pacman -S --needed xdg-desktop-portal-kde`
 makes sure. GNOME, Hyprland and sway users: see `optdepends` in the PKGBUILD.
 
+For **Own desktop** (Background works on a desktop you do not see), add
+`sudo pacman -S --needed xorg-server-xvfb openbox`.
+
 ## First run
 
 Open **Falling Fast** from the app menu (or run `fallingfast-tray`). It lives in the

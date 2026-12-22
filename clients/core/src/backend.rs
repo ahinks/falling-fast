@@ -48,6 +48,11 @@ pub trait Accessibility {
     /// Act on an element without the pointer (invoke, focus, set value).
     /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
+    /// The app in front with its name, on a desktop of the assistant's own
+    /// (`ClientConfig::own_desktop`). Never asked on the user's.
+    fn front(&mut self) -> Option<(TargetBinding, String)> {
+        None
+    }
 }
 
 pub trait Input {
@@ -80,6 +85,13 @@ pub trait Input {
     /// fire. Backends that hold a button override it.
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         self.release_all()
+    }
+    /// Start the app of that name, or bring its window to the front; returns
+    /// its name. Only a desktop of the assistant's own has it. Errors the
+    /// planner can work around: `open_not_found`, `open_in_use` (it runs on
+    /// the user's desktop and would open there) and `open_no_window`.
+    fn open(&mut self, _name: &str) -> Result<String, String> {
+        Err("bad_command: this client cannot open apps or folders yet".into())
     }
 }
 

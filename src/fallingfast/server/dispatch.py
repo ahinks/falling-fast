@@ -384,7 +384,7 @@ class WireSink(Executor):
             n, at_n = observed.get("found"), observed.get("place")
             if type(n) is int and type(at_n) is int and 0 < at_n <= n:
                 result.found = (at_n, n)
-        if cmd.verb == "open" and s.mode == "drive" and isinstance(observed, dict):
+        if cmd.verb == "open" and (s.mode == "drive" or s.own_desktop) and isinstance(observed, dict):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
@@ -403,6 +403,9 @@ RECOVERY_HINTS = {
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
     "in an app that is already open.",
+    "open_in_use": "that app is open on the user's own desktop and allows one copy, so it cannot open here. Use "
+    "another app, or ask them with say to close it there; for web pages they can switch to Browser mode.",
+    "open_no_window": "that app ended without showing a window. Try another app.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
     "secure_field": "passwords, card numbers and codes are for the user to type. Ask them with say to do it in "

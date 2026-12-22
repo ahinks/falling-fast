@@ -28,6 +28,7 @@ use fallingfast_client_core::safety::ConfirmPolicy;
 use crate::assistant::{AssistantHandle, Notify, TookOver, leased_backends};
 use crate::brain::{BrainError, BrainSupervisor};
 use crate::capture::{self, Captures, KnownDisplays, OpenSource};
+use crate::desks::Desks;
 use crate::lease::{Lease, shared_input};
 use crate::platform::{self, App, NoInput};
 use crate::secrets::Secrets;
@@ -63,6 +64,7 @@ pub fn client_config(spec: &SessionSpec, drive_consent: bool) -> ClientConfig {
     // the computer they are one agent (for a brain this app started).
     cfg.shared_acting = true;
     cfg.learned = true;
+    cfg.own_desktop = spec.own_desktop;
     if let Some(target) = &spec.target {
         cfg.scope = CaptureScope::Private {
             display: 1,
@@ -188,9 +190,19 @@ fn start(
             known.clone(),
         ))
     }));
+    let desks = Desks::default();
+    let spawn_desks = desks.clone();
     let consent = Arc::new(Mutex::new(settings.drive_consent));
     let (spawn_lease, spawn_consent) = (lease.clone(), consent.clone());
     let spawn: Spawn = Box::new(move |id, spec| {
+        if spec.own_desktop && backends == Backends::Real {
+            let (stream, made) = spawn_desks.session(id)?;
+            // Whatever the person does is on their own desktop: no takeover.
+            let took_over: TookOver = Arc::new(|| false);
+            let cfg = client_config(spec, false);
+            let handle = AssistantHandle::spawn_notifying(id, cfg, url.clone(), made, notify.clone(), took_over);
+            return Ok((handle, stream));
+        }
         let app = spec.target.as_ref().map(|t| t.binding);
         if spec.mode == Mode::Drive && backends == Backends::Real {
             platform::drive_picked();
@@ -206,13 +218,15 @@ fn start(
         let handle = AssistantHandle::spawn_notifying(id, cfg, url.clone(), made, notify.clone(), took_over);
         Ok((handle, stream))
     });
-    let assistants = crate::ui::Assistants::new(Mode::DryRun, lease, spawn).map_err(|message| Offline {
+    let mut assistants = crate::ui::Assistants::new(Mode::DryRun, lease, spawn).map_err(|message| Offline {
         message,
         opens_settings: false,
         missing_key: false,
     })?;
+    assistants.set_desks(desks.clone());
     let brain = Arc::new(Mutex::new(brain));
     Ok(Started {
+        desks,
         assistants,
         settings_changed: Box::new(move |settings: Settings| {
             *lock(&consent) = settings.drive_consent;
@@ -270,6 +284,7 @@ mod tests {
                 binding: TargetBinding { pid: 7, start_time: 9 },
                 name: "gedit".into(),
             }),
+            own_desktop: false,
         };
         let cfg = client_config(&spec, false);
         assert_eq!(
@@ -288,6 +303,7 @@ mod tests {
             &SessionSpec {
                 mode: Mode::Drive,
                 target: None,
+                own_desktop: false,
             },
             true,
         );

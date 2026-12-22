@@ -20,6 +20,16 @@ Item {
     }
 
     SignalSpy {
+        id: deskToggled
+        target: popover
+        signalName: "ownDesktopToggled"
+    }
+    SignalSpy {
+        id: deskOpened
+        target: popover
+        signalName: "deskOpened"
+    }
+    SignalSpy {
         id: submitted
         target: popover
         signalName: "submitted"
@@ -92,12 +102,18 @@ Item {
 
         function init() {
             submitted.clear();
+            deskToggled.clear();
+            deskOpened.clear();
             stopped.clear();
             closed.clear();
             popover.cards = [];
             popover.refusal = "";
             popover.mode = "dry-run";
             popover.privateMode = false;
+            popover.ownDesktop = false;
+            popover.ownDesktopOffer = "";
+            popover.deskAsked = false;
+            popover.deskView = "";
             looks.reduceMotion = false;
             popover.listening = false;
             popover.companionInside = false;
@@ -250,6 +266,42 @@ Item {
             verify(!findChild(popover, "targetPicker").visible);
             verify(!chip.visible);
             verify(findChild(popover, "caption").text.includes("its own browser tabs"));
+        }
+
+        function test_background_can_have_a_desktop_of_its_own() {
+            const chip = findChild(popover, "ownDesktop");
+            const picker = findChild(popover, "targetPicker");
+            popover.mode = "background";
+            verify(!chip.visible, "not where there is no such thing");
+            popover.ownDesktopOffer = "ready";
+            verify(chip.visible && picker.visible);
+            verify(findChild(popover, "private").visible, "keeping requests needs it");
+            tryVerify(() => picker.width > 150 && chip.width > 60, 1000, "both fit");
+            mouseClick(chip);
+            compare(deskToggled.count, 1);
+            compare(deskToggled.signalArguments[0][0], true);
+            popover.ownDesktop = true;
+            verify(!picker.visible, "no app to choose: it opens its own");
+            verify(!findChild(popover, "private").visible, "all of it is the assistant's");
+            verify(findChild(popover, "caption").text.includes("Yours stays yours"));
+            const view = findChild(popover, "deskView");
+            verify(!view.visible, "nothing runs yet");
+            popover.deskView = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+            tryVerify(() => view.visible && view.height > 100);
+            mouseClick(view);
+            compare(deskOpened.count, 1);
+            popover.mode = "guide";
+            verify(!chip.visible && !view.visible, "Background only");
+        }
+
+        function test_what_a_desktop_of_its_own_needs_is_said_when_asked() {
+            const missing = findChild(popover, "ownDesktopMissing");
+            popover.mode = "background";
+            popover.ownDesktopOffer = "A desktop of its own needs openbox.";
+            verify(!missing.visible, "nobody asked");
+            mouseClick(findChild(popover, "ownDesktop"));
+            verify(missing.visible);
+            compare(missing.text, "A desktop of its own needs openbox.");
         }
 
         function test_every_mode_fits_its_segment() {

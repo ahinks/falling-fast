@@ -80,6 +80,8 @@ pub struct FakeAccessibility {
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub reads: Rc<RefCell<Vec<TargetBinding>>>,
+    /// The app in front, on a desktop of the assistant's own.
+    pub front: Rc<RefCell<Option<(TargetBinding, String)>>>,
 }
 
 impl Accessibility for FakeAccessibility {
@@ -96,6 +98,9 @@ impl Accessibility for FakeAccessibility {
             AxAction::Insert(_) => "ax-insert",
         })
     }
+    fn front(&mut self) -> Option<(TargetBinding, String)> {
+        self.front.borrow().clone()
+    }
 }
 
 /// Records what would be posted and what the agent would hold. `fail_after`
@@ -108,6 +113,8 @@ pub struct FakeInput {
     /// Every release, with what it let go of.
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
+    /// Apps `open` can start, with what it answers.
+    pub apps: Rc<RefCell<HashMap<String, Result<String, String>>>>,
 }
 
 impl Input for FakeInput {
@@ -150,6 +157,10 @@ impl Input for FakeInput {
         let ups = self.held.borrow().let_go_events();
         self.release_with(ups)
     }
+    fn open(&mut self, name: &str) -> Result<String, String> {
+        let known = self.apps.borrow().get(name).cloned();
+        known.unwrap_or_else(|| Err("bad_command: this client cannot open apps or folders yet".into()))
+    }
 }
 
 impl FakeInput {
@@ -185,6 +196,8 @@ pub struct FakeHandles {
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
+    pub front: Rc<RefCell<Option<(TargetBinding, String)>>>,
+    pub apps: Rc<RefCell<HashMap<String, Result<String, String>>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -213,6 +226,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         released: input.released.clone(),
         fail_after: input.fail_after.clone(),
         alive: probe.alive.clone(),
+        front: ax.front.clone(),
+        apps: input.apps.clone(),
     };
     (
         Backends {

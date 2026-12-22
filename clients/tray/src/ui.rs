@@ -32,6 +32,7 @@ use crate::activity::{self, Activity, Source};
 use crate::assistant::{AssistantEvent, AssistantHandle, Notify, Outcome, Said, on_event, stop_everything};
 use crate::capture::{KnownDisplays, SharedCapture};
 use crate::coordinator::{AssistantId, AssistantState, Coordinator, ModeChange, Route};
+use crate::desks::{self, Desks};
 use crate::engines::{self, Dexter, Engines, Layout};
 use crate::lease::{Lease, LeaseDecision};
 use crate::mcp_server::{McpError, McpServer};
@@ -80,6 +81,9 @@ pub struct SessionSpec {
     /// Set for Background, and for any mode in Private: frames come from
     /// this app only (a Private capture scope).
     pub target: Option<Target>,
+    /// Background on a desktop of the assistant's own (desks.rs), which has
+    /// no target: whatever is open there is the assistant's.
+    pub own_desktop: bool,
 }
 
 /// Opens a session for an assistant: its handle and the capture stream it
@@ -334,6 +338,9 @@ pub struct Assistants {
     /// Drive acts through the whole screen's sharing session (Wayland), so
     /// it cannot run in Private mode.
     drive_needs_full_screen: bool,
+    /// Background opens apps on a desktop of its own.
+    own_desktop: bool,
+    desks: Desks,
     /// A task failed since Settings last asked (the pointer server it used
     /// may have gone).
     failed_task: bool,
@@ -371,6 +378,8 @@ impl Assistants {
             voice: Voice::none(),
             awaiting: Vec::new(),
             drive_needs_full_screen: false,
+            own_desktop: false,
+            desks: Desks::default(),
             failed_task: false,
             activity: Activity::default(),
             learned: None,
@@ -425,7 +434,7 @@ impl Assistants {
             return None;
         }
         self.refusal = None;
-        if self.private && self.mode != Mode::Browser && self.target.is_none() {
+        if self.needs_app(self.mode) {
             // Without an app, a Private session would see the whole screen.
             self.refuse_aloud(NO_APP_CHOSEN, aloud);
             return None;
@@ -631,6 +640,33 @@ impl Assistants {
     /// Private mode refuse each other, saying why.
     pub fn set_drive_needs_full_screen(&mut self, on: bool) {
         self.drive_needs_full_screen = on;
+    }
+
+    /// Where the assistants' own desktops are (from the start).
+    pub fn set_desks(&mut self, desks: Desks) {
+        self.desks = desks;
+    }
+
+    /// Background works on a desktop of its own, or on the person's. Off
+    /// closes those desktops, once no task uses them (`settle`).
+    pub fn set_own_desktop(&mut self, on: bool) {
+        self.own_desktop = on;
+        self.reopen_if_idle(self.coordinator.selected());
+        self.settle();
+    }
+
+    pub fn own_desktop(&self) -> bool {
+        self.own_desktop
+    }
+
+    pub fn selected(&self) -> AssistantId {
+        self.coordinator.selected()
+    }
+
+    /// Private without a chosen app would show a session the whole screen.
+    fn needs_app(&self, mode: Mode) -> bool {
+        let own = self.own_desktop && mode == Mode::Background;
+        self.private && mode != Mode::Browser && !own && self.target.is_none()
     }
 
     /// The app for Background and Private sessions.
@@ -1048,9 +1084,11 @@ impl Assistants {
     fn spec_for(&self, id: AssistantId) -> SessionSpec {
         let mode = self.coordinator.assistant(id).map_or(self.mode, |a| a.mode());
         // A browser task sees its own tabs, never the screen or an app on it.
-        let bound = mode == Mode::Background || (self.private && mode != Mode::Browser);
+        let own_desktop = self.own_desktop && mode == Mode::Background;
+        let bound = !own_desktop && (mode == Mode::Background || (self.private && mode != Mode::Browser));
         SessionSpec {
             mode,
+            own_desktop,
             target: if bound { self.target.clone() } else { None },
         }
     }
@@ -1095,6 +1133,7 @@ impl Assistants {
         if let Some(slot) = self.slots.remove(&id) {
             slot.handle.close(&self.lease);
         }
+        self.desks.close(id);
     }
 
     /// An idle assistant whose session no longer fits is reopened now; a
@@ -1115,7 +1154,7 @@ impl Assistants {
     /// session that fits its mode, once the input it needs is free.
     fn start(&mut self, id: AssistantId, request: String, now: f64) {
         let spec = self.spec_for(id);
-        if self.private && spec.mode != Mode::Browser && self.target.is_none() {
+        if self.needs_app(spec.mode) {
             // A request queued before Private was turned on, and no app yet.
             self.fail(id, NO_APP_CHOSEN.into(), now);
             return;
@@ -1196,6 +1235,14 @@ impl Assistants {
                 slot.detail.clear();
                 let said = std::mem::replace(&mut slot.waiting_said, Said::Typed);
                 slot.send(&request, said);
+            }
+        }
+        if !self.own_desktop {
+            for (id, slot) in &self.slots {
+                let working = self.coordinator.assistant(*id).is_some_and(|a| busy(a.state()));
+                if !(working && slot.spec.own_desktop) {
+                    self.desks.close(*id);
+                }
             }
         }
         for slot in self.slots.values() {
@@ -1390,6 +1437,8 @@ pub struct Started {
     /// Qt's screens for a session's start, before its capture opens; the
     /// model keeps them up to date.
     pub displays: KnownDisplays,
+    /// The assistants' own desktops, to look at and to close.
+    pub desks: Desks,
 }
 
 /// Why the assistants did not start, in plain words, and whether Settings
@@ -1455,6 +1504,13 @@ pub mod qobject {
         #[qproperty(QString, refusal, READ, NOTIFY)]
         #[qproperty(QString, mode, READ, NOTIFY)]
         #[qproperty(bool, private_mode, READ, NOTIFY)]
+        /// Background opens apps on a desktop of its own.
+        #[qproperty(bool, own_desktop, READ, NOTIFY)]
+        /// Whether that can be had here (desks.rs `offer`).
+        #[qproperty(QString, own_desktop_offer, READ, NOTIFY)]
+        /// The selected assistant's desktop as an image URL, as of the last
+        /// `look_at_desk`; empty while there is none.
+        #[qproperty(QString, desk_view, READ, NOTIFY)]
         #[qproperty(QString, target_name, READ, NOTIFY)]
         #[qproperty(bool, drive_consent, READ, NOTIFY)]
         #[qproperty(bool, drive_platform, READ, NOTIFY)]
@@ -1483,6 +1539,14 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_private(self: Pin<&mut AssistantsModel>, on: bool);
+
+        #[qinvokable]
+        fn set_own_desktop(self: Pin<&mut AssistantsModel>, on: bool);
+
+        /// Take a new picture for `desk_view`, off the GUI thread. QML asks
+        /// each second while someone looks at it.
+        #[qinvokable]
+        fn look_at_desk(self: Pin<&mut AssistantsModel>);
 
         #[qinvokable]
         fn stop(self: Pin<&mut AssistantsModel>, id: i32);
@@ -1659,6 +1723,12 @@ pub struct AssistantsModelRust {
     refusal: QString,
     mode: QString,
     private_mode: bool,
+    own_desktop: bool,
+    own_desktop_offer: QString,
+    desk_view: QString,
+    desks: Desks,
+    /// A picture of it is being taken.
+    looking: bool,
     target_name: QString,
     drive_consent: bool,
     drive_platform: bool,
@@ -1713,6 +1783,11 @@ impl Default for AssistantsModelRust {
             refusal: QString::default(),
             mode: QString::from(Mode::DryRun.as_str()),
             private_mode: false,
+            own_desktop: false,
+            own_desktop_offer: QString::from(desks::offer().as_str()),
+            desk_view: QString::default(),
+            desks: Desks::default(),
+            looking: false,
             target_name: QString::default(),
             drive_consent: settings.drive_consent,
             drive_platform: platform_flags::drive_enabled_here(),
@@ -1832,6 +1907,7 @@ impl qobject::AssistantsModel {
                         brain_changed,
                         apps,
                         displays,
+                        desks,
                     }) => {
                         assistants.set_screens(model.screens.clone(), model.primary);
                         let speak = model.settings.speak_replies;
@@ -1848,6 +1924,7 @@ impl qobject::AssistantsModel {
                         *displays.lock().unwrap_or_else(PoisonError::into_inner) = model.screens.clone();
                         let mut rust = model.as_mut().rust_mut();
                         rust.displays = Some(displays);
+                        rust.desks = desks;
                         rust.ui = Some(assistants);
                         rust.settings_changed = Some(settings_changed);
                         rust.brain_changed = Some(brain_changed);
@@ -1949,6 +2026,39 @@ impl qobject::AssistantsModel {
             ui.set_private(on);
         }
         self.publish();
+    }
+
+    fn set_own_desktop(mut self: Pin<&mut Self>, on: bool) {
+        // Asked again: what was missing may have been installed since.
+        let offer = QString::from(desks::offer().as_str());
+        if self.own_desktop_offer != offer {
+            self.as_mut().rust_mut().own_desktop_offer = offer;
+            self.as_mut().own_desktop_offer_changed();
+        }
+        let on = on && self.own_desktop_offer.to_string() == "ready";
+        if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
+            ui.set_own_desktop(on);
+        }
+        self.publish();
+    }
+
+    fn look_at_desk(mut self: Pin<&mut Self>) {
+        let Some(id) = self.ui.as_ref().map(Assistants::selected).filter(|_| !self.looking) else {
+            return;
+        };
+        self.as_mut().rust_mut().looking = true;
+        let (desks, qt) = (self.desks.clone(), self.qt_thread());
+        thread::spawn(move || {
+            let view = desks.view(id);
+            let _ = qt.queue(move |mut model| {
+                model.as_mut().rust_mut().looking = false;
+                let view = QString::from(view.as_str());
+                if model.desk_view != view {
+                    model.as_mut().rust_mut().desk_view = view;
+                    model.as_mut().desk_view_changed();
+                }
+            });
+        });
     }
 
     fn stop(mut self: Pin<&mut Self>, id: i32) {
@@ -2330,6 +2440,7 @@ impl qobject::AssistantsModel {
         if let Some(dexter) = &self.dexter {
             lock_dexter(dexter).close();
         }
+        self.desks.quit();
     }
 
     /// A Dexter-1 server the app started goes when nothing uses it: the
@@ -2726,6 +2837,11 @@ impl qobject::AssistantsModel {
         if self.listening != listening {
             self.as_mut().rust_mut().listening = listening;
             self.as_mut().listening_changed();
+        }
+        let own_desktop = self.ui.as_ref().is_some_and(Assistants::own_desktop);
+        if self.own_desktop != own_desktop {
+            self.as_mut().rust_mut().own_desktop = own_desktop;
+            self.as_mut().own_desktop_changed();
         }
         let (cards, (headline, tone), refusal, mode, private, target, next) = match &self.ui {
             Some(ui) => (

@@ -186,6 +186,9 @@ Window {
         cards: JSON.parse(backend.cards || "[]")
         mode: backend.mode
         privateMode: backend.privateMode
+        ownDesktop: backend.ownDesktop
+        ownDesktopOffer: backend.ownDesktopOffer
+        deskView: backend.deskView
         targetName: backend.targetName
         driveConsent: backend.driveConsent
         drivePlatform: backend.drivePlatform
@@ -208,6 +211,8 @@ Window {
         onDriveLockedPicked: backend.driveLocked()
         onDriveConsentGiven: backend.giveDriveConsent()
         onPrivateToggled: on => backend.setPrivate(on)
+        onOwnDesktopToggled: on => backend.setOwnDesktop(on)
+        onDeskOpened: deskWindow.show()
         onChooseTarget: backend.listApps()
         onStopRequested: aid => backend.stop(aid)
         onCloseRequested: aid => backend.close(aid)
@@ -226,6 +231,38 @@ Window {
             z: -1
             anchors.fill: parent
         }
+    }
+
+    // The assistant's own desktop, to watch. It takes no input: what is
+    // clicked here goes nowhere.
+    Window {
+        id: deskWindow
+        title: "Falling Fast: its desktop"
+        width: 960
+        height: 600
+        color: "black"
+
+        Image {
+            anchors.fill: parent
+            source: deskWindow.visible ? backend.deskView : ""
+            retainWhileLoading: true
+            asynchronous: true
+            mipmap: true
+            fillMode: Image.PreserveAspectFit
+            Accessible.role: Accessible.Graphic
+            Accessible.name: "The desktop the assistant works on"
+        }
+    }
+
+    // A picture of it each second, only while someone looks.
+    Timer {
+        interval: 1000
+        repeat: true
+        triggeredOnStart: true
+        running: backend.ownDesktop && (deskWindow.visible || (popoverWindow.visible && backend.mode === "background"))
+        onTriggered: backend.lookAtDesk()
+        onRunningChanged: if (!backend.ownDesktop)
+            deskWindow.close()
     }
 
     // Settings: the same glass as the popover, its own window. Its content

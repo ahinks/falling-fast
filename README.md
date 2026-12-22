@@ -75,7 +75,7 @@ To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
 
 **Talk or type**
 - **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#decision-and-speech-models). Replies can be read aloud by your desktop's own voice.
-- **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use the mouse and keyboard at a time.
+- **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use your mouse and keyboard at a time.
 - **Change your mind while it works.** Say "actually, the blue one" or "use Firefox instead". It reads that before its next step and drops what it had planned. In the browser panel, type it and press **Add**.
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model.
 - **Saved workflows.** Save steps you repeat and run them by name, again without the main model.
@@ -117,6 +117,22 @@ The picture below shows the real panel with example pages and a scripted model. 
 
 <p align="center">
   <img src="assets/falling-fast-browser.png" alt="Someone writes in their own tab while the Falling Fast side panel shows two tasks, and a live picture of another tab where it compared prices." width="860">
+</p>
+
+**Works in other apps on a desktop of its own (Linux)**
+- **Your screen stays yours.** Pick **Background**, turn on **Own desktop**, and it opens apps on a separate desktop that you do not see. Your mouse, your focus and your windows are left alone.
+- **Watch it when you want.** The popover shows a small live picture. Click it for a large one.
+- **Several at once.** Each assistant gets its own desktop, so nobody waits for the mouse.
+- **What it is not.** It is not a sandbox: apps there use your files. Turning it off closes its apps, saved or not. An app that allows one copy, like your open browser, cannot open there too.
+
+It is new and off until you turn it on. We tested it with a small test app, not yet with everyday apps on a real computer. It needs two small packages. [How to turn it on](docs/manual.md#a-desktop-of-its-own-linux)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-desktop-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-desktop-light.png">
+    <img src="assets/falling-fast-desktop-light.png" alt="The Falling Fast popover with Own desktop on. A small live picture shows a text editor where it types a packing list." width="600">
+  </picture>
 </p>
 
 **Any AI, including your own**
@@ -228,7 +244,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 |---|---|
 | **Dry run** | Plans and shows every step. Clicks nothing |
 | **Guide** | Explains, points and draws on the screen. Never acts |
-| **Background** | Works inside the app you chose. Your mouse stays yours |
+| **Background** | Works inside the app you chose, or on a desktop of its own (Linux). Your mouse stays yours |
 | **Browser** | Works in tabs of its own in your browser. Your mouse stays yours. Needs the [extension](clients/browser/README.md) |
 | **Drive** | Uses your real mouse and keyboard. **Locked for now** |
 
@@ -299,7 +315,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - **[Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B)** by Steelman Labs (Apache 2.0). Optional, downloaded only when you ask.
 - **[Paraglide](https://github.com/priyanshusaini105/paraglide)** showed that repeating what worked before is worth it. Our version is written from scratch.
 - **OpenDive, OpenSky** and the other projects above, for ideas and for publishing how they measure.
-- **[openSkydive](https://github.com/ThinkFlowLab/openSkydive), [Kelpie](https://github.com/HenriGrimm/Kelpie), [Hush](https://github.com/OgnjenAdzic28/hush)** and other projects from a wider search in December 2026, for ideas such as changing course while a task runs. No code of theirs is in here.
+- **[openSkydive](https://github.com/ThinkFlowLab/openSkydive), [Kelpie](https://github.com/HenriGrimm/Kelpie), [Hush](https://github.com/OgnjenAdzic28/hush)** and other projects from a wider search in December 2026, for ideas such as changing course while a task runs and a separate desktop for the assistant. No code of theirs is in here.
 
 ## License
 
