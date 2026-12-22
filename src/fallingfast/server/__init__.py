@@ -90,7 +90,7 @@ NOT_TAKEN = {
     "busy": "all its helpers in the browser are busy: wait for one of your tasks to end",
     "failed": "the browser could not open a tab for this task",
 }
-BROWSER_WAIT_S = 70  # the extension looks for the brain each minute
+BROWSER_WAIT_S = 70  # time to open the browser; without its bridge the extension tries each minute
 BROWSER_SAY_S = 3  # that long before asking the user to open it
 OPEN_BROWSER = "Your browser is not connected yet. Open it, and I will start there."
 NO_BROWSER = "Your browser did not connect. Open it, and check that the Falling Fast extension is on."

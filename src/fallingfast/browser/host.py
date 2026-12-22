@@ -3,9 +3,9 @@
 Chrome, Edge and Firefox talk to it over stdin and stdout (native messaging:
 4 bytes of length in the machine's byte order, then JSON). It holds no keys
 and decides nothing: `{"t": text}` and `{"b": base64}` from the extension go
-to the brain as text and binary frames, and the other way round. It tells the
-extension `{"state": "offline"}` when no brain runs, and ends when either side
-does. Only the extension ids in install.EXTENSIONS are let in: the browser
+to the brain as text and binary frames, and the other way round. When no brain
+runs it tells the extension `{"state": "offline"}` and waits for one, which costs
+less than starting this program again and again. It ends when either side does. Only the extension ids in install.EXTENSIONS are let in: the browser
 checks that too, this is the second lock.
 """
 
@@ -26,6 +26,7 @@ from .channel import BROWSER_OP, MAX_FRAME, pack, read
 from .install import EXTENSIONS
 
 LENGTH = struct.Struct("@I")
+LOOK_S = 1.0  # between two looks for a brain that is not running
 MAX_MESSAGE = MAX_FRAME * 4 // 3 + 1024  # one binary frame as base64
 
 
@@ -92,16 +93,14 @@ def ports() -> list[int]:
     return list(range(8765, 8776))
 
 
-async def bridge(stdin, stdout, places: list[int]) -> int:
-    conn = None
+async def find(places: list[int]):
     for port in places:
         if conn := await attach(port):
-            break
-    if conn is None:
-        write_message(stdout, {"state": "offline"})
-        return 1
-    reader, writer = conn
-    write_message(stdout, {"state": "ready"})
+            return conn
+    return None
+
+
+async def bridge(stdin, stdout, places: list[int]) -> int:
     loop, inbox = asyncio.get_running_loop(), asyncio.Queue(maxsize=8)
 
     def pump() -> None:
@@ -120,6 +119,26 @@ async def bridge(stdin, stdout, places: list[int]) -> int:
                 return
 
     threading.Thread(target=pump, daemon=True).start()
+
+    async def closed(seconds: float) -> bool:
+        """Did the browser go within that time? What it says meanwhile is for nobody."""
+        try:
+            async with asyncio.timeout(seconds):
+                while await inbox.get() is not None:
+                    pass
+            return True
+        except TimeoutError:
+            return False
+
+    told = False
+    while (conn := await find(places)) is None:
+        if not told:
+            write_message(stdout, {"state": "offline"})
+            told = True
+        if await closed(LOOK_S):
+            return 1
+    reader, writer = conn
+    write_message(stdout, {"state": "ready"})
 
     async def to_brain() -> None:
         while (msg := await inbox.get()) is not None:

@@ -31,7 +31,8 @@ were not handed over are out of reach.
 **From the tray.** Browser is one of the tray's modes. The brain gives the
 request to a helper in the browser and shows what it says, asks and used on the
 tray's own card. Nothing of the screen is captured for it. The extension stays
-connected with its panel closed and looks for the brain each minute.
+connected with its panel closed. When Falling Fast is not running, the bridge
+waits and looks for it each second.
 
 Other AIs (a director such as Claude Code) can hand it work through MCP, once the
 user allows that in the panel.
@@ -115,8 +116,8 @@ asks the extension with `handover.request`. The extension answers from the helpe
 that has a tab ready, and the brain starts the task there like any MCP task: not
 as the user, so it is never learned and never repeated without the model. The
 switch is the user's and lives in the extension, not in the brain, so no other
-program can turn it on. With it on, the extension reconnects by itself, once a
-minute at most, so it works with the panel closed.
+program can turn it on. With it on, the extension reconnects by itself, so it
+works with the panel closed.
 
 Known limits: Chrome and Edge show a "started debugging this browser" bar while
 it works. In Firefox the clicks and keys are made by a script, so some sites

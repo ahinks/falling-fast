@@ -60,7 +60,8 @@ if (process.env.BENCH) {
   env.FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL = `http://127.0.0.1:${model.address().port}/v1`;
 }
 const owner = randomBytes(32).toString("hex"); // the tray hands the brain it starts such a token
-const brain = spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", process.env.BENCH ? "openai-compatible:stand-in" : "fake:test", "--decider", "local", "--runs-dir", runs], { env: { ...env, FALLINGFAST_OWNER_TOKEN: owner }, stdio: ["ignore", "ignore", "pipe"] });
+const startBrain = () => spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", process.env.BENCH ? "openai-compatible:stand-in" : "fake:test", "--decider", "local", "--runs-dir", runs], { env: { ...env, FALLINGFAST_OWNER_TOKEN: owner }, stdio: ["ignore", "ignore", "pipe"] });
+let brain = startBrain();
 let brainLog = "";
 brain.stderr.on("data", (d) => (brainLog += d));
 
@@ -361,6 +362,21 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     tray.close();
     await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
     await until("closed", async () => (await pills()).length < 2);
+  },
+  async "connects by itself when Falling Fast comes back"() {
+    const link = () => panel.evaluate(() => document.querySelector("#status").textContent);
+    const gone = new Promise((r) => brain.once("exit", r));
+    brain.kill();
+    await gone;
+    await until("told", async () => (await link()) === "Not running");
+    await new Promise((r) => setTimeout(r, 2500)); // the bridge that waits is there
+    assert.equal(await link(), "Not running");
+    brain = startBrain();
+    brain.stderr.on("data", (d) => (brainLog += d));
+    await until("ready again", async () => (await link()) === "Ready");
+    await start([`open "${at("prices")}"`, 'done "back"']);
+    await finished();
+    assert.match((await said()).at(-1), /^done: back/);
   },
   async "works in an open tab you hand over, and leaves it open"() {
     const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));

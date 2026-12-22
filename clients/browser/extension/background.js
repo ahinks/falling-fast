@@ -32,6 +32,8 @@ const input = FIREFOX ? new ScriptInput(inPage) : new DebuggerInput(
 // the browser closes, and read back before anything else happens.
 const loaded = (async () => {
   Object.assign(settings, await chrome.storage.local.get(settings));
+  // Your tab, before you switch to another: a tab a page opens must go behind it.
+  for (const t of await chrome.tabs.query({ active: true })) if (!front.has(t.windowId)) front.set(t.windowId, [t.id]);
   const { kept } = await chrome.storage.session.get("kept");
   for (const k of kept?.helpers || []) {
     const { s } = helper(k.n);
@@ -170,10 +172,12 @@ async function takeOver(asked, { request_id, text, sender, again }) {
   setTimeout(() => { h.s.promised = false; }, 20000);
   if (!(await h.host(request_id, text, from))) { h.s.promised = false; no("failed"); }
 }
-// With either allowed, it stays connected while the panel is closed, and looks
-// again each minute for a Falling Fast that was not running.
+// With either allowed, it stays connected while the panel is closed. The bridge
+// waits for a Falling Fast that is not running; the alarm is for when there is
+// no bridge, or the browser put this page to sleep.
 const outside = () => settings.guests || settings.tray;
-const stayReady = () => outside() && helpers.every((h) => !["ready", "connecting"].includes(h.s.link)) && chosen.start();
+const wanted = () => outside() || panels.size > 0;
+const stayReady = () => wanted() && !helpers.some((h) => h.live()) && chosen.start();
 async function watchForGuests() {
   if (outside()) await chrome.alarms.create("ready", { periodInMinutes: 1 });
   else await chrome.alarms.clear("ready");
@@ -229,6 +233,7 @@ function helper(n) {
     p.onDisconnect.addListener(() => {
       const why = chrome.runtime.lastError?.message || p.error?.message || "";
       if (port !== p) return;
+      if (s.link === "ready") sleep(1000).then(stayReady); // it may be starting again
       port = null;
       turn++;
       if (s.link !== "offline") s.link = /not found|forbidden|no such native/i.test(why) ? "missing" : "offline";
@@ -580,7 +585,8 @@ function helper(n) {
 
   async function ready() {
     if (!port) connect();
-    for (let i = 0; i < 100 && s.link === "connecting"; i++) await sleep(50);
+    // The bridge looks each second: one that was opened just now is there soon.
+    for (let i = 0; i < (s.link === "connecting" ? 100 : 30) && port && s.link !== "ready"; i++) await sleep(50);
     return s.link === "ready";
   }
   async function host(request_id, text, from) { // a task from outside: a tab and a look at it, then the brain starts it
@@ -616,13 +622,17 @@ function helper(n) {
   async function end() { // the user is done with this helper
     await closeMine();
     for (const id of [...s.tabs.keys()]) release(id);
+    leave();
+  }
+  function leave() {
     const p = port;
     port = null;
     p?.disconnect();
   }
   const start = () => { if (!port) connect(); };
+  const live = () => !!port;
 
-  const me = { n, s, busy, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, pageEvent };
+  const me = { n, s, busy, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, leave, live, pageEvent };
   helpers.push(me);
   helpers.sort((a, b) => a.n - b.n);
   return me;
@@ -679,7 +689,10 @@ const actions = {
 chrome.runtime.onConnect.addListener(async (p) => {
   if (p.name !== "panel" || !p.sender?.url?.startsWith(chrome.runtime.getURL("panel.html"))) return; // never a web page
   panels.add(p);
-  p.onDisconnect.addListener(() => panels.delete(p));
+  p.onDisconnect.addListener(() => {
+    panels.delete(p);
+    if (!wanted()) for (const h of helpers) if (h.s.link === "offline") h.leave(); // nobody waits for it any more
+  });
   p.onMessage.addListener(async (m) => { await loaded; await actions[m.do]?.(m, helpers.find((h) => h.n === m.n) || chosen); show(); });
   await loaded;
   chosen.start();

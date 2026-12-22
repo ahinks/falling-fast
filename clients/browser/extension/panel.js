@@ -7,7 +7,7 @@ let state = null, mineOpen = false;
 
 const HELP = {
   missing: () => [el("h2", { textContent: "One step to connect" }), el("p", { textContent: "Run this once in a terminal, then try again:" }), el("code", { textContent: "fallingfast browser install" }), retry()],
-  offline: () => [el("h2", { textContent: "Falling Fast is not running" }), el("p", { textContent: "Open Falling Fast on this computer, then try again. The extension uses the model and settings you chose there." }), retry()],
+  offline: () => [el("h2", { textContent: "Falling Fast is not running" }), el("p", { textContent: "Open Falling Fast on this computer and this connects by itself. It uses the model and settings you chose there." })],
 };
 const retry = () => el("button", { textContent: "Try again", onclick: () => tell("retry") });
 

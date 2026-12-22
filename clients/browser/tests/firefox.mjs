@@ -3,6 +3,7 @@
 //   node clients/browser/tests/firefox.mjs     (FIREFOX=/path/to/firefox, PYTHON=...)
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
+import { createHmac, randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +37,9 @@ execFileSync(python, [join(root, "clients/browser/build.py"), join(home, "dist")
 writeFileSync(scriptFile, 'done "nothing"\n');
 const prefs = { "marionette.port": wire, "extensions.webextensions.uuids": JSON.stringify({ [ID]: UUID }), "extensions.background.idle.timeout": 1500, "browser.shell.checkDefaultBrowser": false, "datareporting.policy.dataSubmissionEnabled": false, "app.update.disabledForTesting": true, "browser.startup.page": 0, "network.captive-portal-service.enabled": false, "network.connectivity-service.enabled": false };
 writeFileSync(join(profile, "user.js"), Object.entries(prefs).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("\n"));
-const brain = spawn(python, ["-m", "fallingfast", "serve", "--port", String(port), "--provider", "fake:test", "--decider", "local", "--runs-dir", join(home, "runs")], { env, stdio: "ignore" });
+const owner = randomBytes(32).toString("hex"); // the tray hands the brain it starts such a token
+const startBrain = () => spawn(python, ["-m", "fallingfast", "serve", "--port", String(port), "--provider", "fake:test", "--decider", "local", "--runs-dir", join(home, "runs")], { env: { ...env, FALLINGFAST_OWNER_TOKEN: owner }, stdio: "ignore" });
+let brain = startBrain();
 const fox = spawn(process.env.FIREFOX || "firefox", ["--marionette", "--profile", profile, "--no-remote", "about:blank"], { env, stdio: "ignore" });
 
 // ---- Marionette: `length:[0, id, command, args]` and back
@@ -135,6 +138,7 @@ const tests = {
     await start([`open "${at("links")}"`, "press #1", "press #1", 'done "followed"']);
     await until("finished", state("Start"));
     assert.match(await js(`return document.querySelector("#tabs li.current").textContent`), /map/);
+    assert.equal(await front(), at("yours")); // the tab the page opened went behind it
   },
   async "is still there after a pause"() { // Firefox puts idle background pages to sleep
     await sleep(4000);
@@ -142,6 +146,33 @@ const tests = {
     await start([`open "${at("form")}"\nwait 5000`, 'done "awake"']); // nor does it fall asleep at work
     await until("finished", state("Start"));
     assert.match((await said()).at(-1), /^done: awake/);
+  },
+  async "takes tasks from the tray, with its panel closed and after a restart"() {
+    const gone = new Promise((r) => brain.once("exit", r));
+    brain.kill();
+    await gone;
+    await until("told", `return document.querySelector("#status").textContent === "Not running"`);
+    await call("WebDriver:CloseWindow");
+    await go(you);
+    await sleep(4000); // longer than Firefox lets an idle background page live here
+    brain = startBrain();
+    let tray;
+    for (let i = 0; !tray && i < 200; i++) {
+      tray = await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${port}/v1/session`); w.onopen = () => r(w); w.onerror = () => r(null); });
+      if (!tray) await sleep(50);
+    }
+    const got = [], nonce = randomBytes(32).toString("hex");
+    const send = (type, data) => tray.send(JSON.stringify({ type, id: randomBytes(8).toString("hex"), ts: 1, data }));
+    tray.onmessage = (m) => { const e = JSON.parse(m.data); got.push(e); };
+    send("session.create", { client: "fallingfast-tray/0.1", modes: ["dry-run", "browser"], mode: "browser", owner_nonce: nonce, owner_proof: createHmac("sha256", owner).update("fallingfast owner app\n" + nonce).digest("hex") });
+    writeFileSync(scriptFile, `open "${at("form")}"\n---\ndone "from the tray"\n`);
+    send("input.text.append", { text: "open the form" });
+    const t0 = Date.now();
+    let over;
+    while (!(over = got.find((e) => e.type === "task.updated" && e.data.state !== "active"))) { assert.ok(Date.now() - t0 < 10000, `no end: ${JSON.stringify(got).slice(0, 600)}`); await sleep(50); }
+    tray.close();
+    assert.deepEqual([over.data.state, over.data.notes.at(-1)], ["done", "from the tray"]);
+    assert.equal(await front(), at("yours"));
   },
 };
 process.on('exit', () => { fox.kill(); brain.kill(); });

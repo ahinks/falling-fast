@@ -286,7 +286,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Finish the real desktop checklist on KDE and Windows, then unlock Drive
 - [ ] Sign the Windows installer and publish a first release
 - [ ] Measure real token use and cost, voice and text
-- [ ] Browser extension: store packages, and starting a browser task from the tray
+- [ ] Browser extension: store packages
 - [ ] Measure how often a local model needs the stronger one, on real tasks
 
 ## Credits

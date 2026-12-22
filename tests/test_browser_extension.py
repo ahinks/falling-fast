@@ -100,6 +100,54 @@ def test_install_writes_only_for_browsers_in_use_and_remove_undoes_it(tmp_path, 
     assert not program.exists() and not list(tmp_path.rglob("*.fallingfast.json"))
 
 
+def test_the_bridge_waits_for_a_brain_and_ends_with_the_browser(monkeypatch):
+    looks, sent = [], []
+
+    async def attach(port):
+        looks.append(port)
+        return None if len(looks) < 3 else (asyncio.StreamReader(), Writer())
+
+    class Writer:
+        def write(self, data):
+            sent.append(data)
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(host, "attach", attach)
+    monkeypatch.setattr(host, "LOOK_S", 0.01)
+
+    def run(until_ready):
+        there, browser = os.pipe()  # what the browser sends
+        out = io.BytesIO()
+        with os.fdopen(there, "rb") as stdin, os.fdopen(browser, "wb") as says:
+
+            async def go():
+                task = asyncio.create_task(host.bridge(stdin, out, [1]))
+                host.write_message(says, {"t": "too early"})  # nobody is there to hear it
+                async with asyncio.timeout(10):
+                    while until_ready and b"ready" not in out.getvalue():
+                        await asyncio.sleep(0.01)
+                    if until_ready:
+                        host.write_message(says, {"t": "hello"})
+                    else:
+                        await asyncio.sleep(0.05)
+                    says.close()
+                    return await task
+
+            code = asyncio.run(go())
+        out.seek(0)
+        return code, list(iter(lambda: host.read_message(out), None))
+
+    assert run(True) == (0, [{"state": "offline"}, {"state": "ready"}])  # says so once
+    assert sent == [channel.pack("hello")]
+    monkeypatch.setattr(host, "attach", lambda port: asyncio.sleep(0))
+    assert run(False) == (1, [{"state": "offline"}])
+
+
 def test_page_text_is_bounded_and_cannot_be_a_wrong_type():
     page = parse_page(
         {"url": "https://a.example/", "title": "T", "text": "x" * (MAX_PAGE_TEXT + 50), "more": False, "picture": False}
