@@ -226,6 +226,7 @@ move X Y            click X Y [left|right|middle] [xN]     double X Y
 drag X1 Y1 X2 Y2    scroll X Y DX DY                        type "text"
 press KEY[+KEY]     hold KEY | release KEY                  wait MS
 hold mouse [left|right|middle] | release mouse
+until "Download complete" 300   until gone "Loading" 30   until change 60   (wait for the screen, seconds)
 inspect X Y W H     say "short spoken reply"                done "summary"
 task add "..." | task activate ID | task done ID | note "..."
 point "Click the \"Apply\" button"   (pointer lane, when configured)
@@ -238,6 +239,8 @@ circle X Y R        arrow X1 Y1 X2 Y2   highlight X Y W H    clear   (ink on the
 ```
 
 **Words while a task runs.** Requests that change the running task go to it instead of waiting in line: ones that start with "actually", "no", "not", "don't", "wait", "instead", "make it", "make that", "I meant" or "change that", or end with "instead". The task finishes the line it is on, drops the rest and plans again with your words. A step that was asking you closes without a Yes. "Meanwhile" and "also" still start another assistant, and anything else runs afterwards. In the browser panel everything you add goes to the running task. Over the protocol it is `input.text.append` with `add: true`.
+
+**Waiting.** `until` waits inside the brain, with no model call, by reading the app's elements, the page's text or the picture as they arrive. A wait is at most 600 seconds, six in one task, and does not count toward the task's time limit. Stop and new words end it at once. If the words do not come, the lines after it do not run and the model looks again. In a session that has only pictures, `until change` is the one that works.
 
 **Instant commands.** These requests skip the model: the brain matches them first and sends the lines above through the same safety gate and mode.
 

@@ -182,6 +182,7 @@ Every request shows what it used: model calls, tokens, screenshots, time, and th
 What keeps it low:
 - **Set a daily limit** in Settings. At the limit a task pauses and asks before it spends more. It counts only the costs your provider reports.
 - **Claude models read the standing instructions from the cache**, and skip the hidden thinking step where the model allows it.
+- **Waiting is free.** For a download, a build or a slow page, the model says what to wait for once. Falling Fast watches for it by itself, up to ten minutes, with no model calls in between.
 - **No repeat checks.** When the screen has not changed since the last "is it done?" check, that answer is used again. In Linux browsers and GTK apps, clicking into or typing one line in an ordinary text field is checked on your computer, without a model. KDE and Windows apps do not say which fields hold one line, so those still ask.
 
 <p align="center">
