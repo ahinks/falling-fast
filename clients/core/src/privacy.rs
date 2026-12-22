@@ -148,6 +148,10 @@ pub fn plan_capture(
 /// Answers whether a pid is still the same process.
 pub trait ProcessProbe {
     fn start_time(&self, pid: u32) -> Option<u64>;
+    /// The user's screen is locked. False when the system can not say.
+    fn screen_locked(&self) -> bool {
+        false
+    }
 }
 
 /// Checks every frame before it is sent. In Private mode the first frame from
@@ -271,11 +275,29 @@ const CONTENT: [&str; 2] = ["text", "image"];
 /// 150 (`truncated` when more). Nodes of other processes, secure fields and
 /// their subtrees, and nodes whose centre is outside the frame are dropped.
 pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) -> (Vec<AxElement>, bool) {
-    type Found<'a> = Vec<(u8, &'a AxNode, Option<String>)>;
+    let (table, _, truncated) = element_table_with_windows(roots, binding, frame);
+    (table, truncated)
+}
+
+/// [`element_table`] with, for each row, the title of the window it is in
+/// (of its tree's root where no window is around it).
+pub fn element_table_with_windows(
+    roots: &[AxNode],
+    binding: TargetBinding,
+    frame: [u32; 2],
+) -> (Vec<AxElement>, Vec<Option<String>>, bool) {
+    type Found<'a> = Vec<(u8, &'a AxNode, Option<String>, Option<&'a str>)>;
     let mut found: Found = Vec::new();
     /// `dialog`: the text of the innermost dialog `n` sits in. A dialog with
     /// no text keeps the one around it: the field is never dropped.
-    fn walk<'a>(n: &'a AxNode, binding: TargetBinding, frame: [u32; 2], dialog: Option<&str>, out: &mut Found<'a>) {
+    fn walk<'a>(
+        n: &'a AxNode,
+        binding: TargetBinding,
+        frame: [u32; 2],
+        dialog: Option<&str>,
+        window: Option<&'a str>,
+        out: &mut Found<'a>,
+    ) {
         if n.secure || n.owner != Some(binding) {
             return; // the whole subtree
         }
@@ -289,24 +311,30 @@ pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) 
             None
         };
         if let (Some(g), true) = (group, inside) {
-            out.push((g, n, dialog.map(str::to_string)));
+            out.push((g, n, dialog.map(str::to_string), window));
         }
         let own = n.dialog.then(|| dialog_text(n, binding)).filter(|t| !t.is_empty());
         let inner = own.as_deref().or(dialog);
+        let window = if n.role == "window" { n.title.as_deref() } else { window };
         for c in &n.children {
-            walk(c, binding, frame, inner, out);
+            walk(c, binding, frame, inner, window, out);
         }
     }
     for r in roots {
-        walk(r, binding, frame, None, &mut found);
+        walk(r, binding, frame, None, r.title.as_deref(), &mut found);
     }
-    found.sort_by_key(|(g, n, _)| (*g, n.rect[1], n.rect[0]));
+    found.sort_by_key(|(g, n, _, _)| (*g, n.rect[1], n.rect[0]));
     let truncated = found.len() > MAX_ELEMENTS;
+    let windows = found
+        .iter()
+        .take(MAX_ELEMENTS)
+        .map(|f| f.3.map(str::to_string))
+        .collect();
     let table = found
         .into_iter()
         .take(MAX_ELEMENTS)
         .enumerate()
-        .map(|(i, (_, n, dialog))| AxElement {
+        .map(|(i, (_, n, dialog, _))| AxElement {
             n: Some(i as u32 + 1),
             role: n.role.clone(),
             title: n.title.clone(),
@@ -323,7 +351,7 @@ pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) 
             h: n.rect[3],
         })
         .collect();
-    (table, truncated)
+    (table, windows, truncated)
 }
 
 /// `client.state.frontmost_app`: the target's name when it is frontmost, else

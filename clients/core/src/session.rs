@@ -155,7 +155,8 @@ pub struct Client<T: Transport> {
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
-    tables: VecDeque<(String, Vec<AxElement>)>,
+    /// The last tables sent: id, rows, and the window of each row.
+    tables: VecDeque<(String, Vec<AxElement>, Vec<Option<String>>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
     table_serial: u32,
     arbiter: InputArbiter,
@@ -459,6 +460,10 @@ impl<T: Transport> Client<T> {
         if self.stopped || self.cfg.mode == Mode::Browser || self.guard.tripped().is_some() {
             return Ok(false); // the task is in the browser: nothing of the screen is for it
         }
+        if !self.own_desktop() && self.b.probe.screen_locked() {
+            self.log.push("no frame: the screen is locked".into());
+            return Ok(false);
+        }
         // Live layout first (#748): bounds, windows and input must agree
         // with the OS right now, not with startup coordinates.
         self.b.capture.refresh();
@@ -520,9 +525,9 @@ impl<T: Transport> Client<T> {
 
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
         let tree = self.b.ax.tree(target, region, size)?;
-        let (elements, truncated) = privacy::element_table(&tree, target, size);
+        let (elements, windows, truncated) = privacy::element_table_with_windows(&tree, target, size);
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
-            && let Some((table, _)) = self.tables.back()
+            && let Some((table, ..)) = self.tables.back()
         {
             let table = table.clone();
             return self.send(
@@ -539,7 +544,7 @@ impl<T: Transport> Client<T> {
         }
         self.table_serial += 1;
         let table = format!("t{}", self.table_serial);
-        self.tables.push_back((table.clone(), elements.clone()));
+        self.tables.push_back((table.clone(), elements.clone(), windows));
         while self.tables.len() > KEEP_TABLES {
             self.tables.pop_front();
         }
@@ -760,6 +765,11 @@ impl<T: Transport> Client<T> {
         let target = self.binding();
         let bound = target.is_some() || self.own_desktop();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, bound)?;
+        // Letting go of a key stays possible; a desktop of our own has no lock.
+        let letting_go = matches!(line, Line::Release { .. });
+        if !letting_go && !self.own_desktop() && self.b.probe.screen_locked() {
+            return Err("bad_command: The screen is locked.".into());
+        }
         if line.is_element() {
             return self.run_element(c, &line);
         }
@@ -881,12 +891,14 @@ impl<T: Transport> Client<T> {
         if n != r.n {
             return Err("bad_command: element id differs from the table reference".into());
         }
-        let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table).ok_or("stale_target")?;
-        let el = table.iter().find(|e| e.n == Some(n)).cloned().ok_or("stale_target")?;
-        // Re-read: the element must still be there with the same role, name and frame.
+        let (_, table, windows) = self.tables.iter().find(|(t, ..)| *t == r.table).ok_or("stale_target")?;
+        let row = table.iter().position(|e| e.n == Some(n)).ok_or("stale_target")?;
+        let el = table[row].clone();
+        // Re-read: the element must still be there with the same role, name and frame,
+        // or have only moved (`moved`).
         let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
         let tree = self.b.ax.tree(target, m.region, m.frame)?;
-        let (now, _) = privacy::element_table(&tree, target, m.frame);
+        let (now, now_windows, _) = privacy::element_table_with_windows(&tree, target, m.frame);
         let same = |e: &AxElement| {
             e.role == el.role
                 && (
@@ -905,7 +917,12 @@ impl<T: Transport> Client<T> {
                 && (e.w - el.w).abs() <= 1
                 && (e.h - el.h).abs() <= 1
         };
-        let current = now.into_iter().find(same).ok_or("stale_target")?;
+        let current = now
+            .iter()
+            .find(|e| same(e))
+            .or_else(|| moved((table, windows), row, (&now, &now_windows)))
+            .cloned()
+            .ok_or("stale_target")?;
         let action = match line {
             Line::PressElement { .. } => AxAction::Press,
             Line::FocusElement { .. } => AxAction::Focus,
@@ -1004,6 +1021,39 @@ impl<T: Transport> Drop for Client<T> {
     fn drop(&mut self) {
         let _ = self.release_input();
     }
+}
+
+/// The element of row `row` after a shift of the layout: the one row of the
+/// new table that equals it in all but place, in the same window, when it was
+/// also the only such row before. None for an unnamed element and for a table
+/// cut short, where another of its name may be out of sight.
+fn moved<'a>(
+    old: (&[AxElement], &[Option<String>]),
+    row: usize,
+    new: (&'a [AxElement], &[Option<String>]),
+) -> Option<&'a AxElement> {
+    let placeless = |e: &AxElement| AxElement {
+        n: None,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        ..e.clone()
+    };
+    let want = placeless(&old.0[row]);
+    if (want.title.is_none() && want.label.is_none())
+        || old.0.len() >= privacy::MAX_ELEMENTS
+        || new.0.len() >= privacy::MAX_ELEMENTS
+    {
+        return None;
+    }
+    let only = |table: &[AxElement]| {
+        let mut hits = (0..table.len()).filter(|&i| placeless(&table[i]) == want);
+        hits.next().filter(|_| hits.next().is_none())
+    };
+    only(old.0)?;
+    let at = only(new.0)?;
+    (new.1[at] == old.1[row]).then(|| &new.0[at])
 }
 
 #[cfg(test)]

@@ -83,3 +83,10 @@ def test_only_background_and_only_with_the_capability(monkeypatch):
             assert not s.own_desktop and not s.reads_elements
 
     asyncio.run(run())
+
+
+def test_the_linux_prompt_says_how_a_terminal_copies_and_pastes():
+    # Ctrl+C in a terminal stops the program there.
+    prompt = system_prompt(platform="linux", app_client=True)
+    assert "in a terminal they are ctrl+shift+c and ctrl+shift+v" in prompt
+    assert "ctrl+shift+v" not in system_prompt(platform="windows", app_client=True)

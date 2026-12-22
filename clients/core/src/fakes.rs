@@ -177,9 +177,14 @@ impl FakeInput {
 #[derive(Default, Clone)]
 pub struct FakeProbe {
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
+    pub locked: Rc<RefCell<bool>>,
 }
 
 impl ProcessProbe for FakeProbe {
+    fn screen_locked(&self) -> bool {
+        *self.locked.borrow()
+    }
+
     fn start_time(&self, pid: u32) -> Option<u64> {
         self.alive.borrow().get(&pid).copied()
     }
@@ -196,6 +201,7 @@ pub struct FakeHandles {
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
+    pub locked: Rc<RefCell<bool>>,
     pub front: Rc<RefCell<Option<(TargetBinding, String)>>>,
     pub apps: Rc<RefCell<HashMap<String, Result<String, String>>>>,
 }
@@ -226,6 +232,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         released: input.released.clone(),
         fail_after: input.fail_after.clone(),
         alive: probe.alive.clone(),
+        locked: probe.locked.clone(),
         front: ax.front.clone(),
         apps: input.apps.clone(),
     };

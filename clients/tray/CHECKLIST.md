@@ -57,7 +57,9 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 ## 5. Background, Private and three assistants (15 minutes)
 
 - [ ] Private: pick one app. Expect: only that app is seen. Open a second window of the same app and one of another app: neither is acted on.
+- [ ] Wayland Private: pick an app with one window, then an XWayland app, then a HiDPI screen. Expect: every listed place matches the picture, or no element list at all.
 - [ ] Background: change a text field while you type elsewhere. Expect: your pointer and focus never move.
+- [ ] Lock the screen (Plasma and Windows), then have another device or a schedule send a request. Expect: nothing is typed or clicked and the answer says the screen is locked. Unlock: it works again.
 - [ ] Restart. Expect: the app you picked is remembered.
 - [ ] Give a request, then "meanwhile" and a second and a third. Expect: three cards, each with its own reply, and no two using the input at once.
 - [ ] Stop one card. Expect: the other two go on. Super+Esc stops all three.
@@ -69,6 +71,8 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 
 - [ ] Linux, with `xorg-server-xvfb` and `openbox` installed: Background, **Own desktop** on, then "open KCalc and add 12 and 30" while you type in another window. Expect: nothing opens on your desktop, your pointer and focus never move, no screen sharing dialog, and the popover shows a picture of its desktop. Turn it off. Expect: KCalc is gone (`pgrep kcalc` finds nothing).
 - [ ] The same with an app that is already open on your desktop and allows one copy, such as Firefox. Expect: it says so and opens nothing.
+- [ ] Own desktop: open Chromium, then an Electron app (VS Code, say) that is not running on your desktop. Expect: each request lists the app's controls and presses them by number.
+- [ ] Windows Private: start Edge or an Electron app fresh, pick it and ask for something on its page at once. Expect: the first answer already uses the page's controls.
 
 - [ ] Background with no app picked and Own desktop off: say "open KCalc" (Windows: "open Calculator"). Expect: it opens on your own desktop with no model call and becomes the app to work in. Then "open Downloads" opens the folder, and "open the March invoice" is an ordinary request.
 
@@ -132,6 +136,7 @@ first. When every line for a desktop is ticked, its switch can be committed.
 ### X11 and Windows
 
 - [ ] Typing stops Drive, and so does Esc twice.
+- [ ] X11 with two keyboard layouts (say English and Russian) and Caps Lock on: let Drive type "Hello". Expect: exactly that in both layouts, with Caps Lock and the layout left as they were.
 - [ ] A held Shift that Drive pressed itself does not make its next step fail.
 
 ### Windows only

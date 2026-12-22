@@ -26,6 +26,63 @@ impl ProcessProbe for ProcProbe {
             None
         }
     }
+
+    #[cfg(target_os = "linux")]
+    fn screen_locked(&self) -> bool {
+        lock::locked()
+    }
+}
+
+/// The desktop's screen saver (KDE and others) and logind's `LockedHint`
+/// (GNOME sets it too). Either one saying locked is enough; no answer is no.
+#[cfg(target_os = "linux")]
+mod lock {
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    use zbus::blocking::{Connection, connection::Builder};
+    use zbus::zvariant::OwnedValue;
+
+    fn bus(builder: zbus::Result<Builder<'static>>) -> Option<Connection> {
+        builder.ok()?.method_timeout(Duration::from_millis(300)).build().ok()
+    }
+
+    pub fn locked() -> bool {
+        static SESSION: OnceLock<Option<Connection>> = OnceLock::new();
+        static SYSTEM: OnceLock<Option<Connection>> = OnceLock::new();
+        let saver = SESSION.get_or_init(|| bus(Builder::session())).as_ref().and_then(|c| {
+            c.call_method(
+                Some("org.freedesktop.ScreenSaver"),
+                "/org/freedesktop/ScreenSaver",
+                Some("org.freedesktop.ScreenSaver"),
+                "GetActive",
+                &(),
+            )
+            .ok()?
+            .body()
+            .deserialize::<bool>()
+            .ok()
+        });
+        if saver == Some(true) {
+            return true;
+        }
+        let hint = SYSTEM.get_or_init(|| bus(Builder::system())).as_ref().and_then(|c| {
+            let value: OwnedValue = c
+                .call_method(
+                    Some("org.freedesktop.login1"),
+                    "/org/freedesktop/login1/session/auto",
+                    Some("org.freedesktop.DBus.Properties"),
+                    "Get",
+                    &("org.freedesktop.login1.Session", "LockedHint"),
+                )
+                .ok()?
+                .body()
+                .deserialize()
+                .ok()?;
+            bool::try_from(value).ok()
+        });
+        hint == Some(true)
+    }
 }
 
 /// The names a process answers to for `--private`: /proc/PID/comm and the

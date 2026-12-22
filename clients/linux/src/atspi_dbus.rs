@@ -13,6 +13,7 @@ use zbus::blocking::Connection;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
 use crate::atspi::{NodeInfo, ObjRef, Source, press_action_index};
+use crate::display::{self, DisplayServer};
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
@@ -21,8 +22,9 @@ const COMPONENT: &str = "org.a11y.atspi.Component";
 const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const ACTION: &str = "org.a11y.atspi.Action";
-/// ATSPI_COORD_TYPE_SCREEN.
+/// ATSPI_COORD_TYPE_SCREEN and ATSPI_COORD_TYPE_WINDOW.
 const COORD_SCREEN: u32 = 0;
+const COORD_WINDOW: u32 = 1;
 /// A busy application must not stall the client.
 const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// The first call on a new session bus also starts at-spi2-core there.
@@ -34,6 +36,7 @@ fn e<E: std::fmt::Display>(err: E) -> String {
 
 pub struct DbusSource {
     conn: Connection,
+    coords: u32,
 }
 
 impl DbusSource {
@@ -42,7 +45,11 @@ impl DbusSource {
     /// Called only for Private mode (an element table of the bound target);
     /// full-screen sessions never connect, so they never switch it on.
     pub fn connect() -> Result<DbusSource, String> {
-        DbusSource::through(&Connection::session().map_err(e)?)
+        let mut src = DbusSource::through(&Connection::session().map_err(e)?)?;
+        if display::detect(&|k| std::env::var(k).ok()) == DisplayServer::Wayland {
+            src.coords = COORD_WINDOW;
+        }
+        Ok(src)
     }
 
     /// The accessibility bus of the session bus at `address`, which is not
@@ -83,7 +90,10 @@ impl DbusSource {
             .method_timeout(CALL_TIMEOUT)
             .build()
             .map_err(e)?;
-        Ok(DbusSource { conn })
+        Ok(DbusSource {
+            conn,
+            coords: COORD_SCREEN,
+        })
     }
 
     fn call<B, R>(&self, dest: &str, path: &str, iface: &str, method: &str, body: &B) -> Result<R, String>
@@ -124,6 +134,10 @@ impl DbusSource {
 }
 
 impl Source for DbusSource {
+    fn window_coords(&self) -> bool {
+        self.coords == COORD_WINDOW
+    }
+
     fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
         let kids: Vec<(String, OwnedObjectPath)> = self.call(REGISTRY, ROOT, ACCESSIBLE, "GetChildren", &())?;
         Ok(kids
@@ -150,7 +164,7 @@ impl Source for DbusSource {
         let (b, p) = (o.bus.as_str(), o.path.as_str());
         let interfaces: Vec<String> = self.call(b, p, ACCESSIBLE, "GetInterfaces", &())?;
         let extents = if interfaces.iter().any(|i| i == COMPONENT) {
-            self.call::<_, (i32, i32, i32, i32)>(b, p, COMPONENT, "GetExtents", &(COORD_SCREEN,))
+            self.call::<_, (i32, i32, i32, i32)>(b, p, COMPONENT, "GetExtents", &(self.coords,))
                 .ok()
                 .map(|(x, y, w, h)| [x, y, w, h])
         } else {
