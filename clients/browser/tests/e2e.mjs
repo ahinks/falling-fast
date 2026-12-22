@@ -35,6 +35,7 @@ const PAGES = {
   wrapped: `<body style="margin:0"><div onclick="" style="width:600px;height:300px"><input autocomplete=cc-number value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0"></div>`,
   box: `<button onclick="out.textContent=confirm('Delete every report?')?'deleted':'kept'">Tidy up</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   reports: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
+  mine: `<a href="/prices" target=_blank style="font-size:40px">Prices</a><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
   long: `<p>${"Top words. ".repeat(20)}</p><div style="height:3000px"></div><button onclick="document.title='found'">At the end</button>`,
   handbook: `<p>Contents: opening hours</p>${`<p>${"Ordinary words. ".repeat(40)}</p>`.repeat(30)}<h2>Opening <b>hours</b></h2><p>Monday to Friday, nine to five.</p><button onclick="document.title='booked'">Book a visit</button>${`<p>${"More words. ".repeat(40)}</p>`.repeat(30)}<p hidden>opening hours, hidden</p>`,
@@ -50,6 +51,19 @@ const site = createServer((q, r) => {
 await new Promise((r) => site.once("listening", r));
 const at = (name) => `http://127.0.0.1:${site.address().port}/${name}`;
 const freePort = await new Promise((r) => { const t = createServer().listen(0, "127.0.0.1", () => { const { port } = t.address(); t.close(() => r(port)); }); });
+
+// Fields only the user may fill, painted red: no red may be left in any picture.
+const RED = `type=password value=hunter2 style="width:400px;height:60px;background:#f00;border:0"`;
+const away = (name) => at(name).replace("127.0.0.1", "localhost"); // the same server, as another site
+Object.assign(PAGES, {
+  shut: `<div id=h></div><script>h.attachShadow({mode:"closed"}).innerHTML='<div><input ${RED}></div>'</script><p>${"Words. ".repeat(20)}</p>`,
+  embedded: `<input ${RED}>`,
+  outer: `<iframe src="${away("embedded")}" style="width:450px;height:100px"></iframe><p>${"Words. ".repeat(20)}</p>`,
+  shutouter: `<iframe src="${away("shut")}" style="width:450px;height:300px"></iframe><p>${"Words. ".repeat(20)}</p>`,
+  shutframe: `<div id=h></div><script>h.attachShadow({mode:"closed"}).innerHTML='<iframe src="${away("embedded")}" style="width:450px;height:100px"></iframe>'</script><p>${"Words. ".repeat(20)}</p>`,
+  moving: `<style>@keyframes m{to{transform:translateY(500px)}} input{animation:m .2s linear infinite alternate}</style><input ${RED}><p>${"Words. ".repeat(20)}</p>`,
+  rolling: `<div style="height:600px"></div><input ${RED}><div style="height:900px"></div><p>${"Words. ".repeat(20)}</p><script>let y = 0; (function roll() { scrollTo(0, (y = (y + 37) % 600)); requestAnimationFrame(roll); })()</script>`,
+});
 
 const env = { PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
 mkdirSync(join(home, ".config/chromium"), { recursive: true });
@@ -129,7 +143,73 @@ const blackAt = async (x, y) => {
   }, [x, y]);
   assert.ok(rgb.every((v) => Math.abs(v - 119) < 8), `not blacked out: ${rgb}`);
 };
+// Every picture the panel is shown from now on, and how much red the reddest one has.
+const watchPictures = () => panel.evaluate(() => {
+  window.seen = new Set();
+  window.watcher?.disconnect();
+  (window.watcher = new MutationObserver(() => { const src = document.querySelector("#preview img")?.src; if (src) window.seen.add(src); })).observe(document.querySelector("#preview"), { subtree: true, childList: true, attributes: true });
+});
+const reddest = () => panel.evaluate(async () => {
+  const out = { pictures: window.seen.size, red: 0 };
+  for (const src of window.seen) {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+    c.drawImage(img, 0, 0);
+    const d = c.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 90 && d[i + 2] < 90) n++;
+    out.red = Math.max(out.red, n);
+  }
+  return out;
+});
+async function noRed(name, turns = 4) {
+  await watchPictures();
+  await start([`open "${at(name)}"`, ...Array(turns).fill("wait 150"), 'done "seen"']);
+  await finished();
+  const { pictures, red } = await reddest();
+  assert.ok(pictures > 1, "pictures were taken");
+  assert.ok(red < 40, `${name}: ${red} red pixels of a secret field in a picture`);
+}
+const handOver = async (name) => {
+  await panel.evaluate(() => (document.querySelector("#mine").open = true));
+  const box = await until("your tab in the list", () => panel.$(`#mine li:has-text("${name}") input`));
+  await box.evaluate((b) => b.click());
+  await until("handed over", () => panel.evaluate((n) => document.querySelector("#tabs ul").textContent.includes(n), name));
+};
+
 const tests = {
+  async "leaves a tab you open from a handed one to you"() {
+    await you.goto(at("mine"));
+    await handOver("mine");
+    const before = logged().length;
+    await start(["wait 2500", 'done "waited"']);
+    await until("at work", () => logged().slice(before).some((e) => "context" in e));
+    const [opened] = await Promise.all([ctx.waitForEvent("page"), you.click("a", { modifiers: ["Control"] })]);
+    await finished();
+    const tabs = await panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent));
+    await opened.close();
+    // The one it presses there itself is its own still.
+    await start(["press #1", 'done "opened"']);
+    await finished();
+    const after = await panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent));
+    await clear();
+    await panel.evaluate(() => [...document.querySelectorAll("#tabs button")].find((b) => b.textContent === "Take back")?.click());
+    await you.goto(at("yours"));
+    assert.deepEqual([tabs, after], [["mine"], ["mine", "prices"]]);
+  },
+  async "hides a secret field that moves while the picture is taken"() { await noRed("moving"); },
+  async "hides a secret field on a page that scrolls while the picture is taken"() { await noRed("rolling"); },
+  async "hides a secret field in a closed shadow root"() { await noRed("shut", 1); },
+  async "hides a secret field in a frame of another site"() { await noRed("outer", 1); },
+  async "hides a secret field in a closed shadow root in a frame of another site"() { await noRed("shutouter", 1); },
+  async "hides a secret frame of another site inside a closed shadow root"() { await noRed("shutframe", 1); },
+  async "types nothing into a secret field in a closed shadow root"() {
+    await start([`open "${at("shut")}"`, 'press tab\ntype "oops"', 'done "tried"']);
+    await finished();
+    assert.match(JSON.stringify(logged().filter((e) => e.context).slice(-1)), /secure_field|only the user/);
+  },
   async "works in a tab behind yours while you type"() {
     await you.focus("#notes");
     await start([`open "${at("form")}"`, 'type #1 "Ada Lovelace"\ntype #2 "Paris"\ntype #3 "Large"\npress #4', 'done "greeted"']);
@@ -290,6 +370,24 @@ const tests = {
     await until("forgotten", () => panel.evaluate(() => !document.querySelector("#learned li.one")));
     await panel.evaluate(() => document.querySelector("#auto").click());
     await until("off", () => panel.evaluate(() => !document.querySelector("#auto").checked));
+  },
+  async "stays connected when an answer is longer than a browser takes in one message"() {
+    // Past 1 MB from the bridge the browser closes it: here a long list of learned requests.
+    const file = join(home, ".fallingfast/learned.json"), was = existsSync(file) ? readFileSync(file) : null;
+    const request = "word ".repeat(100).trim(), step = { action: "type", role: "AXTextField", label: "Name", words: [0, 100] };
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify({ version: 1, on: true, learned: Array.from({ length: 200 }, (_, i) => ({ id: `big${i}`, request, where: "here", steps: Array(20).fill(step), kept: Date.now() / 1000 })) }));
+    try {
+      await panel.evaluate(() => document.querySelector("#auto").click()); // asks for the list
+      await until("the long list", () => panel.evaluate(() => document.querySelectorAll("#learned li.one").length === 200), 8000);
+      assert.equal(await panel.evaluate(() => document.querySelector("#status").textContent), "Ready");
+    } finally {
+      if (was) writeFileSync(file, was);
+      else rmSync(file);
+      await panel.evaluate(() => document.querySelector("#learning").click());
+      await panel.evaluate(() => document.querySelector("#learning").click());
+      await until("the short list again", () => panel.evaluate(() => document.querySelectorAll("#learned li.one").length < 200));
+    }
   },
   async "does two tasks at once, each in its own tabs"() {
     PAGES.wipe = `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;

@@ -119,10 +119,15 @@
     return false;
   }
 
+  // The element's shadow root, a closed one too: a secret field may sit in it.
+  // Only these may carry one, and asking is not free on a big page.
+  const HOSTS = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
+  const shadowOf = (el) => el.shadowRoot || (HOSTS.test(el.localName) && el.namespaceURI === "http://www.w3.org/1999/xhtml" ? el.openOrClosedShadowRoot || globalThis.chrome?.dom?.openOrClosedShadowRoot(el) : null);
+
   function deepest(doc, x, y) {
     let el = doc.elementFromPoint(x, y);
-    while (el?.shadowRoot) {
-      const inner = el.shadowRoot.elementFromPoint(x, y);
+    while (el && shadowOf(el)) {
+      const inner = shadowOf(el).elementFromPoint(x, y);
       if (!inner || inner === el) break;
       el = inner;
     }
@@ -288,7 +293,7 @@
   function active() {
     let el = document.activeElement;
     for (;;) {
-      let next = el?.shadowRoot?.activeElement;
+      let next = el && shadowOf(el)?.activeElement;
       if (!next && el?.localName === "iframe") { try { next = el.contentDocument?.activeElement; } catch {} }
       if (!next) return el;
       el = next;
@@ -583,10 +588,42 @@
     return { done: true };
   }
 
+  // Where the fields only the user may fill are now, and the frames of other
+  // sites, which may hold one. background.js asks before and after a picture:
+  // what moved or scrolled in between is not where the picture shows it.
+  let scrolls = 0;
+  addEventListener("scroll", () => scrolls++, { capture: true, passive: true });
+  addEventListener("resize", () => scrolls++);
+  function spots() {
+    const secrets = [], frames = [];
+    let any = false;
+    const walk = (root, dx, dy) => {
+      for (const el of root.querySelectorAll("*")) {
+        const hidden = secret(el), frame = el.localName === "iframe";
+        if (hidden) any = true;
+        if ((hidden || frame) && visible(el)) {
+          const r = el.getBoundingClientRect(), box = [r.left + dx, r.top + dy, r.right + dx, r.bottom + dy];
+          const seen = box[2] > 0 && box[3] > 0 && box[0] < innerWidth && box[1] < innerHeight && r.width && r.height;
+          if (hidden && seen) secrets.push(box);
+          if (frame) {
+            let doc = null;
+            try { doc = el.contentDocument; } catch {}
+            if (doc?.documentElement) walk(doc, box[0] + el.clientLeft, box[1] + el.clientTop);
+            else if (seen && r.width * r.height > 2500) frames.push(box);
+          }
+        }
+        const inner = shadowOf(el);
+        if (inner) walk(inner, dx, dy);
+      }
+    };
+    walk(document, 0, 0);
+    return { secrets, frames, any, scrolls };
+  }
+
   // "frame": the focus is in a frame of another site, which only the browser can look into.
   const secretFocused = () => { const el = active(); return el?.localName === "iframe" || el?.localName === "frame" ? "frame" : !!el && secret(el); };
   const secretAt = (x, y) => { const el = deepest(document, x, y); return !!el && secret(el); };
   const signature = () => `${location.href}|${document.body?.innerText.length}|${document.getElementsByTagName("*").length}|${scrollY}`;
-  globalThis.__fallingFast = { read, press, prepare, chooseFocused, scroll, seek, changes, pointer, insert, key, secretFocused, secretAt, signature,
+  globalThis.__fallingFast = { read, spots, press, prepare, chooseFocused, scroll, seek, changes, pointer, insert, key, secretFocused, secretAt, signature,
     anySecret: () => !!document.querySelector("input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code]") };
 })();

@@ -22,6 +22,7 @@ const PAGES = {
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
   links: `<a href="/more">More</a><p>${"Words. ".repeat(20)}</p>`,
   more: `<a href="/map" target=_blank><b>Map</b></a><p>${"Words. ".repeat(20)}</p>`,
+  shut: `<div id=h></div><script>const r = h.attachShadow({mode:"closed"}); r.innerHTML='<input type=password value=hunter2 style="width:400px;height:60px;background:#f00;border:0">'; r.firstChild.oninput = () => (document.title = "typed")</script><p>${"Words. ".repeat(20)}</p>`,
   members: `<label>Email <input></label><label>Password <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p>`,
 };
 const site = createServer((q, r) => { const n = q.url.slice(1); r.setHeader("content-type", "text/html"); r.end(`<!doctype html><title>${n}</title><h1>${n}</h1>${PAGES[n] || ""}`); }).listen(0, "127.0.0.1");
@@ -125,6 +126,15 @@ const tests = {
     await start([`open "${at("members")}"`, 'press #1\npress tab\ntype "secret"', 'say "Please sign in yourself."']);
     await until("finished", state("Start"));
     assert.equal(await inTab("members", "return document.querySelector('#pw').value"), "hunter2");
+  },
+  async "keeps off a password in a closed shadow root"() {
+    await start([`open "${at("shut")}"`, 'press tab\ntype "secret"', 'done "tried"']);
+    await until("finished", state("Start"));
+    assert.equal(await inTab("shut", "return document.title"), "shut");
+    const red = await js(`const i = document.querySelector("#preview img"), c = new OffscreenCanvas(i.naturalWidth, i.naturalHeight).getContext("2d"); c.drawImage(i, 0, 0);
+      const d = c.getImageData(0, 0, i.naturalWidth, i.naturalHeight).data; let n = 0;
+      for (let j = 0; j < d.length; j += 4) if (d[j] > 180 && d[j + 1] < 90 && d[j + 2] < 90) n++; return [n, i.naturalWidth]`);
+    assert.ok(red[0] < 40 && red[1] > 100, `${red}`);
   },
   async "works in an open tab you hand over"() {
     await js(`document.querySelector("#mine").open = true`);

@@ -102,7 +102,7 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
 // yours. (The tab's own `openerTabId` names whichever tab was in front.)
 chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
   const h = ownerOf(sourceTabId);
-  if (!h?.busy() || sourceTabId !== h.s.current) return;
+  if (!h?.busy() || !h.opened(sourceTabId)) return;
   const tab = await chrome.tabs.get(tabId);
   await h.adopt(tab, true);
   const yours = (front.get(tab.windowId) || []).find((id) => id !== undefined && id !== tabId);
@@ -141,14 +141,15 @@ function replayed(l, u) {
 // may fill in a frame, or (`focused`) is one what keys would go into?
 async function secretFrames(tabId, focused = false) {
   const func = (focused) => {
+    const shadowOf = (el) => el.shadowRoot || (el.namespaceURI === "http://www.w3.org/1999/xhtml" ? el.openOrClosedShadowRoot || globalThis.chrome?.dom?.openOrClosedShadowRoot(el) : null);
     const secret = (el) => (el.localName === "input" || el.localName === "textarea") &&
       (el.type === "password" || /(^|\s)(cc-|one-time-code|current-password|new-password)/i.test(el.getAttribute("autocomplete") || ""));
     if (focused) {
       let el = document.activeElement;
-      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      while (el && shadowOf(el)?.activeElement) el = shadowOf(el).activeElement;
       return !!el && secret(el);
     }
-    const any = (root) => [...root.querySelectorAll("*")].some((el) => secret(el) || (!!el.shadowRoot && any(el.shadowRoot)));
+    const any = (root) => [...root.querySelectorAll("*")].some((el) => secret(el) || (!!shadowOf(el) && any(shadowOf(el))));
     return window !== top && any(document);
   };
   const seen = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func, args: [focused] }).catch(() => [{ result: true }]);
@@ -220,7 +221,11 @@ function helper(n) {
   let lastSeen = "", heldButton = null;
   const openTabs = new Map(); // table -> {n: tab id}
   const halts = new Set(); // page calls to let go of when a box opens
+  let acting = false; // a line of its own is at work in the page
   const busy = () => s.tasks.some((t) => t.running);
+  // Is a tab this page opens now its own? In a tab you handed over, only one a
+  // line of its own opened: what you open there stays yours.
+  const opened = (tabId) => tabId === s.current && (acting || !!s.tabs.get(tabId)?.mine);
   const follows = () => settings.follow && chosen === me;
 
   function log(kind, text) {
@@ -235,6 +240,7 @@ function helper(n) {
     if (port) return;
     s.link = "connecting";
     const p = (port = chrome.runtime.connectNative(HOST));
+    let parts = ""; // a message too long for one comes in pieces
     p.onMessage.addListener((m) => {
       if (m.state === "ready") {
         seq = 0;
@@ -244,7 +250,8 @@ function helper(n) {
           capabilities: ["ax.elements", "learned", "handover"], displays: [{ id: 1, width_pt: VIEW, height_pt: 800, scale: 1, origin: [0, 0] }],
         });
       } else if (m.state === "offline") s.link = "offline";
-      else if (typeof m.t === "string") heard(JSON.parse(m.t));
+      else if (typeof m.part === "string") return void (parts += m.part);
+      else if (typeof m.t === "string") { const text = parts + m.t; parts = ""; heard(JSON.parse(text)); }
       show();
     });
     p.onDisconnect.addListener(() => {
@@ -401,11 +408,26 @@ function helper(n) {
       await input.attach(tabId);
       const id = `t${table + 1}`;
       // The browser's own error page, or one it lets no script into: say so, so the task can go on.
-      const read = onPage(tabId, "read", id).catch(() => ({ url: tab.url, title: tab.title, text: "(this page did not load or cannot be read: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null }));
-      [page, image] = await Promise.all([read, Promise.race([input.picture(tabId).catch(() => null), sleep(4000).then(() => null)])]);
+      const read = () => onPage(tabId, "read", id).catch(() => ({ url: tab.url, title: tab.title, text: "(this page did not load or cannot be read: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null }));
+      const shoot = () => Promise.race([input.picture(tabId).catch(() => null), sleep(4000).then(() => null)]);
+      const spots = () => onPage(tabId, "spots").catch(() => null);
+      let was = await spots();
+      [page, image] = await Promise.all([read(), shoot()]);
+      // Where to blank is only known if nothing moved or scrolled while the
+      // picture was taken: else it is taken again, and in the end left out.
+      for (let tries = 1; image && !dialog(); tries++) {
+        const is = await spots();
+        // A frame of another site may hold a password box this script cannot place: hide all of them.
+        const framed = !!(was?.frames?.length || is?.frames?.length) && (await secretFrames(tabId));
+        const places = (p) => JSON.stringify([p.secrets, p.scrolls, framed ? p.frames : 0]);
+        if (was?.secrets && is?.secrets && (!(was.any || is.any || framed) || places(was) === places(is))) {
+          page.secrets.push(...is.secrets, ...(framed ? [...is.frames, ...page.frames] : []));
+          break;
+        }
+        if (tries === 3 || !is?.secrets) image = null; // where nothing can be asked, nothing can be blanked
+        else { was = is; image = await shoot(); }
+      }
       if (dialog()) [page, image] = [dialogPage(dialog(), tab), null]; // it opened while the page was read
-      // A frame of another site may hold a password box this script cannot place: hide all of them.
-      if (page.frames?.length && (await secretFrames(tabId))) page.secrets.push(...page.frames);
     }
     if (!page) throw new Error("the page could not be read");
     if (s.wantsFile === tabId) {
@@ -484,12 +506,14 @@ function helper(n) {
     const before = Date.now(), was = s.current;
     try {
       if (!parsed) throw new Error("bad_command: this brain is too old for the extension");
+      acting = !["wait", "inspect"].includes(parsed.verb);
       const did = await act(parsed.verb, parsed.args, target, element);
       at = did?.at ?? did ?? now();
       observed = did?.observed;
       ran = cmd_id;
       if (s.current != null && !["inspect", "hold"].includes(parsed.verb)) {
         if (parsed.verb !== "move") await settle(s.current, before, parsed.verb === "el_type" || parsed.verb === "type" ? 50 : 120);
+        acting = false;
         await look();
       }
     } catch (e) {
@@ -497,6 +521,7 @@ function helper(n) {
       if (/No tab with id|Cannot access|Frame with ID|cannot be scripted|error page/i.test(error)) error = "page_failed";
       if (s.current != null && (error === "stale_target" || s.current !== was)) await look().catch(() => {});
     }
+    acting = false;
     if (!error) log("step", raw);
     send("computer.command.results", { results: [{ cmd_id, ok: !error, at, ...(error ? { error } : {}), ...(observed ? { observed } : {}) }] });
   }
@@ -692,7 +717,7 @@ function helper(n) {
   const start = () => { if (!port) connect(); };
   const live = () => !!port;
 
-  const me = { n, s, busy, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, leave, live, pageEvent };
+  const me = { n, s, busy, opened, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, leave, live, pageEvent };
   helpers.push(me);
   helpers.sort((a, b) => a.n - b.n);
   return me;
