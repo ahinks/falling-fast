@@ -107,6 +107,21 @@ It does not cover:
 
 Private mode and a desktop of its own never show other apps in the first place.
 
+## Undo that
+
+Right after a task, say "undo that", "take that back" or "undo the last request" (also "deshaz eso"). No model plans this. It takes back two things, and only when the app's list of controls shows them as the task left them:
+
+- **Text typed into a field that was empty.** It focuses the field, presses the app's undo once and reads the field again. If one press does not empty it, it says so.
+- **A checkbox or switch the task turned.** It presses it again and reads it again.
+
+Everything else is named as not undone: a send, a delete, a payment, any button or link, a key such as Return, an opened app, and text in a field that already held something. "Try to undo it" then gives the job to your model as an ordinary task.
+
+- Each step passes the same safety gate and mode as any other step.
+- The same app has to be in front. In the browser panel it has to be the same site.
+- It needs the app's list of controls, so in the tray that means **Private** capture of one app. Without it, nothing is pressed and it says what it could not undo.
+- Only the last task you asked for counts, for 10 minutes after it ends, and only until the next request. The typed text is kept in memory only. Nothing typed into a password, card or code field is kept.
+- After an instant command, and with no task to take back, "undo that" presses the app's own undo, as a plain "undo" always does.
+
 ## Ask about a part of the screen
 
 In the tray, press the button with four corners in the ask field and drag a box around the part. Then type or say what you want to know, for example "what does this error mean". The × on the button lets go of the part, and Esc closes the layer with nothing marked.

@@ -8,7 +8,7 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .. import draw
+from .. import draw, undo
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain import until
@@ -452,6 +452,7 @@ def client_to_session(at, frame):
 
 class SessionBrain(Brain):
     recording: Recording | Recorder | None = None
+    undo_log: undo.Done | None = None  # what "undo that" can go back on
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
@@ -618,12 +619,15 @@ class SessionBrain(Brain):
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
             self._recoveries = 0
-            if self.recording is not None and timing.extra.get("verdict") in ("allow", "confirm"):
+            if timing.extra.get("verdict") in ("allow", "confirm"):
                 hit = None
                 if cmd.verb in COORD_VERBS:
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
-                self.recording.acknowledge(cmd, hit, self.table)
+                if self.recording is not None:
+                    self.recording.acknowledge(cmd, hit, self.table)
+                if self.undo_log is not None:
+                    self.undo_log.add(cmd, hit, undo.place(s))
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused

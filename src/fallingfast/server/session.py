@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .. import draw, instant, schedule, spend, verdict, workflows
+from .. import draw, instant, schedule, spend, undo, verdict, workflows
 from ..open_links import is_web_address
 from ..workflows import Workflows
 from ..app_notes import AppNotes
@@ -442,6 +442,8 @@ class Session:
         self.learned = Store(cfg.data_dir)
         self.offers = {}  # task id -> Learned: worth keeping, waiting for the user's Keep
         self.declined = set()  # requests the user said No to, in this session
+        self.last_undo = None  # undo.Done of the last task, in memory only
+        self._undo_timer = None
         self.replays = {}  # task id -> {"state", "steps", ...} of a task that was replayed, or could be
         self.displays = {}  # display id -> session.create display info (origin, size in points)
         self.verdicts = {}  # task id -> Verdict of its last instant step (verdict.py)
@@ -1345,16 +1347,23 @@ class Session:
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
+        retry = None  # "try to undo it": the text of the task and what was done
+        if user and key is None and provider is None and region is None and (mode or self.mode) != "browser":
+            said, last = undo.asked(text), self.last_undo
+            if said and last is not None and last.acted:
+                if said == "undo":
+                    return self.start_undo(text, last, mode, spoken)
+                text, retry = last.model_task()
         # Only the person's own words in the app that started the brain make,
         # list or cancel anything scheduled.
-        if user and self.scheduler is not None and provider is None and region is None:
+        if user and self.scheduler is not None and provider is None and region is None and retry is None:
             phrase = schedule.parse(text, self.scheduler.clock.wall())
             if phrase is not None and not (scheduled and phrase.kind != "watch") and self.scheduler.takes(self, phrase):
                 return self.start_schedule(text, phrase, key, spoken)
         if (mode or self.mode) == "browser":
             return self.start_in_browser(text, key, user, spoken)
         routine = None
-        if user and key is None and provider is None and region is None:
+        if user and key is None and provider is None and region is None and retry is None:
             routine = routines.match(self.routines, text)
             if routine and (
                 not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
@@ -1363,7 +1372,7 @@ class Session:
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
-        if routine is None and key is None and provider is None and region is None:
+        if routine is None and key is None and provider is None and region is None and retry is None:
             # Browser shortcuts and Calculator need the app input goes to: the
             # target, else the app the client reports in front.
             intent = instant.match(
@@ -1396,6 +1405,12 @@ class Session:
             self.mode = previous
             raise
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
+        self.drop_undo()
+        if user and self.mode in ("background", "drive"):
+            b.undo_log = self.last_undo = undo.Done(t.title, self.mode)
+        if retry:
+            b.hints.append(retry)
+            b.private_hints.append(retry)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:
@@ -1419,7 +1434,7 @@ class Session:
             and not b.cfg.guide
         ):
             b.recording = Recording(t.title, self.target_app)
-        elif user and region is None and self.can_learn(self.mode):
+        elif user and region is None and retry is None and self.can_learn(self.mode):
             b.recording = Recorder(t.title, self.target_app, self.browser)
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
@@ -1442,6 +1457,7 @@ class Session:
             raise ValueError(in_browser.ONLY_THE_USER)
         self.require_key(self.cfg.provider)
         self.mode = "browser"
+        self.drop_undo()
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
@@ -1590,7 +1606,7 @@ class Session:
                             # The same task goes on: one count, the same hold.
                             b.usage, b.acting_hold = replayed.usage, replayed.acting_hold
                             b.before_turn, b.added = replayed.before_turn, replayed.added
-                            b.recording = replayed.recording
+                            b.recording, b.undo_log = replayed.recording, replayed.undo_log
                             b.gate.confirmations = replayed.gate.confirmations
                             b.gate.hard_blocks = replayed.gate.hard_blocks
                             self.planning = b
@@ -1653,6 +1669,8 @@ class Session:
             await self.emit("error", code=acting_code(exc), message=str(exc))
         except Exception as exc:
             await self.task_crashed(t, exc)
+        finally:
+            self.expire_undo()  # also after Esc: that is when it is wanted most
         self.tasks.done(t.id)
         self.end_run(t.id)
         self.current = None
@@ -1800,6 +1818,7 @@ class Session:
     def start_instant(self, text, intent, mode=None, decider=None, user=False, spoken=None):
         """Run an instant command as a task of its own (src/fallingfast/instant.py)."""
         self.mode = mode or self.mode
+        self.drop_undo()  # after it, "undo that" means the app's own undo again
         t = self.tasks.add(text, activate=True)
         if user:
             self.user_tasks.add(t.id)
@@ -1813,9 +1832,67 @@ class Session:
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
 
+    def drop_undo(self):
+        self.last_undo = None
+        if self._undo_timer is not None:
+            self._undo_timer.cancel()
+            self._undo_timer = None
+
+    def expire_undo(self):
+        """Forget what the last task did (typed text included) after KEEP_S."""
+        if self.last_undo is not None and self._undo_timer is None:
+            self._undo_timer = asyncio.get_running_loop().call_later(undo.KEEP_S, self.drop_undo)
+
+    def start_undo(self, text, done, mode, spoken):
+        """ "undo that": a task of its own, no planner (undo.py)."""
+        self.mode = mode or self.mode
+        t = self.tasks.add(text, activate=True)
+        self.user_tasks.add(t.id)
+        self.begin_run(t, instant=True, spoken=spoken)
+        self.stopped.discard(t.id)
+        self.asked.discard(t.id)
+        self.current = t.id
+        self.added = None
+        self.job = asyncio.create_task(self.run_undo(t, done))
+        return self.describe(t)
+
+    async def run_undo(self, t, done):
+        try:
+            async with asyncio.timeout(self.cfg.max_seconds):
+                await self.publish_tasks()
+                await self.fresh(allow_held=True)
+                b = self.brain(model=NoModel(), from_app=True)
+                b.usage = self.current_usage()
+                if (why := await b._wait_frames()) is not None:
+                    raise ValueError(f"Nothing was done: the app stopped sending the screen ({why}).")
+                said, whole = await undo.take_back(self, done, b)
+            if not whole:
+                self.stopped.add(t.id)
+            self.tasks.note(said, t.id)
+            await self.emit("say", text=said)
+        except asyncio.CancelledError:
+            await self._cancelled_job(t)
+            raise
+        except AgentActing as exc:
+            self.stopped.add(t.id)
+            self.tasks.note(str(exc), t.id)
+            await self.emit("error", code=acting_code(exc), message=str(exc))
+        except TimeoutError:
+            self.stopped.add(t.id)
+            self.tasks.note("Task exceeded its time limit", t.id)
+            await self.emit("error", code="timeout", message="Task exceeded its time limit")
+        except ValueError as exc:
+            self.stopped.add(t.id)
+            self.tasks.note(str(exc), t.id)
+            await self.emit("error", code="instant", message=str(exc))
+        except Exception as exc:
+            await self.task_crashed(t, exc)
+        await self.finish_instant(t)
+
     def start_schedule(self, text, phrase, key, spoken):
         """Keep, list or cancel what was asked (schedule.py). Nothing runs and
         no model is called, so the task is over at once."""
+        self.drop_undo()
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         self.user_tasks.add(t.id)
         self.begin_run(t, instant=True, spoken=spoken)
@@ -2275,6 +2352,7 @@ class Session:
                 # The last frame may be stale: nothing acts on it.
                 return [self.held_message()]
             await self.fresh()
+            self.drop_undo()  # something else changed the app since
             try:
                 return await self.brain().raw(lines)
             finally:
@@ -2290,6 +2368,7 @@ class Session:
         if not text or len(text) > MAX_TYPE_CHARS:
             raise ValueError("invalid answer")
         self.idle()
+        self.drop_undo()
         self.validate_mode(self.mode)
         # Private mode: Insert types only into the shared app. Background
         # types into its process alone; Drive types into the frontmost app,
@@ -2362,6 +2441,7 @@ class Session:
 
     async def close(self):
         self.closed = True
+        self.drop_undo()
         async with AsyncExitStack() as cleanup:
             if self.telemetry:
                 cleanup.callback(self.telemetry.close)
@@ -2463,6 +2543,7 @@ class Session:
             case "act":
                 self.idle()
                 self.validate_mode(self.mode)
+                self.drop_undo()
 
                 async def act():
                     await self.fresh()
