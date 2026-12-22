@@ -215,6 +215,39 @@ const tests = {
     await panel.evaluate(() => document.querySelector("#auto").click());
     await until("off", () => panel.evaluate(() => !document.querySelector("#auto").checked));
   },
+  async "does two tasks at once, each in its own tabs"() {
+    PAGES.wipe = `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;
+    const pick = (i) => panel.evaluate((i) => document.querySelectorAll("#helpers .pick")[i].click(), i);
+    const kinds = () => panel.evaluate(() => [...document.querySelectorAll("#helpers .pick")].map((b) => b.className.split(" ")[0]).join());
+    const tabs = () => panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent).join());
+    await start([`open "${at("form")}"`, 'wait 2500\ntype #1 "Ada"\npress #4', 'done "Greeted"'], "greet her");
+    await page("form");
+    await panel.evaluate(() => document.querySelector("#add").click());
+    await start([`open "${at("wipe")}"`, "press #1", 'done "Gone"'], "clear the list");
+    assert.equal(await kinds(), "busy,busy");
+    // One asks and waits. The other works on, and its answer is not this question's.
+    await until("a question", async () => (await kinds()) === "busy,ask");
+    await pick(0);
+    await until("the first again", async () => (await tabs()) === "form");
+    assert.ok(await panel.evaluate(() => document.querySelector("#ask").hidden));
+    await finished();
+    assert.equal(await (await page("form")).textContent("#out"), "Hello Ada of , Small");
+    assert.equal(await kinds(), "ready,ask");
+    await pick(1);
+    await answer(true);
+    await finished();
+    assert.equal(await (await page("wipe")).textContent("#out"), "deleted");
+    assert.equal(await tabs(), "wipe");
+    assert.match((await said()).join(), /^you: clear the list/);
+    assert.equal(await frontTab(), at("yours"));
+    // A tab one works in is not offered to the other.
+    await panel.evaluate(() => (document.querySelector("#mine").open = true));
+    await until("your tabs", () => panel.$(`#mine li:has-text("yours")`));
+    assert.equal(await panel.$(`#mine li:has-text("form")`), null);
+    await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
+    await until("closed with its tab", async () => (await tabs()) === "form" && !ctx.pages().some((p) => p.url() === at("wipe")));
+    assert.ok(await panel.evaluate(() => document.querySelector("#helpers").hidden));
+  },
   async "works in an open tab you hand over, and leaves it open"() {
     const tab = await worker.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, at("yours"));
     await panel.evaluate(() => (document.querySelector("#mine").open = true));
@@ -256,10 +289,16 @@ if (process.env.PICTURE) {
   PAGES.trip = `${css}<textarea id=notes></textarea>`;
   PAGES.trains = `${css}<h2>Lisbon to Porto, Friday</h2><table><tr><th>Leaves<th>Arrives<th>Price<tr><td>08:09<td>11:14<td>32 euros<tr><td>09:39<td>12:29<td>25 euros<tr><td>11:39<td>14:30<td>39 euros</table><p>Seats can be changed up to an hour before the train leaves.</p>`;
   PAGES.hotels = `${css}<h2>Hotels in Porto</h2><table><tr><th>Name<th>Walk to the river<th>A night<tr><td>Casa Azul<td>4 min<td>88 euros<tr><td>Ribeira 12<td>1 min<td>124 euros</table><p>${"Prices include breakfast. "}Free to cancel until Thursday evening, and pets are welcome.</p>`;
+  PAGES.boats = `${css}<h2>Boat trips</h2><p>${"Six bridges cruise, every hour. ".repeat(3)}</p>`;
   await you.goto(at("trip"));
   await you.fill("#notes", "Weekend in Porto\n\nFriday\nPick up the car after lunch, then drinks by the river.\n\nSaturday\nMarket in the morning. Ask Sam about the boat trip.\n\nSunday\nSlow breakfast and the bookshop before the train ho");
   await start([`open "${at("hotels")}"`, `open "${at("trains")}"`, 'done "The 09:39 train is cheapest at 25 euros. Casa Azul is the cheapest hotel at 88 euros a night, 4 minutes from the river."'], "Find the cheapest train to Porto on Friday and a hotel near the river");
   await finished();
+  await panel.evaluate(() => document.querySelector("#add").click());
+  await start([`open "${at("boats")}"`, "wait 30000"], "Which boat trips run on Saturday?");
+  await page("boats");
+  await panel.evaluate(() => document.querySelectorAll("#helpers .pick")[0].click());
+  await until("the first again", () => panel.evaluate(() => /Porto/.test(document.querySelector("#log .you")?.textContent)));
   await panel.setViewportSize({ width: 380, height: 860 });
   await you.setViewportSize({ width: 820, height: 860 });
   const [left, right] = [await you.screenshot(), await panel.screenshot()].map((b) => `data:image/png;base64,${b.toString("base64")}`);

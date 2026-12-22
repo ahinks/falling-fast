@@ -55,9 +55,8 @@ export class DebuggerInput {
       this.send(tabId, "Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => {}),
     ]);
   }
-  async detachAll() {
-    const ids = [...this.attached];
-    this.attached.clear();
+  async detach(tabIds) {
+    const ids = tabIds.filter((id) => this.attached.delete(id));
     await Promise.allSettled(ids.map((tabId) => chrome.debugger.detach({ tabId })));
   }
   forget(tabId) { this.attached.delete(tabId); this.mouse.delete(tabId); }
@@ -97,7 +96,7 @@ export class DebuggerInput {
 export class ScriptInput {
   constructor(call) { this.call = call; this.mouse = new Map(); }
   async attach() {}
-  async detachAll() {}
+  async detach() {}
   forget(tabId) { this.mouse.delete(tabId); }
   async run(tabId, name, ...args) {
     const r = await this.call(tabId, name, ...args);

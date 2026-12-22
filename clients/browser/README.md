@@ -34,6 +34,7 @@ python3 clients/browser/build.py
 
 - **Start** a request in the box. Its tabs open in a purple group called Falling Fast, behind yours.
 - **Watch:** the panel shows what it sees. Click the picture or a tab's name to go there. **Follow along** brings the tab it works in to the front.
+- **Another** starts a task beside the one that runs, up to three. Each has its own tabs, tab group, conversation and questions, and cannot touch the others' tabs. An orange dot means it waits for you. **×** closes a task and the tabs it opened.
 - **Your open tabs:** press **Use this tab**, or open **Let it use your open tabs** and turn on the ones you want. **Take back** ends that. It never closes your tabs.
 - **Stop** ends the task at once.
 - When it is done, its tabs stay open so you can read them. **Close the ones it opened** tidies up.
@@ -85,7 +86,7 @@ FIREFOX=firefox node clients/browser/tests/firefox.mjs
 
 | File | Does |
 |---|---|
-| `extension/background.js` | The conversation with the brain, its tabs, and running each line |
+| `extension/background.js` | Up to three helpers: each one's conversation with the brain, its tabs, and running each line |
 | `extension/page.js` | Reads a page as text and numbered controls, and acts on them |
 | `extension/input.js` | Real clicks and keys in Chrome and Edge, scripted ones in Firefox |
 | `extension/panel.*` | The side panel |

@@ -1,7 +1,7 @@
 // The side panel: shows what background.js reports and sends it what the user asks.
 const $ = (q) => document.querySelector(q);
 const port = chrome.runtime.connect({ name: "panel" });
-const tell = (what, more = {}) => port.postMessage({ do: what, ...more });
+const tell = (what, more = {}) => port.postMessage({ do: what, n: state?.n, ...more });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 let state = null, mineOpen = false;
 
@@ -13,22 +13,26 @@ const retry = () => el("button", { textContent: "Try again", onclick: () => tell
 
 // The newest line stays in sight, also when the picture above it or the panel changes size.
 const main = $("main");
-let atEnd = true;
+let atEnd = true, before = 0;
 const down = () => { atEnd = true; main.scrollTop = main.scrollHeight; };
-main.addEventListener("scroll", () => { atEnd = main.scrollTop + main.clientHeight > main.scrollHeight - 40; });
+main.addEventListener("scroll", () => { // only moving up leaves the end: growing content does not
+  atEnd = main.scrollTop + main.clientHeight > main.scrollHeight - 40 || (atEnd && main.scrollTop >= before);
+  before = main.scrollTop;
+});
 const resized = new ResizeObserver(() => { if (atEnd) down(); });
 for (const e of [main, ...main.children]) resized.observe(e);
 
 port.onMessage.addListener((s) => {
-  const was = state;
+  const was = state, other = was?.n !== s.n; // another helper than before
   state = s;
   const status = $("#status");
   status.className = s.ask ? "ask" : s.busy ? "busy" : s.link === "ready" ? "ready" : s.link === "connecting" ? "" : "off";
   status.textContent = s.ask ? "Waiting for you" : s.busy ? "Working" : { ready: "Ready", connecting: "Connecting", missing: "Not set up", offline: "Not running", off: "" }[s.link];
 
+  listHelpers(s);
   const help = $("#help");
   help.hidden = !HELP[s.link];
-  if (was?.link !== s.link) help.replaceChildren(...(HELP[s.link]?.() || []));
+  if (was?.link !== s.link || other) help.replaceChildren(...(HELP[s.link]?.() || []));
 
   const current = s.tabs.find((t) => t.current);
   $("#watch").hidden = !s.preview || !current;
@@ -43,18 +47,18 @@ port.onMessage.addListener((s) => {
   $("#close").disabled = !s.tabs.some((t) => t.mine);
 
   const log = $("#log");
-  if (was?.log.length !== s.log.length || was?.log.at(-1)?.text !== s.log.at(-1)?.text) {
+  if (other || was?.log.length !== s.log.length || was?.log.at(-1)?.text !== s.log.at(-1)?.text) {
     log.replaceChildren(...s.log.map((l) => el("p", { className: l.kind, textContent: l.text })));
     down();
   }
   $("#ask").hidden = !s.ask;
-  if (s.ask && was?.ask?.id !== s.ask.id) {
+  if (s.ask && (other || was?.ask?.id !== s.ask.id)) {
     $("#ask p").textContent = s.ask.text;
     down();
     $("#no").focus(); // Enter must not approve something by accident
   }
   $("#keep").hidden = !s.offer || s.busy;
-  if (s.offer && was?.offer?.task !== s.offer.task) {
+  if (s.offer && (other || was?.offer?.task !== s.offer.task)) {
     const kept = s.offer.state === "kept";
     $("#keepYes").textContent = kept ? "Good" : "Keep";
     $("#keepNo").textContent = kept ? "Forget it" : "No";
@@ -93,10 +97,24 @@ function listLearned(l) {
   }));
 }
 
+// One button per helper, and one to add another.
+function listHelpers(s) {
+  const nav = $("#helpers");
+  nav.hidden = s.helpers.length < 2 && !s.busy;
+  const key = JSON.stringify([s.n, s.helpers, s.more]);
+  if (nav.dataset.key === key) return; // the focus stays where it was
+  nav.dataset.key = key;
+  const words = (h) => (h.ask ? "needs you" : h.busy ? "working" : "ready");
+  nav.replaceChildren(...s.helpers.map((h) => el("span", { className: "helper" },
+    el("button", { className: `${h.ask ? "ask" : h.busy ? "busy" : "ready"} pick`, textContent: h.title || "New task", title: `${h.title || "New task"} (${words(h)})`, ariaPressed: String(h.n === s.n), onclick: () => tell("pick", { to: h.n }) }),
+    ...(s.helpers.length > 1 && !h.busy ? [el("button", { className: "quiet end", textContent: "×", ariaLabel: `Close ${h.title || "New task"}`, title: "Close it and the tabs it opened", onclick: () => tell("end", { to: h.n }) })] : []))),
+    ...(s.more ? [el("button", { className: "quiet", id: "add", textContent: "+ Another", title: "Start another task beside this one", onclick: () => { tell("add"); $("#text").focus(); } })] : []));
+}
+
 async function listMine() {
   if (!mineOpen) return;
   const its = new Map((state?.tabs || []).map((t) => [t.id, t]));
-  const tabs = (await chrome.tabs.query({})).filter((t) => /^https?:/.test(t.url || "") && !its.get(t.id)?.mine);
+  const tabs = (await chrome.tabs.query({})).filter((t) => /^https?:/.test(t.url || "") && !its.get(t.id)?.mine && !state?.taken.includes(t.id));
   $("#mine ul").replaceChildren(...tabs.map((t) => {
     const box = el("input", { type: "checkbox", checked: its.has(t.id), onchange: () => tell(box.checked ? "use" : "release", { tab: t.id }) });
     return el("li", {}, el("label", { className: "switch" }, box, el("i")), el("span", { textContent: t.title || t.url, title: t.url }));

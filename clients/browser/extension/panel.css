@@ -22,6 +22,13 @@ h2 { font-size: 12px; font-weight: 650; color: var(--soft); margin-bottom: 6px; 
 #status { margin-left: auto; font-size: 12px; color: var(--soft); display: flex; align-items: center; gap: 6px; }
 #status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, #8a8c98); }
 #status.ready { --dot: var(--good); } #status.busy { --dot: var(--mark); } #status.ask { --dot: #e8962a; } #status.off { --dot: var(--bad); }
+#helpers { display: flex; gap: 6px; padding: 0 12px 8px; }
+.helper { display: flex; flex: 0 1 auto; min-width: 0; }
+.pick { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 99px; }
+.pick::before { content: ""; display: inline-block; margin-right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.pick.busy::before { background: var(--mark); } .pick.ask::before { background: #e8962a; } .pick.ask { border-color: #e8962a; }
+.pick[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+.end { border: 0; padding: 0 6px; } #add { flex: none; border-radius: 99px; }
 main { flex: 1; min-height: 120px; overflow: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
 section, details, #composer { background: var(--glass); border: 1px solid var(--line); border-top-color: var(--edge); border-radius: 14px; padding: 10px 12px; box-shadow: var(--lift); }
 #log { display: flex; flex-direction: column; gap: 7px; }
@@ -47,6 +54,7 @@ li.current > .name { color: var(--accent); font-weight: 650; }
 #ask .row > :last-child { margin-left: 0; }
 #ask { border: 1.5px solid var(--mark); } #ask h2 { color: var(--text); font-size: 14px; }
 #keep h2 { color: var(--text); font-size: 13.5px; } #keep .row > :last-child { margin-left: 0; }
+#keep li { display: list-item; min-height: 0; padding: 0; }
 #keep ol, #learned ol { padding-left: 20px; font-size: 12.5px; color: var(--soft); max-height: 130px; overflow: auto; }
 #learned li.one { display: block; border-top: 1px solid var(--line); padding: 8px 0; } #learned > .switch { margin-top: 6px; }
 #learned li.one input[type=text] { width: 100%; border-color: transparent; background: none; padding: 3px 0; font-weight: 500; }

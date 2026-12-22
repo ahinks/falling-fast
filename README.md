@@ -97,6 +97,7 @@ It works in the browser, and in the tray when **Private** is on. A request that 
 
 **Works in your browser while you do something else**
 - **A side panel for Chrome, Edge and Firefox.** It opens tabs of its own behind yours and works there. Your mouse, your keyboard and the tab in front stay yours.
+- **Up to three tasks side by side.** Each has its own tabs, its own tab group and its own questions. One can wait for your answer while the others work on.
 - **Watch or ignore it.** The panel shows a live picture of what it does and a list of its tabs. Click one to go there, or turn on Follow along.
 - **Your open tabs, when you say so.** Turn on a tab in the panel and it can work in that one too. It never closes your tabs and cannot reach the others.
 - **Text first.** It reads pages as text and sends the model a picture only when the text says too little.
@@ -104,7 +105,7 @@ It works in the browser, and in the tray when **Private** is on. A request that 
 The picture below shows the real panel with example pages and a scripted model. It is an early version that you [load by hand](clients/browser/README.md). In Firefox some sites ignore its clicks, because Firefox gives extensions no real mouse or keyboard input.
 
 <p align="center">
-  <img src="assets/falling-fast-browser.png" alt="Someone writes in their own tab while the Falling Fast side panel shows a live picture of another tab where it compares prices." width="860">
+  <img src="assets/falling-fast-browser.png" alt="Someone writes in their own tab while the Falling Fast side panel shows two tasks, and a live picture of another tab where it compared prices." width="860">
 </p>
 
 **Any AI, including your own**
@@ -272,7 +273,7 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Finish the real desktop checklist on KDE and Windows, then unlock Drive
 - [ ] Sign the Windows installer and publish a first release
 - [ ] Measure real token use and cost, voice and text
-- [ ] Browser extension: several tasks side by side, and store packages
+- [ ] Browser extension: hand a task over from the tray or another AI, and store packages
 - [ ] Let the smartest model direct and a small or local one do the work, picked for you
 
 ## Credits

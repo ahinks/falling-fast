@@ -97,6 +97,13 @@ What we learned:
 - Firefox puts an idle extension to sleep. Its tabs and the conversation are kept
   in session storage.
 
+Several tasks side by side: each helper in the panel is a session of its own
+with the brain, over a bridge of its own, with its own tabs, group, queue of
+commands and questions. A tab belongs to one helper at most. Three at once, as
+in the tray, because each one costs model calls. What they share is the list of
+learned requests, the sites never to touch, and Follow along, which follows the
+helper the panel shows.
+
 Known limits: Chrome and Edge show a "started debugging this browser" bar while
 it works. In Firefox the clicks and keys are made by a script, so some sites
 ignore them, and alert boxes have to be answered by hand. Extensions cannot act on browser settings pages or the web store.
@@ -105,7 +112,7 @@ ignore them, and alert boxes have to be answered by hand. Extensions cannot act 
 
 1. Bridge, side panel and one task in one hidden tab, on Chromium, with tests
    against local pages.
-2. Many tabs and several tasks side by side; screenshots only when needed;
-   token counts with and without them.
+2. Many tabs and several tasks side by side (done); screenshots only when
+   needed (done); token counts with and without them.
 3. Firefox. Edge check.
 4. Handing work over from MCP and the tray; installer steps; store packages.
