@@ -907,12 +907,7 @@ impl Assistants {
     /// session answers a waiting pill No).
     pub fn stop(&mut self, id: AssistantId, now: f64) {
         self.forget_spoken(Some(id));
-        let before = self.awaiting.len();
-        self.awaiting.retain(|a| *a != id);
-        if self.awaiting.len() != before {
-            // Its words are dropped when they arrive: say so.
-            self.refusal = Some(voice::STOPPED_LISTENING.into());
-        }
+        self.forget_awaited(id);
         if id == self.coordinator.selected() {
             self.voice.speaker().stop();
         }
@@ -922,6 +917,15 @@ impl Assistants {
             slot.handle.stop(&mut self.coordinator, &self.lease, now);
         }
         self.settle();
+    }
+
+    /// Words `id`'s session was still working out will not come: say so.
+    fn forget_awaited(&mut self, id: AssistantId) {
+        let before = self.awaiting.len();
+        self.awaiting.retain(|a| *a != id);
+        if self.awaiting.len() != before {
+            self.refusal = Some(voice::STOPPED_LISTENING.into());
+        }
     }
 
     /// Esc twice or Super+Esc:
@@ -1411,6 +1415,7 @@ impl Assistants {
             slot.detail = old.detail;
             slot.point = old.point;
             old.handle.close(&self.lease);
+            self.forget_awaited(id);
         }
         self.slots.insert(id, slot);
         Ok(())
@@ -1419,6 +1424,7 @@ impl Assistants {
     fn drop_slot(&mut self, id: AssistantId) {
         if let Some(slot) = self.slots.remove(&id) {
             slot.handle.close(&self.lease);
+            self.forget_awaited(id);
         }
         self.desks.close(id);
     }
