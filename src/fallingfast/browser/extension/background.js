@@ -116,8 +116,8 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
 chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
   const h = ownerOf(sourceTabId);
   if (!h?.busy() || !h.opened(sourceTabId)) return;
-  const tab = await chrome.tabs.get(tabId);
   const from = await chrome.tabs.get(sourceTabId).catch(() => null);
+  const tab = await chrome.tabs.get(tabId); // last: a name it gets before it is adopted is not told again
   await h.adopt(tab, true);
   // In a window of its own: the one you were in comes back over it.
   const back = from && tab.windowId !== from.windowId && recent.find((id) => id !== tab.windowId);

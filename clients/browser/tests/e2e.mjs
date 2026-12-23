@@ -341,6 +341,21 @@ const tests = {
     await page("map");
     await until("yours in front again", async () => (await frontTab()) === at("yours"), 3000);
   },
+  async "knows a tab by the name it got while it was taken in"() {
+    // The page that opened it is slow to look up: the new one is named meanwhile.
+    await worker.evaluate(() => {
+      const get = chrome.tabs.get;
+      globalThis.quick = () => { chrome.tabs.get = get; };
+      chrome.tabs.get = async (id) => { const tab = await get.call(chrome.tabs, id); if (/popup/.test(tab.url)) await new Promise((r) => setTimeout(r, 1000)); return tab; };
+    });
+    try {
+      await start([`open "${at("popup")}"`, "press #1", 'done "opened"']);
+      await finished();
+      await until("its tab by name", () => panel.evaluate(() => /prices/.test(document.querySelector("#tabs li.current").textContent)), 5000);
+    } finally {
+      await worker.evaluate(() => globalThis.quick());
+    }
+  },
   async "finds words on a long page, place by place"() {
     const before = logged().length;
     await start([`open "${at("handbook")}"`, 'find "opening hours"', 'find "opening hours"', "press #1", 'find "closing time"', 'done "Monday to Friday, nine to five"']);
