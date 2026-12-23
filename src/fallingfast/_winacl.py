@@ -17,6 +17,10 @@ _SYSTEM = {
     "S-1-5-32-544",  # Administrators
     "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",  # TrustedInstaller
 }
+# One permission of a sandboxed app (its own, by a hash). Windows lets such an
+# app in only where the user who runs it may go too, so it opens nothing to
+# anyone else. Apps of the user add these to folders like %APPDATA%.
+_APP_PERMISSION = "S-1-15-3-"
 _OWNER_RIGHTS = "S-1-3-4"  # whoever owns it, and the owner is checked
 # Write or add a file, append or add a folder, delete what is inside, delete,
 # change the rights, take ownership, and the two generic rights that hold these.
@@ -39,7 +43,7 @@ def only_ours(owner: str, entries: Iterable[Entry] | None, me: str) -> bool:
             continue
         if kind not in (_ALLOWED, _ALLOWED_CALLBACK):
             return False  # a kind we do not read
-        if rights & _CHANGES and who not in trusted | {_OWNER_RIGHTS}:
+        if rights & _CHANGES and who not in trusted | {_OWNER_RIGHTS} and not who.startswith(_APP_PERMISSION):
             return False
     return True
 

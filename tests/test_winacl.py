@@ -28,6 +28,8 @@ OURS = [(0, 0, FULL, SYSTEM), (0, 0, FULL, ADMINS), (0, 0, FULL, ME)]
         (ME, [*OURS, (0, 0x0B, FULL, EVERYONE)], True),  # only for what is made inside it
         (ME, [(1, 0, FULL, EVERYONE), *OURS], True),  # a refusal gives nobody anything
         (ME, [*OURS, (0, 0, FULL, "S-1-3-4")], True),  # its owner, who is us
+        (ME, [*OURS, (0, 0, FULL, "S-1-15-3-1024-1-2-3")], True),  # a sandboxed app that we run
+        (ME, [*OURS, (0, 0, FULL, "S-1-15-2-1")], False),  # every sandboxed app
         (OTHER, OURS, False),
         (ME, [*OURS, (0, 0, MODIFY, USERS)], False),
         (ME, [*OURS, (0, 0, 0x2, EVERYONE)], False),  # may add a file to the folder
