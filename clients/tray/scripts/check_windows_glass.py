@@ -10,16 +10,27 @@ Needs pillow. The app runs on core's fake desktop.
 """
 
 import ctypes
+import os
 import subprocess
 import sys
+import tempfile
 import time
 import tkinter
 from ctypes import wintypes
 
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 
 MAGENTA = (255, 0, 255)
-user32 = ctypes.windll.user32
+user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+for f in (user32.GetDC, user32.WindowFromPoint, user32.GetWindowDC):
+    f.restype = wintypes.HWND
+gdi32.CreateCompatibleDC.restype = gdi32.CreateCompatibleBitmap.restype = wintypes.HANDLE
+gdi32.CreateCompatibleDC.argtypes = [wintypes.HANDLE]
+gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_int]
+gdi32.SelectObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+gdi32.GetPixel.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_int]
+user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.UINT]
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
 
 
 def windows_of(pid: int, title: str) -> list[int]:
@@ -42,21 +53,34 @@ def near_magenta(color) -> bool:
     return all(abs(a - b) <= 40 for a, b in zip(color[:3], MAGENTA, strict=True))
 
 
-def look(rect, picture: str) -> int:
+def title(hwnd) -> str:
+    text = ctypes.create_unicode_buffer(200)
+    user32.GetWindowTextW(hwnd, text, 200)
+    return text.value
+
+
+def printed(hwnd, w: int, h: int) -> list[int]:
+    screen = user32.GetDC(None)
+    dc = gdi32.CreateCompatibleDC(screen)
+    gdi32.SelectObject(dc, gdi32.CreateCompatibleBitmap(screen, w, h))
+    ok = user32.PrintWindow(hwnd, dc, 2)
+    return [ok, *(hex(gdi32.GetPixel(dc, x, y)) for x, y in ((3, 3), (w // 2, h // 2), (w // 3, h // 3)))]
+
+
+def look(name: str, rect, picture: str) -> int:
     """How many of nine points are not as they should be."""
     left, top, right, bottom = rect
-    # A see-through window is a layered one, which a plain grab leaves out.
-    image = ImageGrab.grab(all_screens=True, include_layered_windows=True).convert("RGB")
-    image.save(picture)
-    bad = 0
+    image: Image.Image = ImageGrab.grab(all_screens=True, include_layered_windows=True).convert("RGB")
+    image.save(picture.replace(".png", f"-{name}.png"))
+    bad, seen = 0, []
     for i, x in enumerate((left + 3, (left + right) // 2, right - 4)):
         for j, y in enumerate((top + 3, (top + bottom) // 2, bottom - 4)):
             if not (0 <= x < image.width and 0 <= y < image.height):
                 continue
             color, middle = image.getpixel((x, y)), (i, j) == (1, 1)
-            ok = near_magenta(color) != middle
-            bad += not ok
-            print("ok  " if ok else "BAD ", "glass" if middle else "edge ", (x, y), color)
+            bad += near_magenta(color) == middle
+            seen.append(color)
+    print(name, "bad", bad, seen)
     return bad
 
 
@@ -75,35 +99,58 @@ def main() -> int:
             time.sleep(0.02)
 
     wait(1)
-    app = subprocess.Popen([exe, "--fake", "--bench"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-    try:
-        wait(6)
-        app.stdin.write(b"tap\n")
-        app.stdin.flush()
-        for _ in range(40):
-            wait(0.5)
-            if shown := windows_of(app.pid, "Falling Fast"):
-                break
-        else:
-            print("the popover did not open")
-            return 1
-        wait(2)
-        r = wintypes.RECT()
-        user32.GetWindowRect(shown[0], ctypes.byref(r))
-        rect = (r.left, r.top, r.right, r.bottom)
-        print("window", rect, "visible", bool(user32.IsWindowVisible(shown[0])))
-        bad = look(rect, picture)
-        # The other way round: with the backdrop it had, this must see the box.
-        backdrop, whole = ctypes.c_int(3), (ctypes.c_int * 4)(-1, -1, -1, -1)
-        dwm = ctypes.windll.dwmapi
-        took = dwm.DwmSetWindowAttribute(shown[0], 38, ctypes.byref(backdrop), 4)
-        took |= dwm.DwmExtendFrameIntoClientArea(shown[0], whole)
-        wait(1)
-        print("with Acrylic (result %#x):" % (took & 0xFFFFFFFF))
-        look(rect, picture.replace(".png", "-acrylic.png"))
-        return 1 if bad else 0
-    finally:
-        app.kill()
+    results = {}
+    for name, env in {
+        "default": {},
+        "software": {"QT_QUICK_BACKEND": "software"},
+        "opengl": {"QSG_RHI_BACKEND": "opengl"},
+        "warp": {"QSG_RHI_PREFER_SOFTWARE_RENDERER": "1"},
+        "nodcomp": {"QT_D3D_NO_DCOMP": "1", "QT_QPA_DISABLE_REDIRECTION_SURFACE": "0"},
+    }.items():
+        log = tempfile.TemporaryFile()  # noqa: SIM115
+        app = subprocess.Popen(
+            [exe, "--fake", "--bench"],
+            stdin=subprocess.PIPE,
+            stdout=log,
+            stderr=log,
+            env={**os.environ, "QSG_INFO": "1", **env},
+        )
+        try:
+            wait(6)
+            app.stdin.write(b"tap\n")
+            app.stdin.flush()
+            for _ in range(20):
+                wait(0.5)
+                if shown := windows_of(app.pid, "Falling Fast"):
+                    break
+            else:
+                print(name, "did not open")
+                continue
+            wait(2)
+            hwnd = shown[0]
+            r = wintypes.RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(r))
+            rect = (r.left, r.top, r.right, r.bottom)
+            middle = wintypes.POINT((r.left + r.right) // 2, (r.top + r.bottom) // 2)
+            top = user32.WindowFromPoint(middle)
+            style = user32.GetWindowLongW(hwnd, -20) & 0xFFFFFFFF
+            print(f"--- {name}", rect, "visible", user32.IsWindowVisible(hwnd), "exstyle", hex(style))
+            print("at the middle:", repr(title(top)), "ours" if top == hwnd else "another", "windows", len(shown))
+            print("printed:", printed(hwnd, r.right - r.left, r.bottom - r.top))
+            results[name] = look(name, rect, picture)
+            backdrop, whole = ctypes.c_int(3), (ctypes.c_int * 4)(-1, -1, -1, -1)
+            dwm = ctypes.windll.dwmapi
+            took = dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(backdrop), 4)
+            took |= dwm.DwmExtendFrameIntoClientArea(hwnd, whole)
+            wait(1)
+            look(name + "-acrylic", rect, picture)
+        finally:
+            app.kill()
+            app.wait()
+            log.seek(0)
+            print(log.read().decode("utf-8", "replace")[-2500:])
+    print(results)
+    return 1 if results.get("default", 1) else 0
 
 
 if __name__ == "__main__":
