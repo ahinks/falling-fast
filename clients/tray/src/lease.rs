@@ -208,6 +208,16 @@ impl Input for LeasedInput {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
+        self.post_while(events, mode, target, &|| true)
+    }
+
+    fn post_while(
+        &mut self,
+        events: &[PlannedEvent],
+        mode: Mode,
+        target: Option<TargetBinding>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<&'static str, String> {
         let mut via = Ok("");
         // A poisoned lease refuses: no grant can be trusted.
         let granted = || self.lease.lock().is_ok_and(|l| l.allows(self.id, mode, target));
@@ -218,7 +228,7 @@ impl Input for LeasedInput {
             }
             let mut os = self.inner();
             os.owner = Some(Holder::Assistant(self.id));
-            via = os.backend.post_while(&piece, mode, target, &granted);
+            via = os.backend.post_while(&piece, mode, target, &|| granted() && go_on());
             if via.is_err() {
                 break;
             }

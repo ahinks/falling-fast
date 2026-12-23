@@ -1482,6 +1482,79 @@ fn stop_cuts_a_wait_short_and_drops_what_follows() {
 }
 
 /// Accept a move between refusals. Leave input classification to the session.
+/// Types a character every 10 ms and asks in between, as Windows does.
+struct SlowInput(Box<dyn Input>);
+
+impl Input for SlowInput {
+    fn name(&self) -> &'static str {
+        "slow"
+    }
+    fn post(&mut self, e: &[PlannedEvent], mode: Mode, t: Option<TargetBinding>) -> Result<&'static str, String> {
+        self.0.post(e, mode, t)
+    }
+    fn post_while(
+        &mut self,
+        events: &[PlannedEvent],
+        mode: Mode,
+        target: Option<TargetBinding>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<&'static str, String> {
+        let [PlannedEvent::Unicode { text }] = events else {
+            return self.0.post(events, mode, target);
+        };
+        for c in text.chars() {
+            if !go_on() {
+                return Err("interrupted: stopped".into());
+            }
+            let one = PlannedEvent::Unicode { text: c.to_string() };
+            self.0.post(&[one], mode, target)?;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok("hid-events")
+    }
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.0.let_go()
+    }
+}
+
+/// Another AI stops the task while a long line types: the line ends, what
+/// follows never runs, and messages read meanwhile are still handled in order.
+#[test]
+fn a_stop_from_the_brain_ends_a_line_that_is_still_typing() {
+    let (mut backends, h) = fakes::backends(None);
+    backends.input = Box::new(SlowInput(backends.input));
+    let (mut c, mut brain, h) = drive_session_on((backends, h), CaptureScope::FullScreen { display: 1 });
+    let line = format!("type \"{}\"", "a".repeat(300));
+    let batch = json!({"cmds": [cmd("c1", &line), cmd("c2", "press b")]});
+    brain.say("computer.commands", batch);
+    let stop = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        brain.say("say", json!({"text": "still here"}));
+        brain.say("computer.label.updated", json!({"label": "Paused"}));
+        brain
+    });
+    c.pump(T).unwrap();
+    let mut brain = stop.join().unwrap();
+    let typed = h.posted.borrow().len();
+    assert!((5..200).contains(&typed), "{typed} of 300 characters");
+    let results = brain.expect("computer.command.results")["results"].clone();
+    assert_eq!(results.as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        (&results[0]["cmd_id"], &results[0]["ok"]),
+        (&json!("c1"), &json!(false))
+    );
+    c.pump(T).unwrap();
+    assert_eq!(c.said, ["still here"]);
+    c.pump(T).unwrap();
+    assert_eq!(c.labels.last().map(String::as_str), Some("Paused"));
+    c.pump(Duration::ZERO).unwrap();
+    assert!(brain.idle());
+    assert_eq!(h.posted.borrow().len(), typed, "never `press b`");
+    // The next task types as ever.
+    let again = command(&mut brain, &mut c, json!([cmd("c3", "press b")]));
+    assert_eq!(again[0]["ok"], json!(true));
+}
+
 struct OffTargetInput {
     inner: Box<dyn Input>,
     error: &'static str,

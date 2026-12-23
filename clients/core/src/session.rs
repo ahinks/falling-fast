@@ -5,6 +5,7 @@
 //! capture unless the user picks Private mode, confirmations denied by a
 //! client without UI, Esc twice stops everything.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -148,9 +149,27 @@ fn refusal_hint(events: &[plan::PlannedEvent]) -> Option<&'static str> {
     }
 }
 
+/// How often a line that types for seconds looks for a stop from the brain.
+const STOP_LOOK: Duration = Duration::from_millis(100);
+
+/// The brain ended the task (another AI's stop, say), or is gone.
+fn ends_task(m: &Incoming) -> bool {
+    match m {
+        Incoming::Closed => true,
+        Incoming::Text(t) => matches!(BrainEvent::parse(t), Ok(BrainEvent::Label(l)) if task_over(&l.label)),
+        Incoming::Binary(_) => false,
+    }
+}
+
+fn task_over(label: &str) -> bool {
+    matches!(label, "Paused" | "Listening")
+}
+
 pub struct Client<T: Transport> {
     pub cfg: ClientConfig,
     t: T,
+    /// Read while a line was typing, not handled yet: they come first.
+    early: VecDeque<Incoming>,
     b: Backends,
     started: Instant,
     ids: u64,
@@ -205,6 +224,7 @@ impl<T: Transport> Client<T> {
         Client {
             cfg,
             t,
+            early: VecDeque::new(),
             b,
             started: Instant::now(),
             ids: 0,
@@ -590,7 +610,11 @@ impl<T: Transport> Client<T> {
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
         let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
-        let text = match self.t.recv(timeout)? {
+        let next = match self.early.pop_front() {
+            Some(m) => Some(m),
+            None => self.t.recv(timeout)?,
+        };
+        let text = match next {
             // Only when nothing has arrived: a stop already sent comes first.
             None => return self.run_queue(false).map(|_| None),
             Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
@@ -615,7 +639,7 @@ impl<T: Transport> Client<T> {
                 self.learns = c.learned;
             }
             BrainEvent::Label(l) => {
-                if matches!(l.label.as_str(), "Paused" | "Listening") {
+                if task_over(&l.label) {
                     // The task ended. As on macOS, what is left never runs and
                     // nothing stays held; the brain forgets its holds here too.
                     self.queue.clear();
@@ -709,6 +733,10 @@ impl<T: Transport> Client<T> {
     /// `polled`: the user's input was read just now, for the first command.
     fn run_queue(&mut self, mut polled: bool) -> Result<(), String> {
         while let Some(c) = self.queue.front().cloned() {
+            // A stop read while the last line was typing: `pump` handles it next.
+            if self.early.iter().any(ends_task) {
+                break;
+            }
             // The user moves first: a takeover or Esc twice since the last
             // command NACKs the rest, which then never run.
             if !std::mem::take(&mut polled) && self.poll_user()? != Decision::Ignore {
@@ -820,7 +848,7 @@ impl<T: Transport> Client<T> {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
-        match self.b.input.post(&events, self.cfg.mode, target) {
+        match self.post(&events, target) {
             Ok(via) => Ok(json!({ "via": via })),
             Err(e) => {
                 // Part of the events may have gone out: let go of anything
@@ -842,6 +870,28 @@ impl<T: Transport> Client<T> {
                 Err(e)
             }
         }
+    }
+
+    /// Post a line's events. One that goes on for long also ends when the
+    /// brain ends the task meanwhile; what is read then is handled after it.
+    fn post(&mut self, events: &[plan::PlannedEvent], target: Option<TargetBinding>) -> Result<&'static str, String> {
+        let state = RefCell::new((&mut self.t, &mut self.early, Instant::now(), true));
+        let go_on = || {
+            let mut state = state.borrow_mut();
+            let (t, early, looked, on) = &mut *state;
+            if *on && looked.elapsed() >= STOP_LOOK {
+                while let Some(m) = t.recv(Duration::ZERO).unwrap_or(Some(Incoming::Closed)) {
+                    *on = !ends_task(&m);
+                    early.push_back(m);
+                    if !*on {
+                        break;
+                    }
+                }
+                *looked = Instant::now();
+            }
+            *on
+        };
+        self.b.input.post_while(events, self.cfg.mode, target, &go_on)
     }
 
     /// Let go of every key and button the agent holds (drive mode), as a stop
