@@ -82,7 +82,9 @@ def test_text_and_binary_frames_cross_the_channel():
 def test_from_an_appimage_the_browser_starts_the_file_not_its_mount(monkeypatch):
     monkeypatch.setenv("APPIMAGE", "/apps/Falling Fast.AppImage")
     monkeypatch.setenv("APPDIR", "/tmp/.mount_x")
-    assert "browser-host" in install.launcher()[1] and sys.executable in install.launcher()[1], "another program's image"
+    assert "browser-host" in install.launcher()[1] and sys.executable in install.launcher()[1], (
+        "another program's image"
+    )
     monkeypatch.setattr(sys, "executable", "/tmp/.mount_x/python/bin/python3")
     assert install.launcher()[1] == "#!/bin/sh\nexec '/apps/Falling Fast.AppImage' browser-host \"$@\"\n"
 

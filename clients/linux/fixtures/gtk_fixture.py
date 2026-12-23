@@ -116,7 +116,9 @@ def main():
         menu.append(pick)
         menu.show_all()
         opener = Gtk.Button(label="Menu")
-        opener.connect("clicked", lambda w: menu.popup_at_widget(w, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None))
+        opener.connect(
+            "clicked", lambda w: menu.popup_at_widget(w, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+        )
         box.pack_start(opener, False, False, 0)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
