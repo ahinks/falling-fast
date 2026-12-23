@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use keyring_core::{CredentialStore, Entry, Error};
+
 const SERVICE: &str = "fallingfast-tray";
 
 #[derive(Clone)]
@@ -44,11 +46,7 @@ impl Secrets {
         match &self.0 {
             Store::Memory(map) | Store::Stubborn(map, _) => Ok(lock(map).get(account).cloned()),
             Store::Failing => Err(UNAVAILABLE.into()),
-            Store::Keyring => match entry(account)?.get_password() {
-                Ok(v) => Ok(Some(v)),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(e) => Err(describe(&e)),
-            },
+            Store::Keyring => keyring(account, |entry| entry.get_password()),
         }
     }
 
@@ -59,7 +57,7 @@ impl Secrets {
                 Ok(())
             }
             Store::Failing => Err(UNAVAILABLE.into()),
-            Store::Keyring => entry(account)?.set_password(value).map_err(|e| describe(&e)),
+            Store::Keyring => keyring(account, |entry| entry.set_password(value)).map(drop),
         }
     }
 
@@ -76,10 +74,7 @@ impl Secrets {
                 Ok(())
             }
             Store::Failing => Err(UNAVAILABLE.into()),
-            Store::Keyring => match entry(account)?.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(e) => Err(describe(&e)),
-            },
+            Store::Keyring => keyring(account, |entry| entry.delete_credential()).map(drop),
         }
     }
 
@@ -96,12 +91,54 @@ fn lock(map: &Mutex<HashMap<String, String>>) -> std::sync::MutexGuard<'_, HashM
     map.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, account).map_err(|e| describe(&e))
+/// `run` on `account`'s entry; `None` when nothing is saved there. The store
+/// is opened when needed, so a keyring that starts after the app (both start
+/// at login) is found by the next try, and one that was restarted by this one.
+fn keyring<T>(account: &str, run: impl Fn(&Entry) -> Result<T, Error>) -> Result<Option<T>, String> {
+    retried(
+        || {
+            if keyring_core::get_default_store().is_none() {
+                keyring_core::set_default_store(open_store()?);
+            }
+            run(&Entry::new(SERVICE, account)?)
+        },
+        || drop(keyring_core::unset_default_store()),
+    )
+}
+
+/// `attempt`, and once more after `forget` when the connection to the keyring
+/// was dead. Not when the keyring is locked or the user said no to its
+/// question: that would ask again.
+fn retried<T>(attempt: impl Fn() -> Result<T, Error>, forget: impl Fn()) -> Result<Option<T>, String> {
+    let mut result = attempt();
+    if matches!(result, Err(Error::PlatformFailure(_))) {
+        forget();
+        result = attempt();
+    }
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(Error::NoEntry) => Ok(None),
+        Err(e) => Err(describe(&e)),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn open_store() -> Result<Arc<CredentialStore>, Error> {
+    Ok(zbus_secret_service_keyring_store::Store::new()?)
+}
+
+#[cfg(windows)]
+fn open_store() -> Result<Arc<CredentialStore>, Error> {
+    Ok(windows_native_keyring_store::Store::new()?)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn open_store() -> Result<Arc<CredentialStore>, Error> {
+    Err(Error::NoDefaultStore)
 }
 
 /// Plain words; the keyring's own errors never carry the secret.
-fn describe(e: &keyring::Error) -> String {
+fn describe(e: &Error) -> String {
     format!("The system keyring is not available ({e}). Falling Fast cannot save or read keys without it.")
 }
 
@@ -127,5 +164,29 @@ mod tests {
         let b = a.clone();
         a.set("K", "v").unwrap();
         assert!(b.has("K"));
+    }
+
+    #[test]
+    fn a_dead_connection_is_opened_again_once_and_a_no_is_not_asked_twice() {
+        use std::cell::Cell;
+        let (tries, opened) = (Cell::new(0), Cell::new(0));
+        let run = |answers: &dyn Fn(u32) -> Result<u8, Error>| {
+            tries.set(0);
+            opened.set(0);
+            let result = retried(
+                || {
+                    tries.set(tries.get() + 1);
+                    answers(tries.get())
+                },
+                || opened.set(opened.get() + 1),
+            );
+            (result.is_ok(), tries.get(), opened.get())
+        };
+        let gone = || Err(Error::PlatformFailure("no such session".into()));
+        assert_eq!(run(&|_| Ok(1)), (true, 1, 0));
+        assert_eq!(run(&|n| if n == 1 { gone() } else { Ok(1) }), (true, 2, 1));
+        assert_eq!(run(&|_| gone()), (false, 2, 1));
+        assert_eq!(run(&|_| Err(Error::NoStorageAccess("dismissed".into()))), (false, 1, 0));
+        assert_eq!(retried(|| Err::<u8, _>(Error::NoEntry), || {}), Ok(None));
     }
 }

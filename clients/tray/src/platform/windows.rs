@@ -11,7 +11,7 @@ use fallingfast_client_core::privacy::{HideList, Hiding, ProcessProbe, TargetBin
 use fallingfast_windows::hotkey::HotkeyEvent;
 use fallingfast_windows::win::{apps, glass, hotkey, tray};
 
-use super::{App, ByMode, Key, OnKey, Opened};
+use super::{App, BoundKeys, ByMode, Key, OnKey, Opened, USUAL_STOP_KEY};
 use crate::desktop::qobject;
 use crate::platform_flags;
 
@@ -31,9 +31,14 @@ fn to_key(event: HotkeyEvent) -> Key {
     }
 }
 
-pub fn hotkeys(on_key: OnKey) -> Result<Hotkeys, String> {
+pub fn hotkeys(on_key: OnKey, _late: &dyn Fn()) -> Result<(Hotkeys, BoundKeys), String> {
     let (tx, rx) = channel::<HotkeyEvent>();
     let keys = hotkey::Hotkeys::start(tx)?;
+    let bound = BoundKeys {
+        talk: keys.talk,
+        stop: keys.stop.then(|| USUAL_STOP_KEY.into()),
+        usual_stop_taken: false,
+    };
     thread::Builder::new()
         .name("fallingfast-keys".into())
         .spawn(move || {
@@ -42,7 +47,7 @@ pub fn hotkeys(on_key: OnKey) -> Result<Hotkeys, String> {
             }
         })
         .map_err(|e| format!("key thread: {e}"))?;
-    Ok(Hotkeys(keys))
+    Ok((Hotkeys(keys), bound))
 }
 
 /// (DWM offers a backdrop here, the window took it). The glass rectangle is

@@ -240,6 +240,12 @@ Item {
             show(view);
             verify(child("learnedOn").visible);
             compare(child("learnedSteps-0").text, "Press \"Reports\", then Press \"Export\".\n2 replays, about 8,200 tokens saved");
+            // New numbers leave a name being typed alone.
+            const name = child("learnedName-0");
+            view.learned.learned[0].uses = 3;
+            show(JSON.parse(JSON.stringify(view)));
+            compare(child("learnedName-0"), name, "not built anew");
+            verify(child("learnedSteps-0").text.indexOf("3 replays") >= 0);
             learned.clear();
             waitForRendering(window);
             mouseClick(child("learnedAuto"));
@@ -567,6 +573,29 @@ Item {
             window.forceActiveFocus();
             keyClick(Qt.Key_Escape);
             compare(closing.count, 2);
+        }
+
+        // Typed and not entered: Done, Escape and a choice all save it.
+        function test_a_typed_field_is_saved_without_enter() {
+            const field = child("hiddenApps").inputItem;
+            const ways = [() => mouseClick(child("closeSettings")), () => keyClick(Qt.Key_Escape), () => window.commit()];
+            ways.forEach((leave, i) => {
+                changed.clear();
+                field.forceActiveFocus();
+                field.text = "App " + i;
+                compare(changed.count, 0);
+                leave();
+                compare(changed.count, 1, "way " + i);
+                compare(changed.signalArguments[0][1], "App " + i);
+            });
+        }
+
+        function test_the_stop_key_named_is_the_bound_one() {
+            window.stopKey = "Meta+Alt+Esc";
+            verify(child("stopNote").text.indexOf("Meta+Alt+Esc") >= 0);
+            window.stopKey = "";
+            verify(child("stopNote").text.indexOf("No stop key") === 0);
+            window.stopKey = "Super+Esc";
         }
 
         function test_no_em_dash_in_the_copy() {

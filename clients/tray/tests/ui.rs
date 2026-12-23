@@ -187,6 +187,7 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                                          "due": 1.0, "repeat": ""});
                         let watch = json!({"id": 8, "kind": "watch", "text": "Build passed", "what": "appear",
                                            "when": "for up to an hour", "due": 2.0, "repeat": ""});
+                        let held = title.ends_with("and hold");
                         send(&mut ws, "schedule.list", json!({"items": [row, watch]}))
                             .and_then(|()| send(&mut ws, "schedule.due", json!({"id": 7, "text": "finish the backup"})))
                             .and_then(|()| {
@@ -194,6 +195,9 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                                 send(&mut ws, "schedule.notice", said)
                             })
                             .and_then(|()| {
+                                if held {
+                                    return Ok(());
+                                }
                                 thread::sleep(Duration::from_millis(200));
                                 send(&mut ws, "task.updated", done)
                             })
@@ -222,6 +226,19 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                              "target": {"x": 50, "y": 60, "display": 1}},
                         ]});
                         send(&mut ws, "computer.commands", cmds)
+                    } else if title.starts_with("breaks") {
+                        // As the brain ends a task that failed: why, that it
+                        // stopped, and that it is idle again.
+                        let why = json!({"code": "timeout", "message": "The model did not answer."});
+                        let stopped = json!({"task_id": task, "state": "stopped", "title": title});
+                        send(&mut ws, "computer.label.updated", json!({"label": "Working"}))
+                            .and_then(|()| send(&mut ws, "error", why))
+                            .and_then(|()| send(&mut ws, "task.updated", stopped))
+                            .and_then(|()| send(&mut ws, "computer.label.updated", json!({"label": "Listening"})))
+                    } else if title.starts_with("works") {
+                        send(&mut ws, "computer.label.updated", json!({"label": "Working"}))
+                            .and_then(|()| send(&mut ws, "task.updated", done))
+                            .and_then(|()| send(&mut ws, "computer.label.updated", json!({"label": "Listening"})))
                     } else if title.starts_with("confirm") {
                         let ask = json!({"confirm_id": "k1", "summary": "Delete 12 files", "countdown_s": 7.0});
                         send(&mut ws, "confirm.request", ask)
@@ -594,6 +611,48 @@ fn a_scheduled_request_waits_for_the_task_and_runs_by_its_id() {
 }
 
 #[test]
+fn a_stop_drops_a_scheduled_request_that_waits() {
+    for everything in [true, false] {
+        let brain = Brain::start();
+        let mut h = Harness::new(&brain.url, Mode::DryRun);
+        h.submit("schedule it and hold");
+        let deadline = Instant::now() + WAIT;
+        // The notice comes after the due request.
+        while h.ui.take_notices().is_empty() {
+            assert!(Instant::now() < deadline, "no due request");
+            h.until("a moment", |_| true);
+        }
+        let now = h.now();
+        if everything {
+            h.ui.stop_all(now);
+        } else {
+            h.ui.stop(AssistantId(0), now);
+        }
+        h.until("reconnected", connected);
+        let end = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < end {
+            h.until("a moment", |_| true);
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(brain.got("schedule.set").is_empty(), "it ran after the stop");
+    }
+}
+
+#[test]
+fn the_brains_reason_shows_until_it_is_up_again() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.ui.brain_news(Some("The brain stopped.".into()));
+    assert_eq!(h.ui.refusal(), Some("The brain stopped."));
+    h.ui.brain_news(None);
+    assert_eq!(h.ui.refusal(), None);
+    h.ui.brain_news(Some("The brain stopped.".into()));
+    h.ui.refuse("Something else.");
+    h.ui.brain_news(None);
+    assert_eq!(h.ui.refusal(), Some("Something else."));
+}
+
+#[test]
 fn a_marked_part_goes_with_the_next_request_only() {
     let brain = Brain::start();
     let mut h = Harness::new(&brain.url, Mode::DryRun);
@@ -649,6 +708,23 @@ fn a_card_says_done_only_when_the_brain_saw_it_happen() {
     // The next task starts with no verdict of the last one.
     h.submit("hold on");
     h.until("working", |c| c[0].status == "Working");
+}
+
+#[test]
+fn a_failed_tasks_reason_stays_on_its_card() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.until("connected", connected);
+    h.submit("breaks at once");
+    h.until("failed", |c| c[0].status == "Failed");
+    thread::sleep(Duration::from_millis(300));
+    let now = h.now();
+    h.ui.drain(now);
+    assert_eq!(card(&h.ui.cards(), 0).detail, "The model did not answer.");
+    // A label is no reason: it goes with the task.
+    h.submit("works at once");
+    h.until("done", |c| c[0].title == "works at once" && c[0].status == "Done");
+    assert_eq!(card(&h.ui.cards(), 0).detail, "");
 }
 
 #[test]

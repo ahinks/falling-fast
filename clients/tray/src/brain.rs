@@ -21,6 +21,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -120,6 +122,7 @@ fn port_taken_copy(port: u16) -> String {
 
 struct Own {
     child: Child,
+    started: Instant,
     /// Held open; dropping it tells the brain to quit.
     stdin: Option<ChildStdin>,
     fingerprint: u64,
@@ -148,7 +151,9 @@ impl BrainSupervisor {
             port: DEFAULT_PORT,
             command: brain_command(),
             log_path: settings::brain_log_path(),
-            start_timeout: Duration::from_secs(20),
+            // A first start is slow: every file is read cold, and Windows
+            // scans each one. As long as the other launchers wait.
+            start_timeout: Duration::from_secs(60),
             own: None,
             token: Arc::default(),
         }
@@ -240,6 +245,13 @@ impl BrainSupervisor {
         self.start(&serve, env, fingerprint)
     }
 
+    /// How long the brain this app started had run, when it has quit on its
+    /// own. None while it runs, and for a brain someone else started.
+    pub fn died(&mut self) -> Option<Duration> {
+        let own = self.own.as_mut()?;
+        (!matches!(own.child.try_wait(), Ok(None))).then(|| own.started.elapsed())
+    }
+
     /// Stop our own brain (if any) and start it again. Blocks like `ensure`.
     pub fn restart(&mut self, settings: &Settings) -> Result<BrainUrl, BrainError> {
         self.stop();
@@ -314,8 +326,13 @@ impl BrainSupervisor {
         for stream in streams.into_iter().flatten() {
             let (tail, log, redact) = (Arc::clone(&tail), Arc::clone(&log), redact.clone());
             readers.push(std::thread::spawn(move || {
-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                    let line = redact_text(&line, &redact);
+                // Bytes, not `lines()`: one that is not UTF-8 would end the
+                // reader, and the brain's next line would find a closed pipe.
+                let mut stream = BufReader::new(stream);
+                let mut bytes = Vec::new();
+                while matches!(stream.read_until(b'\n', &mut bytes), Ok(n) if n > 0) {
+                    let line = redact_text(String::from_utf8_lossy(&bytes).trim_end_matches(['\r', '\n']), &redact);
+                    bytes.clear();
                     if let Ok(mut file) = log.lock()
                         && let Some(file) = file.as_mut()
                     {
@@ -333,6 +350,7 @@ impl BrainSupervisor {
         let stdin = child.stdin.take();
         self.own = Some(Own {
             child,
+            started: Instant::now(),
             stdin,
             fingerprint,
             tail,
@@ -391,6 +409,165 @@ impl BrainSupervisor {
 impl Drop for BrainSupervisor {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// The waits before a brain that stopped is started again, in seconds; after
+/// the last, every `STEADY`.
+const RESTART_DELAYS_S: [u64; 5] = [1, 2, 5, 15, 30];
+/// A brain that ran this long starts the waits over.
+const STEADY: Duration = Duration::from_secs(60);
+/// How often the keeper looks whether the brain still runs.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// How long to wait before the next restart.
+#[derive(Debug, Default)]
+pub struct Backoff(usize);
+
+impl Backoff {
+    /// `ran`: how long the brain that just stopped had run (zero for one
+    /// that never started).
+    pub fn after(&mut self, ran: Duration) -> Duration {
+        if ran >= STEADY {
+            self.0 = 0;
+        }
+        let seconds = RESTART_DELAYS_S.get(self.0).copied().unwrap_or(STEADY.as_secs());
+        self.0 = self.0.saturating_add(1);
+        Duration::from_secs(seconds)
+    }
+}
+
+/// What the GUI and the keeper share.
+#[derive(Default)]
+pub struct Link {
+    /// The app is quitting: no brain starts any more.
+    pub quitting: AtomicBool,
+    /// News not shown yet: why the brain is down, or None once it is up.
+    news: Mutex<Option<Option<String>>>,
+}
+
+impl Link {
+    pub fn tell(&self, news: Option<String>) {
+        *self.news.lock().unwrap_or_else(PoisonError::into_inner) = Some(news);
+    }
+
+    pub fn take(&self) -> Option<Option<String>> {
+        self.news.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// The one thread that changes the brain after the start: it applies the
+/// newest Settings, and starts a brain of the app's own again when it stops.
+pub struct Keeper {
+    settings: Sender<Settings>,
+    link: Arc<Link>,
+    brain: Arc<Mutex<BrainSupervisor>>,
+}
+
+impl Keeper {
+    /// `notify` runs after each piece of news.
+    pub fn start(
+        brain: BrainSupervisor,
+        settings: Settings,
+        link: Arc<Link>,
+        notify: impl Fn() + Send + 'static,
+    ) -> Keeper {
+        let brain = Arc::new(Mutex::new(brain));
+        let (tx, rx) = channel();
+        let (kept, shared) = (brain.clone(), link.clone());
+        std::thread::spawn(move || keep(&kept, &rx, settings, &shared, &notify));
+        Keeper {
+            settings: tx,
+            link,
+            brain,
+        }
+    }
+
+    /// Restarts the brain the app started if these Settings need it. Returns
+    /// at once.
+    pub fn apply(&self, settings: Settings) {
+        let _ = self.settings.send(settings);
+    }
+}
+
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        self.link.quitting.store(true, Ordering::SeqCst);
+        // Busy starting one: the thread stops it when it is done.
+        if let Ok(mut brain) = self.brain.try_lock() {
+            brain.stop();
+        }
+    }
+}
+
+/// The last of the Settings that wait: the ones in between are out of date.
+fn newest(mut settings: Settings, waiting: &Receiver<Settings>) -> Settings {
+    while let Ok(next) = waiting.try_recv() {
+        settings = next;
+    }
+    settings
+}
+
+fn keep(
+    brain: &Mutex<BrainSupervisor>,
+    changes: &Receiver<Settings>,
+    mut settings: Settings,
+    link: &Link,
+    notify: &dyn Fn(),
+) {
+    let lock = || brain.lock().unwrap_or_else(PoisonError::into_inner);
+    let tell = |news| {
+        link.tell(news);
+        notify();
+    };
+    let quitting = || link.quitting.load(Ordering::SeqCst);
+    let mut backoff = Backoff::default();
+    // When to try again after a brain that stopped or did not start.
+    let mut retry: Option<Instant> = None;
+    loop {
+        let wait = retry.map_or(LOOK, |at| at.saturating_duration_since(Instant::now()).min(LOOK));
+        match changes.recv_timeout(wait) {
+            Ok(next) => settings = newest(next, changes),
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => match retry {
+                Some(at) if Instant::now() >= at => {}
+                Some(_) => continue,
+                None => {
+                    let ran = lock().died();
+                    if let Some(ran) = ran
+                        && !quitting()
+                    {
+                        let delay = backoff.after(ran);
+                        retry = Some(Instant::now() + delay);
+                        tell(Some(format!(
+                            "The brain stopped. Falling Fast starts it again in {} s.",
+                            delay.as_secs()
+                        )));
+                    }
+                    continue;
+                }
+            },
+        }
+        if quitting() {
+            return;
+        }
+        let result = lock().ensure(&settings);
+        if quitting() {
+            lock().stop();
+            return;
+        }
+        match result {
+            Ok(_) => {
+                retry = None;
+                tell(None);
+            }
+            Err(e) => {
+                eprintln!("fallingfast-tray: the brain: {e}");
+                // A missing key waits for Settings.
+                retry = (!e.opens_settings()).then(|| Instant::now() + backoff.after(Duration::ZERO));
+                tell(Some(e.to_string()));
+            }
+        }
     }
 }
 
@@ -511,6 +688,28 @@ pub fn redact_text(text: &str, secrets: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restarts_back_off_and_start_over_after_a_minute_of_running() {
+        let mut backoff = Backoff::default();
+        let waits: Vec<u64> = (0..7).map(|_| backoff.after(Duration::ZERO).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 5, 15, 30, 60, 60]);
+        assert_eq!(backoff.after(STEADY), Duration::from_secs(1));
+        assert_eq!(backoff.after(Duration::from_secs(59)), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn only_the_newest_settings_are_applied() {
+        let (tx, rx) = channel();
+        let with = |model: &str| Settings {
+            model: model.into(),
+            ..Settings::default()
+        };
+        tx.send(with("b")).unwrap();
+        tx.send(with("c")).unwrap();
+        assert_eq!(newest(with("a"), &rx).model, "c");
+        assert_eq!(newest(with("d"), &rx).model, "d");
+    }
 
     #[test]
     fn python_is_found_in_the_msi_layout() {

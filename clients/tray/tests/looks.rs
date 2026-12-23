@@ -49,3 +49,15 @@ fn the_shadow_pictures_match_the_theme() {
 fn the_blurred_backgrounds_match_their_blur() {
     script("blur.py", &["--check"]);
 }
+
+/// Qt's tray icon type does not resolve a relative path and says nothing
+/// about it: the icon was simply missing from the panel.
+#[test]
+fn the_tray_icons_paths_are_resolved() {
+    let main = include_str!("../qml/Main.qml");
+    let icon = main
+        .lines()
+        .find(|l| l.contains("icons/tray.svg"))
+        .expect("the tray icon");
+    assert!(icon.contains("Qt.resolvedUrl("), "{icon}");
+}

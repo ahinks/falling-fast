@@ -3,7 +3,7 @@
 use fallingfast_client_core::backend::{Accessibility, Capture, Input};
 use fallingfast_client_core::privacy::{HideList, Hiding, ProcessProbe, TargetBinding};
 
-use super::{App, OnKey};
+use super::{App, BoundKeys, OnKey};
 use crate::desktop::qobject;
 
 const NONE: &str = "Falling Fast's tray app runs on Linux and Windows";
@@ -14,7 +14,7 @@ impl Hotkeys {
     pub fn watch_escape(&mut self, _on: bool) {}
 }
 
-pub fn hotkeys(_on_key: OnKey) -> Result<Hotkeys, String> {
+pub fn hotkeys(_on_key: OnKey, _late: &dyn Fn()) -> Result<(Hotkeys, BoundKeys), String> {
     Err(NONE.into())
 }
 

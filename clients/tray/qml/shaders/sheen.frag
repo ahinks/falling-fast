@@ -31,6 +31,7 @@ void main()
     float t = (p.x + 0.47 * p.y) / (size.x + 0.47 * size.y);
     float center = mix(1.25, -0.25, phase);
     float band = 1.0 - smoothstep(0.0, 0.1, abs(t - center));
-    float a = tone.a * band * inside * qt_Opacity;
-    fragColor = vec4(tone.rgb * a, a);
+    // Qt hands colours over premultiplied: doing it again here turned the
+    // light into a grey smudge.
+    fragColor = tone * (band * inside * qt_Opacity);
 }

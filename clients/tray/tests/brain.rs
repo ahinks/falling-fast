@@ -27,6 +27,8 @@ port = int(sys.argv[sys.argv.index("--port") + 1])
 with open(out, "w") as f:
     json.dump({"pid": os.getpid(), "argv": sys.argv[2:], "env": dict(os.environ)}, f)
 # A careless brain that prints its key: the log must still never hold it.
+# As a Windows code page writes it: not UTF-8, and no reason to stop listening.
+sys.stderr.buffer.write(b"caf\xe9\n"); sys.stderr.flush()
 sys.stderr.write("starting with key=" + os.environ.get("OPENROUTER_API_KEY", "none") + "\n")
 sys.stderr.write("and token=" + os.environ.get("FALLINGFAST_OWNER_TOKEN", "none") + "\n")
 sys.stderr.flush()
@@ -329,6 +331,7 @@ fn missing_key_opens_settings_and_nothing_hits_disk() {
     });
     let log = std::fs::read_to_string(r.dir.join("brain.log")).unwrap();
     assert!(log.contains("[redacted]"), "{log}");
+    assert!(log.contains("caf\u{fffd}"), "{log}");
     // Every file the app wrote (settings, log) is free of the key; only the
     // fake brain's own dump of its environment may hold it.
     let written = all_files_text(&r.dir, "seen.json");
@@ -402,4 +405,36 @@ fn a_running_brain_is_used_without_reading_the_keyring() {
         .expect("someone else's brain needs no key of ours");
     assert_eq!(url.as_str(), format!("ws://127.0.0.1:{}/v1/session", r.port));
     drop(listener);
+}
+
+#[test]
+fn the_keeper_starts_a_brain_that_stopped_again() {
+    let mut r = rig("keeper");
+    let demo = Settings {
+        provider: "Demo".into(),
+        ..Settings::default()
+    };
+    let url = r.sup.ensure(&demo).unwrap();
+    assert_eq!(r.sup.died(), None, "it runs");
+    let first = url.owner_token();
+    let pid = r.pid();
+    let link = std::sync::Arc::new(brain::Link::default());
+    let sup = std::mem::replace(&mut r.sup, BrainSupervisor::new(r.secrets.clone()));
+    let keeper = brain::Keeper::start(sup, demo, link.clone(), || {});
+    let kill = std::process::Command::new("kill")
+        .arg(pid.to_string())
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    let mut said = None;
+    wait_until("the reason", || {
+        said = link.take().flatten().or(said.take());
+        said.is_some()
+    });
+    assert!(said.unwrap().starts_with("The brain stopped."));
+    wait_until("the news that it is up", || link.take() == Some(None));
+    assert!(listening(r.port));
+    assert_ne!(url.owner_token(), first, "a new brain");
+    drop(keeper);
+    wait_until("the brain to stop listening", || !listening(r.port));
 }

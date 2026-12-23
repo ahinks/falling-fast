@@ -361,8 +361,15 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
         if names.iter().any(|n| n == account) {
             continue;
         }
-        if let Some(v) = secrets.get(account)? {
-            give(&mut env, &mut names, account, v);
+        match secrets.get(account) {
+            Ok(Some(v)) => give(&mut env, &mut names, account, v),
+            Ok(None) => {}
+            Err(e) if p.key_account == Some(account) => {
+                return Err(format!("The {} key could not be read. {e}", p.name));
+            }
+            // An extra key (voice, safety checks, the backup model) is done
+            // without: Settings shows the keyring's trouble.
+            Err(e) => eprintln!("fallingfast-tray: {account} could not be read: {e}"),
         }
     }
 
@@ -863,6 +870,20 @@ mod tests {
         let failing = Secrets::failing();
         let err = brain_env(&Settings::default(), &failing).unwrap_err();
         assert!(err.contains("keyring"), "{err}");
+        let chosen = provider(&Settings::default().provider).name;
+        assert!(
+            err.starts_with(&format!("The {chosen} key could not be read.")),
+            "{err}"
+        );
+        let local = Settings {
+            provider: "Local".into(),
+            pointer: PointerMode::Off,
+            ..Settings::default()
+        };
+        assert!(
+            brain_env(&local, &failing).is_ok(),
+            "a model on this computer needs no keyring"
+        );
         let s = Settings {
             provider: "Demo".into(),
             pointer: PointerMode::Fixed(0),

@@ -16,6 +16,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -31,6 +32,7 @@ use serde::Serialize;
 
 use crate::activity::{self, Activity, Source};
 use crate::assistant::{AssistantEvent, AssistantHandle, Notify, Outcome, Part, Said, on_event, stop_everything};
+use crate::brain::Link;
 use crate::capture::{KnownDisplays, SharedCapture};
 use crate::coordinator::{AssistantId, AssistantState, Coordinator, ModeChange, Route};
 use crate::cue;
@@ -70,6 +72,8 @@ pub const HEARD: &str = "Yes, I can hear you.";
 pub const ADDED: &str = "Got it, changing course";
 /// A card before its first task.
 pub const NO_TASK: &str = "No task yet";
+/// The brain's word for "nothing to do".
+const IDLE_LABEL: &str = "Listening";
 /// A tap on Drive while it is locked on this desktop (its real-desktop
 /// checks have not passed yet).
 pub const DRIVE_LOCKED_HERE: &str = "Drive is not available on this desktop yet.";
@@ -287,6 +291,14 @@ impl Slot {
                 self.retrying |= was_busy;
                 self.end_task();
             }
+            // The brain is idle again (its word for it; no microphone is
+            // open): an error or an answer stays to be read.
+            AssistantEvent::Label(text) if text == IDLE_LABEL => {
+                if self.detail == self.label {
+                    self.detail.clear();
+                }
+                self.label.clear();
+            }
             AssistantEvent::Label(text) => {
                 self.detail = text.clone();
                 self.label = text.clone();
@@ -330,6 +342,9 @@ impl Slot {
                 // The ink stays to be read: until the next request, a clear,
                 // a stop, or INK_HOLD_S.
                 self.confirm = None;
+                if self.detail == self.label {
+                    self.detail.clear(); // "Working" is over
+                }
                 self.label.clear();
                 if !self.marks.is_empty() {
                     self.ink_until = Some(now + INK_HOLD_S);
@@ -420,6 +435,8 @@ pub struct Assistants {
     parts: Vec<(String, Part)>,
     /// One was sent since [`Self::take_asked_part`].
     asked_part: bool,
+    /// Why the brain is down, as last shown.
+    brain_down: Option<String>,
 }
 
 /// A spoken request on its way to a task.
@@ -465,6 +482,7 @@ impl Assistants {
             part: None,
             parts: Vec::new(),
             asked_part: false,
+            brain_down: None,
         };
         let first = ui.coordinator.selected();
         let spec = ui.spec_for(first);
@@ -912,6 +930,7 @@ impl Assistants {
     pub fn stop(&mut self, id: AssistantId, now: f64) {
         self.forget_spoken(Some(id));
         self.forget_awaited(id);
+        self.due.retain(|(of, _)| *of != id);
         if id == self.coordinator.selected() {
             self.voice.speaker().stop();
         }
@@ -937,6 +956,7 @@ impl Assistants {
     /// is answered No and every drawing goes.
     pub fn stop_all(&mut self, now: f64) {
         self.forget_spoken(None);
+        self.due.clear();
         // Nothing is heard or said any more.
         if !self.awaiting.is_empty() {
             self.awaiting.clear();
@@ -1237,6 +1257,20 @@ impl Assistants {
     pub fn refuse(&mut self, why: &str) {
         crate::bench::emit("refusal", serde_json::json!({ "text": why }));
         self.refusal = Some(why.into());
+    }
+
+    /// Why the brain is down, or None once it is up again (which takes the
+    /// reason away, and nothing else).
+    pub fn brain_news(&mut self, news: Option<String>) {
+        if let Some(old) = self.brain_down.take()
+            && self.refusal.as_ref() == Some(&old)
+        {
+            self.refusal = None;
+        }
+        if let Some(why) = &news {
+            self.refuse(why);
+        }
+        self.brain_down = news;
     }
 
     /// The last refusal, until the next request.
@@ -1708,6 +1742,16 @@ fn allowed_here(settings: &Settings, drive_platform: bool) -> bool {
     settings.drive_consent && drive_platform
 }
 
+/// The assistants did not start and nothing is starting them now.
+fn may_retry(has_assistants: bool, started: bool, starting: bool) -> bool {
+    !has_assistants && started && !starting
+}
+
+/// A request while offline keeps the reason already shown.
+fn offline_after_request(reason: &str) -> String {
+    if reason.is_empty() { BRAIN_DISCONNECTED } else { reason }.to_string()
+}
+
 fn look_name(look: Look) -> &'static str {
     match look {
         Look::FollowSystem => "FollowSystem",
@@ -1739,6 +1783,8 @@ pub struct Started {
     pub displays: KnownDisplays,
     /// The assistants' own desktops, to look at and to close.
     pub desks: Desks,
+    /// The brain's news, and where quitting is said.
+    pub link: Arc<Link>,
 }
 
 /// Why the assistants did not start, in plain words, and whether Settings
@@ -1930,6 +1976,10 @@ pub mod qobject {
         #[qinvokable]
         fn cancel_scheduled(self: Pin<&mut AssistantsModel>, id: i32);
 
+        /// Falling Fast was started again: the popover opens.
+        #[qsignal]
+        fn show_requested(self: Pin<&mut AssistantsModel>);
+
         /// A reminder, or what became of something scheduled: a notification.
         #[qsignal]
         fn noticed(self: Pin<&mut AssistantsModel>, text: &QString);
@@ -2087,6 +2137,11 @@ pub struct AssistantsModelRust {
     /// From the start: applies changed Settings, lists apps.
     settings_changed: Option<SettingsChanged>,
     brain_changed: Option<SettingsChanged>,
+    link: Option<Arc<Link>>,
+    /// The brain's reason as Settings shows it.
+    brain_said: String,
+    /// Settings were opened for a start that failed.
+    settings_asked: bool,
     /// What the Settings window shows and does.
     controller: SettingsController,
     /// Brain changes wait here until no assistant has a task.
@@ -2198,6 +2253,9 @@ impl Default for AssistantsModelRust {
             ui: None,
             settings_changed: None,
             brain_changed: None,
+            link: None,
+            brain_said: String::new(),
+            settings_asked: false,
             controller: SettingsController::new(Secrets::os()),
             gate: RestartGate::default(),
             engines: Engines::new(
@@ -2266,6 +2324,10 @@ fn offer_words(l: &TaskLearned) -> String {
 impl cxx_qt::Initialize for qobject::AssistantsModel {
     fn initialize(self: Pin<&mut Self>) {
         crate::bench::register_model(self.qt_thread());
+        let qt = self.qt_thread();
+        crate::single::on_show(move || {
+            let _ = qt.queue(|model| model.show_requested());
+        });
         self.publish();
     }
 }
@@ -2310,6 +2372,7 @@ impl qobject::AssistantsModel {
                         apps,
                         displays,
                         desks,
+                        link,
                     }) => {
                         assistants.set_screens(model.screens.clone(), model.primary);
                         let speak = model.settings.speak_replies;
@@ -2330,6 +2393,8 @@ impl qobject::AssistantsModel {
                         rust.ui = Some(assistants);
                         rust.settings_changed = Some(settings_changed);
                         rust.brain_changed = Some(brain_changed);
+                        rust.link = Some(link);
+                        rust.settings_asked = false;
                         rust.starting = false;
                         rust.controller.started();
                         rust.apps = Some(Arc::new(Mutex::new(apps)));
@@ -2358,7 +2423,10 @@ impl qobject::AssistantsModel {
                         }
                         model.as_mut().rust_mut().offline = offline.message;
                         model.as_mut().publish();
-                        if offline.opens_settings {
+                        // Once: a retry must not jump to Settings again.
+                        if offline.opens_settings
+                            && !std::mem::replace(&mut model.as_mut().rust_mut().settings_asked, true)
+                        {
                             model.settings_needed();
                         }
                     }
@@ -2371,7 +2439,10 @@ impl qobject::AssistantsModel {
         let now = self.now();
         match self.as_mut().rust_mut().ui.as_mut() {
             Some(ui) => ui.submit(&text.to_string(), now),
-            None => self.as_mut().rust_mut().offline = BRAIN_DISCONNECTED.into(),
+            None => {
+                let mut rust = self.as_mut().rust_mut();
+                rust.offline = offline_after_request(&rust.offline);
+            }
         }
         self.publish();
     }
@@ -2603,6 +2674,9 @@ impl qobject::AssistantsModel {
         // The server Auto picked is never in the file.
         settings.auto_pointer = self.settings.auto_pointer.clone();
         if settings == self.settings {
+            // Nothing changed, but a failed start gets another go (the
+            // keyring may be unlocked by now).
+            self.retry_start();
             return;
         }
         let look = QString::from(look_name(settings.look));
@@ -2678,7 +2752,7 @@ impl qobject::AssistantsModel {
     /// The assistants never started (a missing key or settings that could not
     /// be read) and Settings changed: try again.
     fn retry_start(mut self: Pin<&mut Self>) {
-        if self.ui.is_none() && self.started && !self.starting {
+        if may_retry(self.ui.is_some(), self.started, self.starting) {
             self.as_mut().rust_mut().started = false;
             self.start();
         }
@@ -2884,6 +2958,9 @@ impl qobject::AssistantsModel {
     }
 
     fn shutdown(mut self: Pin<&mut Self>) {
+        if let Some(link) = &self.link {
+            link.quitting.store(true, Ordering::SeqCst);
+        }
         self.as_mut().rust_mut().controller.mcp_stop();
         // A download stops too; its thread then removes what it fetched.
         self.engines.dexter_cancel();
@@ -3287,6 +3364,10 @@ impl qobject::AssistantsModel {
     }
 
     fn timed(mut self: Pin<&mut Self>, timings: Timings) {
+        if self.as_mut().rust_mut().controller.timing_superseded() {
+            // The servers changed during the run: its result is out of date.
+            return self.time_servers();
+        }
         let choice = self.as_mut().rust_mut().controller.timing_done(timings);
         let pick = match choice {
             Choice::Server { candidate, .. } => Some(AutoPick::Dexter(candidate)),
@@ -3460,6 +3541,7 @@ impl qobject::AssistantsModel {
             ui.drain(now);
             failed = ui.take_failed_task();
         }
+        self.as_mut().brain_news();
         self.as_mut().publish();
         // A brain change that waited for the last task goes ahead.
         self.as_mut().brain_if_idle();
@@ -3467,6 +3549,22 @@ impl qobject::AssistantsModel {
         // the next one (or none) is picked.
         if failed && self.settings.pointer == PointerMode::Auto && self.settings.auto_pointer.is_some() {
             self.time_servers();
+        }
+    }
+
+    /// Show what the brain's keeper said, in the popover and in Settings.
+    fn brain_news(mut self: Pin<&mut Self>) {
+        let Some(news) = self.link.as_ref().and_then(|link| link.take()) else {
+            return;
+        };
+        let mut rust = self.as_mut().rust_mut();
+        let old = std::mem::replace(&mut rust.brain_said, news.clone().unwrap_or_default());
+        match &news {
+            Some(why) => rust.controller.say(why),
+            None => rust.controller.unsay(&old),
+        }
+        if let Some(ui) = rust.ui.as_mut() {
+            ui.brain_news(news);
         }
     }
 
@@ -3592,5 +3690,23 @@ impl qobject::AssistantsModel {
             self.as_mut().rust_mut().next_close_ms = next;
             self.as_mut().next_close_ms_changed();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_start_is_retried_and_keeps_its_reason() {
+        assert!(may_retry(false, true, false));
+        for (ui, started, starting) in [(true, true, false), (false, false, false), (false, true, true)] {
+            assert!(!may_retry(ui, started, starting));
+        }
+        assert_eq!(
+            offline_after_request("The keyring is locked."),
+            "The keyring is locked."
+        );
+        assert_eq!(offline_after_request(""), BRAIN_DISCONNECTED);
     }
 }

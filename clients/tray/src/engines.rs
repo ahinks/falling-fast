@@ -269,6 +269,9 @@ impl Cancel {
 }
 
 pub const CANCELLED: &str = "Cancelled. Nothing was kept.";
+/// Ollama as a service of its own keeps its files where they are not ours to
+/// delete; it picks a stopped download up again.
+pub const PULL_CANCELLED: &str = "Cancelled. Ollama may keep the part it downloaded.";
 pub const CHECKSUM_FAILED: &str = "The model download did not match its checksum. Nothing was kept; try again.";
 
 /// Where an install is, for the progress bar.
@@ -987,10 +990,8 @@ pub fn ollama_pull(
     let status = loop {
         if cancel.cancelled() {
             end(&mut child);
-            if let Some(models) = models {
-                remove_partials(models);
-            }
-            return Err(CANCELLED.into());
+            let removed = models.is_some_and(remove_partials);
+            return Err(if removed { CANCELLED } else { PULL_CANCELLED }.into());
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -1119,10 +1120,12 @@ fn strip_ansi(text: &str) -> String {
 }
 
 /// A cancelled pull's partial files of this model's layers.
-fn remove_partials(models: &Path) {
+/// Whether there were any and they are gone.
+fn remove_partials(models: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(models.join("blobs")) else {
-        return;
+        return false;
     };
+    let (mut found, mut kept) = (false, false);
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.contains("-partial")
@@ -1130,9 +1133,11 @@ fn remove_partials(models: &Path) {
                 .iter()
                 .any(|(digest, _)| name.starts_with(&format!("sha256-{digest}")))
         {
-            let _ = std::fs::remove_file(entry.path());
+            found = true;
+            kept |= std::fs::remove_file(entry.path()).is_err();
         }
     }
+    found && !kept
 }
 
 // ------------------------------------------------------------------ what Settings shows
@@ -1362,7 +1367,12 @@ impl Engines {
                 "job": job(&self.dexter_job),
                 "status": status,
                 "too_slow": self.verdict.as_ref().is_some_and(Verdict::offers_removal) && installed,
-                "message": self.dexter_message,
+                // The button is off without uv: say why.
+                "message": if self.dexter_message.is_empty() && self.uv.is_none() && !installed {
+                    NO_UV
+                } else {
+                    &self.dexter_message
+                },
                 "can_install": self.uv.is_some(),
             },
             "small": {

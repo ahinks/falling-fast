@@ -73,6 +73,12 @@ Item {
             verify(text(sheet, "consent-does").indexOf("moves your pointer and types") >= 0);
             verify(text(sheet, "consent-asks").indexOf("Risky steps still ask") >= 0);
 
+            sheet.stopKey = "Meta+Alt+Esc";
+            verify(text(sheet, "consent-stop").indexOf("press Meta+Alt+Esc") >= 0);
+            sheet.stopKey = "";
+            verify(text(sheet, "consent-stop").indexOf("press") < 0, "no key, none named");
+            sheet.stopKey = "Super+Esc";
+
             sheet.typingStopsDrive = true;
             const elsewhere = text(sheet, "consent-stop");
             verify(elsewhere.indexOf("type") >= 0 && elsewhere.indexOf("Esc twice") >= 0, elsewhere);

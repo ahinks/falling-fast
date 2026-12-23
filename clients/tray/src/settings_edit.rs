@@ -108,6 +108,8 @@ pub struct SettingsController {
     /// The keyring has been read (a key's absence is known).
     keys_known: bool,
     testing: bool,
+    /// A timing was asked for while one ran.
+    test_again: bool,
     timings: Timings,
     choice: Option<Choice>,
 }
@@ -127,6 +129,7 @@ impl SettingsController {
             key_wanted: false,
             keys_known: false,
             testing: false,
+            test_again: false,
             timings: Timings::default(),
             choice: None,
         }
@@ -575,6 +578,13 @@ impl SettingsController {
         }
     }
 
+    /// Takes `text` away if it is what the window shows.
+    pub fn unsay(&mut self, text: &str) {
+        if self.message == text {
+            self.message.clear();
+        }
+    }
+
     /// Words to show at the top of the window (why it opened, or what failed).
     pub fn say(&mut self, text: &str) {
         self.message = text.to_owned();
@@ -658,9 +668,19 @@ impl SettingsController {
         self.testing
     }
 
-    /// Starts a timing run; false when one is under way.
+    /// Starts a timing run; false when one is under way, which then runs again.
     pub fn timing_begin(&mut self) -> bool {
-        !std::mem::replace(&mut self.testing, true)
+        let under_way = std::mem::replace(&mut self.testing, true);
+        self.test_again |= under_way;
+        !under_way
+    }
+
+    /// The run that just finished was asked for again meanwhile: its result
+    /// is to be dropped and a new one started.
+    pub fn timing_superseded(&mut self) -> bool {
+        let again = std::mem::take(&mut self.test_again);
+        self.testing &= !again;
+        again
     }
 
     /// A timing run finished: what Auto picks.
@@ -1049,6 +1069,9 @@ mod tests {
         assert_eq!(c.view(&s, true)["pointer"]["status"], "Not tested yet.");
         assert!(c.timing_begin());
         assert!(!c.timing_begin(), "one run at a time");
+        assert!(c.timing_superseded(), "asked again: the result is dropped");
+        assert!(c.timing_begin(), "and a new run starts");
+        assert!(!c.timing_superseded(), "nothing asked during this one");
         assert_eq!(c.view(&s, true)["pointer"]["status"], "Testing the servers.");
         let home = pointer_auto::Candidate {
             name: "home-box".into(),

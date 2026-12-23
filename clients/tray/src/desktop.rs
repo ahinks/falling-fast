@@ -11,7 +11,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString};
 
 use crate::platform::{
-    self, COMPANION_INSIDE_NOTE, HotkeyGuard, KEYS_UNAVAILABLE, Key, OnKey, PushToTalk, TAP, Talk, Tap,
+    self, COMPANION_INSIDE_NOTE, HotkeyGuard, KEYS_UNAVAILABLE, Key, OnKey, PushToTalk, TAP, Talk, Tap, USUAL_STOP_KEY,
 };
 
 #[cxx_qt::bridge]
@@ -74,6 +74,11 @@ pub mod qobject {
         #[qproperty(bool, pill_floating, READ, WRITE, NOTIFY)]
         /// Why the global keys could not be bound, in plain words, or "".
         #[qproperty(QString, keys_problem, READ, NOTIFY)]
+        /// The stop key that is bound, as the desktop names it, or "" without one.
+        #[qproperty(QString, stop_key, READ, NOTIFY)]
+        /// The desktop is not asking the user for the keys (its question
+        /// would be hidden behind a window opened now).
+        #[qproperty(bool, keys_settled, READ, NOTIFY)]
         type Desktop = super::DesktopRust;
 
         /// Push to talk was tapped while a pill floats: the lowest-numbered
@@ -161,6 +166,10 @@ pub struct DesktopRust {
     listening: bool,
     pill_floating: bool,
     keys_problem: QString,
+    stop_key: QString,
+    keys_settled: bool,
+    /// `keys_problem` is news to say once: it goes when the popover hides.
+    keys_news: bool,
     talk: PushToTalk,
     clock: Instant,
     focus_hidden_at: Option<Instant>,
@@ -182,6 +191,9 @@ impl Default for DesktopRust {
             listening: false,
             pill_floating: false,
             keys_problem: QString::default(),
+            stop_key: QString::from(USUAL_STOP_KEY),
+            keys_settled: true,
+            keys_news: false,
             talk: PushToTalk::default(),
             clock: Instant::now(),
             focus_hidden_at: None,
@@ -231,6 +243,8 @@ impl qobject::Desktop {
             return;
         }
         self.as_mut().rust_mut().hotkeys_started = true;
+        self.as_mut().rust_mut().keys_settled = false;
+        self.as_mut().keys_settled_changed();
         let qt = self.qt_thread();
         let slot = self.hotkeys.clone();
         let on_key: OnKey = Arc::new(move |key| {
@@ -238,10 +252,17 @@ impl qobject::Desktop {
             let _ = qt.queue(move |desktop| desktop.on_key(key));
         });
         let ready = self.qt_thread();
+        let waiting = self.qt_thread();
+        let unavailable = |desktop: Pin<&mut qobject::Desktop>| desktop.show_keys("", (KEYS_UNAVAILABLE.into(), true));
         thread::spawn(move || {
             // The portal's dialog may take a while: off the GUI thread.
-            match platform::hotkey(on_key) {
+            let late = || {
+                let _ = waiting.queue(unavailable);
+            };
+            match platform::hotkey(on_key, &late) {
                 Ok(guard) => {
+                    let keys = guard.keys().clone();
+                    let _ = ready.queue(move |desktop| desktop.show_keys(keys.stop_name(), keys.notice()));
                     *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(guard);
                     // A watch asked for while the keys were binding applies now.
                     let _ = ready.queue(|desktop| {
@@ -251,13 +272,22 @@ impl qobject::Desktop {
                 }
                 Err(e) => {
                     eprintln!("fallingfast-tray: no global keys: {e}");
-                    let _ = ready.queue(|mut desktop| {
-                        desktop.as_mut().rust_mut().keys_problem = QString::from(KEYS_UNAVAILABLE);
-                        desktop.as_mut().keys_problem_changed();
-                    });
+                    let _ = ready.queue(unavailable);
                 }
             }
         });
+    }
+
+    /// The stop key that is bound ("" without one) and what to say about
+    /// the keys (`BoundKeys::notice`).
+    fn show_keys(mut self: Pin<&mut Self>, stop: &str, (notice, lasting): (String, bool)) {
+        self.as_mut().rust_mut().stop_key = QString::from(stop);
+        self.as_mut().stop_key_changed();
+        self.as_mut().rust_mut().keys_news = !lasting && !notice.is_empty();
+        self.as_mut().rust_mut().keys_problem = QString::from(notice.as_str());
+        self.as_mut().keys_problem_changed();
+        self.as_mut().rust_mut().keys_settled = true;
+        self.keys_settled_changed();
     }
 
     fn watch_escape(mut self: Pin<&mut Self>, on: bool) {
@@ -280,6 +310,11 @@ impl qobject::Desktop {
     }
 
     fn popover_hidden(mut self: Pin<&mut Self>, lost_focus: bool) {
+        if self.keys_news {
+            self.as_mut().rust_mut().keys_news = false;
+            self.as_mut().rust_mut().keys_problem = QString::default();
+            self.as_mut().keys_problem_changed();
+        }
         self.as_mut().rust_mut().focus_hidden_at = lost_focus.then(Instant::now);
     }
 

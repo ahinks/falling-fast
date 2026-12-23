@@ -12,7 +12,7 @@ name = "fallingfast-tray"
 description = "Falling Fast tray app: glass popover, assistants and Drive for KDE Plasma and Windows"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "MIT"
 publish = false
 
@@ -23,8 +23,9 @@ cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml"] }
 fallingfast-client-core = { path = "../core" }
 # The Other AIs token: 64 hex characters from the OS random source.
 getrandom = "=0.4.4"
-# Keys live in the OS keyring (Secret Service, Windows Credential Manager); settings are TOML.
-keyring = "=4.2.0"
+# Keys live in the OS keyring; settings are TOML. The stores directly, not the
+# `keyring` crate: it opens its store once per process and hides why it failed.
+keyring-core = "=1.1.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 # Local engines: the downloaded model's files are checked against their pinned sha256.
 sha2 = "=0.10.9"
@@ -36,11 +37,13 @@ toml = "=1.2.3"
 # global keys. PipeWire is Wayland's capture (needs libpipewire and clang).
 [target.'cfg(target_os = "linux")'.dependencies]
 fallingfast-linux = { path = "../linux", features = ["pipewire"] }
+zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 # Children end with the tray (prctl PR_SET_PDEATHSIG); already in the lock.
 libc = "=0.2.191"
 
 [target.'cfg(windows)'.dependencies]
 fallingfast-windows = { path = "../windows" }
+windows-native-keyring-store = "=1.1.0"
 # Children end with the tray (a kill-on-close Job Object); the platform
 # crate's version, with the job features.
 windows = { version = "=0.62.2", features = [

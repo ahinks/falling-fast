@@ -9,7 +9,7 @@ screen, so nothing below counts as working until someone has ticked it.
 - Tick a line only when you saw it happen. If not, write what happened under it.
 - Start in **Dry run**. It plans every click and posts nothing.
 - Use a scratch document and a test folder, never real mail or real files.
-- If anything runs away: **Super+Esc** (Windows: Win+Esc) stops everything.
+- If anything runs away: **Super+Esc** (Windows: Win+Esc) stops everything. On Plasma it is **Super+Alt+Esc**, since Plasma keeps Super+Esc for System Monitor.
 
 **Results:** desktop, Plasma or Windows version, screens and scaling, date:
 

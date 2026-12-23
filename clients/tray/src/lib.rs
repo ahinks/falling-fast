@@ -34,6 +34,7 @@ pub mod secrets;
 pub mod settings;
 pub mod settings_edit;
 pub mod shake;
+pub mod single;
 pub mod skill;
 pub mod takeover;
 pub mod tied;

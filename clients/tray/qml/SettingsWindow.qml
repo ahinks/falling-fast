@@ -13,6 +13,8 @@ Item {
     property Theme theme: Theme {}
     // The view, as settings_edit.rs sends it.
     property var view: ({})
+    // The stop key that is bound, or "" without one.
+    property string stopKey: "Super+Esc"
     // False lays everything out at its full height (the contrast renders).
     property bool scrolling: true
 
@@ -63,7 +65,18 @@ Item {
         theme: settings.theme
     }
 
-    Keys.onEscapePressed: settings.closeRequested()
+    // Taps take no focus, so a field being typed in is left here: that ends
+    // its edit before the window goes or the field is hidden.
+    function commit() {
+        settings.forceActiveFocus();
+    }
+
+    function close() {
+        settings.commit();
+        settings.closeRequested();
+    }
+
+    Keys.onEscapePressed: settings.close()
 
     Flickable {
         id: scroll
@@ -106,7 +119,7 @@ Item {
                     theme: settings.theme
                     label: "Done"
                     primary: true
-                    onClicked: settings.closeRequested()
+                    onClicked: settings.close()
                 }
             }
 
@@ -134,7 +147,10 @@ Item {
                             label: p.name
                         }))
                 current: settings.view.provider || ""
-                onPicked: value => settings.changed("provider", value)
+                onPicked: value => {
+                    settings.commit();
+                    settings.changed("provider", value);
+                }
             }
 
             Note {
@@ -184,7 +200,10 @@ Item {
                                 label: settings.vendorNames[v] || v
                             }))
                     current: settings.local.vendor || ""
-                    onPicked: value => settings.changed("local.vendor", value)
+                    onPicked: value => {
+                        settings.commit();
+                        settings.changed("local.vendor", value);
+                    }
                 }
 
                 GlassField {
@@ -239,7 +258,10 @@ Item {
                             label: p
                         })))
                 current: settings.backup.provider || ""
-                onPicked: value => settings.changed("backup", value)
+                onPicked: value => {
+                    settings.commit();
+                    settings.changed("backup", value);
+                }
             }
 
             GlassField {
@@ -320,7 +342,10 @@ Item {
                             label: d.name
                         })))
                 current: settings.pointer.mode === "fixed" ? "server:" + settings.pointer.fixed : (settings.pointer.mode || "auto")
-                onPicked: value => settings.changed("pointer", value)
+                onPicked: value => {
+                    settings.commit();
+                    settings.changed("pointer", value);
+                }
             }
 
             Text {
@@ -468,9 +493,13 @@ Item {
                     theme: settings.theme
                     label: "Add"
                     onClicked: {
+                        // Refused, what was typed stays, to be put right.
+                        const before = settings.servers.length;
                         settings.changed("server.add", newName.text + "\t" + newUrl.text);
-                        newName.text = "";
-                        newUrl.text = "";
+                        if (settings.servers.length > before) {
+                            newName.text = "";
+                            newUrl.text = "";
+                        }
                     }
                 }
             }
@@ -572,7 +601,10 @@ Item {
                     }
                 ]
                 current: settings.view.look || "FollowSystem"
-                onPicked: value => settings.changed("look", value)
+                onPicked: value => {
+                    settings.commit();
+                    settings.changed("look", value);
+                }
             }
 
             GlassToggle {
@@ -658,7 +690,7 @@ Item {
 
             Note {
                 objectName: "stopNote"
-                text: "The stop keys always work: Super+Esc, or Win+Esc on Windows."
+                text: settings.stopKey !== "" ? "The stop key always works: " + settings.stopKey + "." : "No stop key is set on this desktop. To stop a task, close its card with the X."
             }
 
             GlassToggle {
@@ -737,12 +769,15 @@ Item {
             }
 
             Repeater {
-                model: settings.learned ? settings.learned.learned : []
+                // By number: a new view must not rebuild a name being typed.
+                model: settings.learned ? settings.learned.learned.length : 0
 
                 ColumnLayout {
                     id: row
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: (settings.learned && settings.learned.learned[index]) || ({
+                            steps: []
+                        })
                     objectName: "learned-" + index
                     Layout.fillWidth: true
                     spacing: 6

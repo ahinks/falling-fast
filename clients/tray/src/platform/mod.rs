@@ -114,6 +114,13 @@ pub fn input() -> Box<dyn Input + Send> {
     os::input()
 }
 
+/// The person asked for something. On Wayland, screen sharing they stopped
+/// may be asked for again from here on.
+pub fn new_request() {
+    #[cfg(target_os = "linux")]
+    linux::new_request();
+}
+
 /// An assistant starts a session in Drive. On Wayland the full screen's
 /// portal session takes RemoteDesktop from then on (one more dialog, once).
 pub fn drive_picked() {
@@ -412,10 +419,89 @@ pub fn kde_reduce_motion(kdeglobals: &str) -> bool {
 /// Shown at the top of the popover when the global keys could not be bound
 /// (the details go to the log).
 pub const KEYS_UNAVAILABLE: &str = if cfg!(windows) {
-    "Ctrl+Space and Win+Esc are not available on this desktop."
+    "Ctrl+Space and Win+Esc are not available on this desktop. To stop a task, close its card with the X."
 } else {
-    "Ctrl+Space and Super+Esc are not available on this desktop."
+    "Ctrl+Space and Super+Esc are not available on this desktop. To stop a task, close its card with the X."
 };
+
+/// The stop key asked for first.
+pub const USUAL_STOP_KEY: &str = if cfg!(windows) { "Win+Esc" } else { "Super+Esc" };
+
+/// What the desktop really bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundKeys {
+    pub talk: bool,
+    /// The stop key in use, as the desktop names it.
+    pub stop: Option<String>,
+    /// The usual stop key is something else's: `stop` is the second one.
+    pub usual_stop_taken: bool,
+}
+
+impl BoundKeys {
+    /// Push to talk and the usual stop key.
+    pub fn usual() -> BoundKeys {
+        BoundKeys {
+            talk: true,
+            stop: Some(USUAL_STOP_KEY.into()),
+            usual_stop_taken: false,
+        }
+    }
+
+    /// The key's name for the app's words, or "" without one.
+    pub fn stop_name(&self) -> &str {
+        match &self.stop {
+            None => "",
+            Some(_) if cfg!(windows) => USUAL_STOP_KEY,
+            Some(key) => key,
+        }
+    }
+
+    /// What to tell the person about these keys, or "". The second value: it
+    /// stays on show (something does not work), rather than being said once.
+    pub fn notice(&self) -> (String, bool) {
+        let change = if cfg!(windows) {
+            "Close the other program that uses it, then restart Falling Fast."
+        } else {
+            "Change it in System Settings, under keyboard shortcuts."
+        };
+        if !cfg!(windows) && !self.talk && self.stop.is_none() {
+            // KDE asks for the keys once; its question was closed.
+            return (
+                "Falling Fast has no keys yet: not to open it, nor to stop it. Give it some in System Settings, \
+                 under keyboard shortcuts. Until then, stop a task by closing its card with the X."
+                    .into(),
+                true,
+            );
+        }
+        let talk = if self.talk {
+            ""
+        } else {
+            "Ctrl+Space is not available on this desktop. "
+        };
+        let (stop, lasting) = match &self.stop {
+            None => (
+                format!(
+                    "No stop key: {USUAL_STOP_KEY} is not available. To stop a task, close its card with the X. {change}"
+                ),
+                true,
+            ),
+            Some(key) if self.usual_stop_taken => (
+                format!(
+                    "{} is taken here, so {key} stops Falling Fast. {change}",
+                    // KDE's name for the Super key, beside a key it named.
+                    if key.starts_with("Meta+") {
+                        "Meta+Esc"
+                    } else {
+                        USUAL_STOP_KEY
+                    }
+                ),
+                false,
+            ),
+            Some(_) => (String::new(), false),
+        };
+        (format!("{talk}{stop}").trim_end().to_string(), lasting || !self.talk)
+    }
+}
 
 /// A global key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -434,9 +520,13 @@ pub enum Key {
 pub type OnKey = Arc<dyn Fn(Key) + Send + Sync>;
 
 /// Holds the global keys; dropping it lets them go (where the platform can).
-pub struct HotkeyGuard(os::Hotkeys);
+pub struct HotkeyGuard(os::Hotkeys, BoundKeys);
 
 impl HotkeyGuard {
+    pub fn keys(&self) -> &BoundKeys {
+        &self.1
+    }
+
     /// Watch for Esc twice (while an assistant acts) or stop watching.
     pub fn watch_escape(&mut self, on: bool) {
         self.0.watch_escape(on)
@@ -444,9 +534,11 @@ impl HotkeyGuard {
 }
 
 /// Binds push to talk and the stop key. Blocks while the user looks at the
-/// portal's bind dialog (Linux): call it off the GUI thread.
-pub fn hotkey(on_key: OnKey) -> Result<HotkeyGuard, String> {
-    os::hotkeys(on_key).map(HotkeyGuard)
+/// portal's bind dialog (Linux): call it off the GUI thread. A portal still
+/// starting is waited for; `late` runs if that takes over a minute, and the
+/// keys may still come after it.
+pub fn hotkey(on_key: OnKey, late: &dyn Fn()) -> Result<HotkeyGuard, String> {
+    os::hotkeys(on_key, late).map(|(held, keys)| HotkeyGuard(held, keys))
 }
 
 /// Blur behind `window`'s glass, the rectangle `glass` (x, y, width, height
@@ -652,5 +744,34 @@ mod tests {
         assert!(!kde_reduce_motion("[KDE]\nAnimationDurationFactor=0.5\n"));
         assert!(!kde_reduce_motion("[Other]\nAnimationDurationFactor=0\n"));
         assert!(!kde_reduce_motion(""));
+    }
+
+    #[test]
+    fn the_keys_notice_names_what_is_bound() {
+        assert_eq!(BoundKeys::usual().notice(), (String::new(), false));
+        let spare = BoundKeys {
+            talk: true,
+            stop: Some("Meta+Alt+Esc".into()),
+            usual_stop_taken: true,
+        };
+        let (said, lasting) = spare.notice();
+        assert!(said.contains("Meta+Alt+Esc") || cfg!(windows), "{said}");
+        assert!(!lasting, "said once");
+        let none = BoundKeys {
+            talk: true,
+            stop: None,
+            usual_stop_taken: true,
+        };
+        let (said, lasting) = none.notice();
+        assert!(lasting && said.starts_with("No stop key"), "{said}");
+        assert_eq!(none.stop_name(), "");
+        let neither = BoundKeys { talk: false, ..none };
+        let (said, lasting) = neither.notice();
+        assert!(lasting && (said.contains("System Settings") || cfg!(windows)), "{said}");
+        let mute = BoundKeys {
+            talk: false,
+            ..BoundKeys::usual()
+        };
+        assert!(mute.notice().1 && mute.notice().0.starts_with("Ctrl+Space"));
     }
 }

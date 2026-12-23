@@ -39,6 +39,7 @@ Item {
     property bool listening: false
     // The global keys could not be bound: said under the header, or "".
     property string keysProblem: ""
+    property string stopKey: "Super+Esc"
     // Without a floating companion (Wayland without the layer shell), the
     // drops' words and the confirm pills show here, under this note. Drops
     // and pills as in ui.rs OverlayView.
@@ -219,6 +220,7 @@ Item {
             visible: popover.consentAsked
             theme: popover.theme
             typingStopsDrive: popover.typingStopsDrive
+            stopKey: popover.stopKey
             onAccepted: {
                 popover.consentAsked = false;
                 popover.driveConsentGiven();
@@ -285,6 +287,8 @@ Item {
                 Text {
                     objectName: "title"
                     Layout.fillWidth: true
+                    // Whatever the desktop's font: the state gives way, not the name.
+                    Layout.minimumWidth: implicitWidth
                     text: "Falling Fast"
                     color: popover.theme.text
                     font.pixelSize: 18
@@ -301,6 +305,9 @@ Item {
 
                 Text {
                     objectName: "headline"
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Math.ceil(implicitWidth)
+                    elide: Text.ElideRight
                     // The microphone is open: said here, in the accent, whatever else is going on.
                     text: popover.listening ? "Listening" : popover.headline
                     color: popover.listening ? popover.theme.accent : popover.theme.text

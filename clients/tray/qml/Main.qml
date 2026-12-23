@@ -82,7 +82,13 @@ Window {
     AssistantsModel {
         id: backend
         // A missing key: Settings opens with the plain message.
-        onSettingsNeeded: settingsWindow.open()
+        onSettingsNeeded: {
+            if (desktop.keysSettled)
+                settingsWindow.open();
+            else
+                settingsWindow.wanted = true;
+        }
+        onShowRequested: popoverWindow.open("")
         onAppsListed: json => targetMenu.offer(json)
         onBenchQuit: Qt.quit()
     }
@@ -105,6 +111,8 @@ Window {
         id: desktop
         // A tap then hands the keyboard to the lowest-numbered pill.
         pillFloating: overlay.pillShowing
+        onKeysSettledChanged: if (keysSettled && settingsWindow.wanted)
+            settingsWindow.open()
         onTalkTapped: token => popoverWindow.toggle(token)
         onPillFocusRequested: token => {
             if (!overlay.focusLowestPill(token))
@@ -174,6 +182,7 @@ Window {
         reduceMotion: desktop.reduceMotion
         // With blur behind it the glass is clearer (a lighter floor).
         blurBehind: popoverWindow.blurKind !== "TintOnly"
+        solid: !blurBehind
         onSmokedChanged: popoverWindow.applyBlur()
     }
 
@@ -191,6 +200,7 @@ Window {
         reduceMotion: desktop.reduceMotion
         // With blur behind it the glass is clearer, as the popover's.
         blurBehind: settingsWindow.blurKind !== "TintOnly"
+        solid: !blurBehind
         onSmokedChanged: settingsWindow.applyBlur()
     }
 
@@ -222,6 +232,7 @@ Window {
         headlineTone: backend.headlineTone
         listening: backend.listening
         keysProblem: desktop.keysProblem
+        stopKey: desktop.stopKey
         companionInside: !overlay.available
         companionNote: desktop.companionNote()
         drops: popoverWindow.overlayView.drops || []
@@ -309,12 +320,15 @@ Window {
         color: "transparent"
         flags: Qt.Window | Qt.FramelessWindowHint
         property string blurKind: "TintOnly"
+        // To open once the desktop's question about the keys is answered.
+        property bool wanted: false
         readonly property real panelWidth: 560
         readonly property real panelHeight: Math.min(700, Math.max(420, Screen.desktopAvailableHeight - settingsTheme.shadowMargins[1] - settingsTheme.shadowMargins[3] - 40))
         width: panelWidth + settingsTheme.shadowMargins[0] + settingsTheme.shadowMargins[2]
         height: panelHeight + settingsTheme.shadowMargins[1] + settingsTheme.shadowMargins[3]
 
         function open() {
+            wanted = false;
             popoverWindow.hide();
             desktop.activate(settingsWindow, "");
         }
@@ -333,18 +347,23 @@ Window {
             }
         }
         onHeightChanged: applyBlur()
+        // Closed by the window manager: what was typed is still saved.
+        onClosing: (settingsPage.item as SettingsWindow)?.commit()
 
         Loader {
-            anchors.fill: parent
+            id: settingsPage
+            // The page's place is the loader's: a loader with a size of its
+            // own gives that size to what it loads.
+            x: settingsTheme.shadowMargins[0]
+            y: settingsTheme.shadowMargins[1]
+            width: settingsWindow.panelWidth
+            height: settingsWindow.panelHeight
             active: settingsWindow.visible
 
             sourceComponent: SettingsWindow {
-                x: settingsTheme.shadowMargins[0]
-                y: settingsTheme.shadowMargins[1]
-                width: settingsWindow.panelWidth
-                height: settingsWindow.panelHeight
                 focus: true
                 theme: settingsTheme
+                stopKey: desktop.stopKey
                 view: JSON.parse(backend.settingsView || "{}")
                 onChanged: (field, value) => backend.settingsSet(field, value)
                 onKeySaved: (kind, key) => backend.saveKey(kind, key)
@@ -427,7 +446,9 @@ Window {
     Platform.SystemTrayIcon {
         id: trayIcon
         visible: available
-        icon.source: backend.listening ? "icons/tray-listening.svg" : "icons/tray.svg"
+        // Resolved here: this type looks a relative path up nowhere, says
+        // nothing, and leaves an empty place in the tray.
+        icon.source: Qt.resolvedUrl(backend.listening ? "icons/tray-listening.svg" : "icons/tray.svg")
         tooltip: "Falling Fast"
         onActivated: reason => {
             if (reason === Platform.SystemTrayIcon.Trigger)

@@ -87,6 +87,9 @@ Item {
                 compare(looks.floor, looks.floorWithBlur);
                 looks.blurBehind = false;
                 compare(looks.floor, looks.floorWithoutBlur);
+                looks.solid = true;
+                verify(looks.floor.a > strong, look + ": a window without blur is nearly solid");
+                looks.solid = false;
             }
         }
     }

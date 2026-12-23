@@ -17,6 +17,10 @@ Rectangle {
     property bool drivePlatform: false
     readonly property bool driveLocked: !(driveConsent && drivePlatform)
 
+    // A wide desktop font would push the labels into each other: they are
+    // then a little smaller. 82: the margins, gaps and the padlock.
+    readonly property int labelSize: Math.max(9, Math.min(13, Math.floor(13 * (width - 82) / Math.max(1, labels.width))))
+
     signal picked(string mode)
     signal lockedPicked
 
@@ -25,6 +29,13 @@ Rectangle {
     color: theme.track
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Mode"
+
+    TextMetrics {
+        id: labels
+        text: "Dry runGuideBackgroundBrowserDrive"
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -107,9 +118,10 @@ Rectangle {
                     spacing: 5
 
                     Text {
+                        objectName: "label-" + segment.name
                         text: segment.label
                         color: segment.active ? modes.theme.segmentText : modes.theme.segmentIdleText
-                        font.pixelSize: 13
+                        font.pixelSize: modes.labelSize
                         font.weight: Font.DemiBold
                     }
 

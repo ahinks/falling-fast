@@ -36,7 +36,12 @@ QtObject {
     // KWin's default): 0.49 is Liquid's least (4.60:1; 0.48 gives 4.49),
     // 0.54 Smoked's (4.52:1 at the sheen's peak; 0.53 gives 4.40).
     readonly property color floorWithBlur: smoked ? Qt.rgba(14 / 255, 15 / 255, 20 / 255, 0.54) : Qt.rgba(1, 1, 1, 0.49)
-    readonly property color floor: blurBehind ? floorWithBlur : floorWithoutBlur
+    // Windows without blur (off in the desktop's settings, or no graphics
+    // card): other windows' text would show through, so the glass is nearly
+    // solid.
+    property bool solid: false
+    readonly property color floorSolid: smoked ? Qt.rgba(14 / 255, 15 / 255, 20 / 255, 0.88) : Qt.rgba(1, 1, 1, 0.88)
+    readonly property color floor: blurBehind ? floorWithBlur : (solid ? floorSolid : floorWithoutBlur)
     readonly property color rim: smoked ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.70)
     // The rim is brighter at the top, where the light comes from.
     readonly property color rimTop: smoked ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(1, 1, 1, 0.98)

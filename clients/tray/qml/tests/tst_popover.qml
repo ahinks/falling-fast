@@ -422,6 +422,15 @@ Item {
             compare(findChild(popover, "mic").Accessible.name, "Listening");
         }
 
+        function test_a_long_state_never_covers_the_name() {
+            popover.headline = "Brain disconnected, in quite a wide font";
+            wait(0);
+            const title = findChild(popover, "title");
+            const headline = findChild(popover, "headline");
+            verify(title.x + title.contentWidth <= headline.x, title.contentWidth + " " + headline.x);
+            verify(headline.truncated);
+        }
+
         function test_the_header_says_listening_in_the_accent_while_the_microphone_is_open() {
             popover.headline = "Ready";
             compare(findChild(popover, "headline").text, "Ready");

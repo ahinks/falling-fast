@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Capture, Frame};
+use fallingfast_client_core::backend::{Capture, Frame, SHARING_STOPPED};
 use fallingfast_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::DisplayInfo;
 
@@ -110,6 +110,10 @@ struct Handle(Arc<SharedCapture>);
 impl Capture for Handle {
     fn displays(&self) -> Vec<DisplayInfo> {
         self.0.state().source.displays()
+    }
+
+    fn ready(&mut self) -> Result<(), String> {
+        self.0.state().source.ready()
     }
 
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
@@ -223,6 +227,7 @@ pub const IDLE_CLOSE: Duration = Duration::from_secs(60);
 pub const NEW_TASK_GAP: Duration = Duration::from_secs(3);
 
 enum Ask {
+    Ready(Sender<Result<(), String>>),
     Displays(Sender<Vec<DisplayInfo>>),
     Bounds(u32, Sender<Option<[f64; 4]>>),
     Windows(Sender<Vec<WindowInfo>>),
@@ -241,7 +246,9 @@ pub type KnownDisplays = Arc<Mutex<Vec<DisplayInfo>>>;
 /// session's start gets the `known` displays, so connecting an assistant
 /// never opens it. Whoever asks while it opens waits. A source that failed
 /// to open answers with its error for the rest of that task and is tried
-/// again by the next ([`NEW_TASK_GAP`]). After [`IDLE_CLOSE`] without a grab
+/// again by the next ([`NEW_TASK_GAP`]). One whose grabs fail twice in a row
+/// (its desktop died) is opened again, once until a grab works or a task
+/// starts. After [`IDLE_CLOSE`] without a grab
 /// it closes, and the next task opens it again. The thread sleeps between
 /// asks and ends with the last handle.
 pub fn on_own_thread(open: OpenSource, known: KnownDisplays) -> Box<dyn Capture + Send> {
@@ -260,6 +267,8 @@ pub fn on_own_thread_timed(
         let mut source: Option<Result<Box<dyn Capture>, String>> = None;
         // The last grab, or when the source opened.
         let mut grabbed = Instant::now();
+        // Grabs that failed in a row.
+        let mut failed = 0_u32;
         loop {
             // Open: until asked, or closed once nothing grabbed for `idle`.
             // Closed or failed: sleep until asked.
@@ -284,22 +293,29 @@ pub fn on_own_thread_timed(
                 continue;
             }
             let grab = matches!(ask, Ask::Grab(..));
-            if grab && matches!(source, Some(Err(_))) && grabbed.elapsed() >= new_task {
-                source = None;
+            let frame = grab || matches!(ask, Ask::Ready(_)); // for a task's frame
+            if frame && grabbed.elapsed() >= new_task {
+                failed = 0;
+                if matches!(source, Some(Err(_))) {
+                    source = None;
+                }
             }
             let opening = source.is_none();
             if opening {
                 OPENS.fetch_add(1, Ordering::Relaxed);
             }
-            let source = source.get_or_insert_with(&mut open);
+            let current = source.get_or_insert_with(&mut open);
             // Stamped once the open returned: the user may take a while to
             // answer its dialog, and that wait is neither idle nor a gap
             // between tasks.
-            if grab || opening {
+            if grab || opening || (frame && current.is_err()) {
                 grabbed = Instant::now();
             }
             // A closed reply channel is an asker that gave up: nothing to do.
-            match (source, ask) {
+            let mut dead = false;
+            match (current, ask) {
+                (Ok(s), Ask::Ready(reply)) => drop(reply.send(s.ready())),
+                (Err(e), Ask::Ready(reply)) => drop(reply.send(Err(e.clone()))),
                 (Ok(s), Ask::Displays(reply)) => drop(reply.send(s.displays())),
                 (Ok(s), Ask::Bounds(display, reply)) => drop(reply.send(s.display_bounds(display))),
                 (Ok(s), Ask::Windows(reply)) => drop(reply.send(s.windows())),
@@ -307,6 +323,11 @@ pub fn on_own_thread_timed(
                     let frame = s.grab(display, &plan);
                     if frame.is_ok() {
                         GRABS.fetch_add(1, Ordering::Relaxed);
+                        failed = 0;
+                    } else if frame.as_ref().is_err_and(|e| e != SHARING_STOPPED) {
+                        // (A "stop sharing" is not reopened over: the source keeps its size.)
+                        failed = failed.saturating_add(1);
+                        dead = failed == 2;
                     }
                     drop(reply.send(frame))
                 }
@@ -314,6 +335,9 @@ pub fn on_own_thread_timed(
                 (Err(_), Ask::Bounds(_, reply)) => drop(reply.send(None)),
                 (Err(_), Ask::Windows(reply)) => drop(reply.send(Vec::new())),
                 (Err(e), Ask::Grab(_, _, reply)) => drop(reply.send(Err(e.clone()))),
+            }
+            if dead {
+                source = None;
             }
         }
     };
@@ -338,6 +362,13 @@ impl Threaded {
 }
 
 impl Capture for Threaded {
+    fn ready(&mut self) -> Result<(), String> {
+        if let Some(e) = &self.failed {
+            return Err(e.clone());
+        }
+        self.ask(Ask::Ready)
+            .unwrap_or_else(|| Err("the capture stopped".into()))
+    }
     fn displays(&self) -> Vec<DisplayInfo> {
         self.ask(Ask::Displays).unwrap_or_default()
     }
@@ -694,6 +725,30 @@ mod tests {
     }
 
     #[test]
+    fn a_declined_dialog_says_why_and_the_next_task_shows_it_again() {
+        let answers = Arc::new(Mutex::new(vec![true, false]));
+        let gap = Duration::from_millis(150);
+        let mut source = on_own_thread_timed(
+            Box::new(move || match answers.lock().unwrap().pop() {
+                Some(true) => Ok(Box::new(Pinned(std::rc::Rc::new(thread::current().id()))) as Box<dyn Capture>),
+                _ => Err("the user said no".to_string()),
+            }),
+            known(),
+            Duration::from_secs(60),
+            gap,
+        );
+        // As a session asks for each frame: ready, then the bounds.
+        for _ in 0..4 {
+            assert_eq!(source.ready(), Err("the user said no".to_string()));
+            assert_eq!(source.display_bounds(1), None);
+            thread::sleep(gap / 3);
+        }
+        thread::sleep(gap * 2);
+        assert_eq!(source.ready(), Ok(()));
+        assert!(source.display_bounds(1).is_some());
+    }
+
+    #[test]
     fn a_slow_dialog_is_neither_a_new_task_nor_idle() {
         let gap = Duration::from_millis(100);
         let tries = Arc::new(AtomicUsize::new(0));
@@ -735,6 +790,67 @@ mod tests {
         assert_eq!(open_now.load(Ordering::SeqCst), 1, "still open after its first frame");
         assert!(accepted.grab(1, &plan(0.0)).is_ok());
         assert_eq!(opens.load(Ordering::SeqCst), 1);
+    }
+
+    /// A source on a desktop that may be gone: then every grab fails.
+    struct Desktop(bool);
+
+    impl Capture for Desktop {
+        fn displays(&self) -> Vec<DisplayInfo> {
+            Vec::new()
+        }
+        fn display_bounds(&self, _display: u32) -> Option<[f64; 4]> {
+            None
+        }
+        fn windows(&self) -> Vec<WindowInfo> {
+            Vec::new()
+        }
+        fn grab(&mut self, _display: u32, _plan: &CapturePlan) -> Result<Frame, String> {
+            if !self.0 {
+                return Err("the desktop is gone".into());
+            }
+            Ok(Frame {
+                jpeg: Vec::new(),
+                width: 1,
+                height: 1,
+                owner: None,
+            })
+        }
+    }
+
+    /// A source on its own thread whose `n`th open (from 1) is `alive(n)`.
+    fn on_desktops(alive: fn(usize) -> bool, gap: Duration) -> (Box<dyn Capture + Send>, Arc<AtomicUsize>) {
+        let opens = Arc::new(AtomicUsize::new(0));
+        let counted = opens.clone();
+        let open: OpenSource = Box::new(move || {
+            let n = counted.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(Box::new(Desktop(alive(n))) as Box<dyn Capture>)
+        });
+        (on_own_thread_timed(open, known(), Duration::from_secs(60), gap), opens)
+    }
+
+    #[test]
+    fn a_source_whose_desktop_died_is_opened_again() {
+        let (mut source, opens) = on_desktops(|n| n > 1, Duration::from_secs(3));
+        assert!(source.grab(1, &plan(0.0)).is_err());
+        assert!(source.grab(1, &plan(0.0)).is_err());
+        assert!(source.grab(1, &plan(0.0)).is_ok());
+        assert_eq!(opens.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_source_that_keeps_failing_is_not_opened_in_a_loop() {
+        let gap = Duration::from_millis(500);
+        let (mut source, opens) = on_desktops(|_| false, gap);
+        for _ in 0..8 {
+            assert!(source.grab(1, &plan(0.0)).is_err());
+        }
+        assert_eq!(opens.load(Ordering::SeqCst), 2, "once again for this task");
+        thread::sleep(gap * 2);
+        for _ in 0..4 {
+            assert!(source.grab(1, &plan(0.0)).is_err());
+        }
+        assert_eq!(opens.load(Ordering::SeqCst), 3, "and once for the next");
     }
 
     #[test]

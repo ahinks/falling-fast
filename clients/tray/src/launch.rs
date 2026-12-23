@@ -15,7 +15,6 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 
 use fallingfast_client_core::ClientConfig;
 use fallingfast_client_core::backend::{Accessibility, Capture};
@@ -26,7 +25,7 @@ use fallingfast_client_core::runner::FAKE_TARGET;
 use fallingfast_client_core::safety::ConfirmPolicy;
 
 use crate::assistant::{AssistantHandle, Notify, TookOver, leased_backends};
-use crate::brain::{BrainError, BrainSupervisor};
+use crate::brain::{BrainError, BrainSupervisor, Keeper, Link};
 use crate::capture::{self, Captures, KnownDisplays, OpenSource};
 use crate::desks::Desks;
 use crate::lease::{Lease, shared_input};
@@ -198,6 +197,7 @@ fn start(
         ))
     }));
     let desks = Desks::default();
+    let wake = notify.clone();
     let spawn_desks = desks.clone();
     let consent = Arc::new(Mutex::new(settings.drive_consent));
     let (spawn_lease, spawn_consent) = (lease.clone(), consent.clone());
@@ -235,7 +235,8 @@ fn start(
         assistants.set_open(Box::new(platform::open));
         assistants.set_clip(crate::app::clip);
     }
-    let brain = Arc::new(Mutex::new(brain));
+    let link = Arc::new(Link::default());
+    let keeper = Keeper::start(brain, settings, link.clone(), move || wake());
     Ok(Started {
         desks,
         assistants,
@@ -243,18 +244,12 @@ fn start(
             *lock(&consent) = settings.drive_consent;
             platform::hide_list().set(privacy::app_list(&settings.hidden_apps));
         }),
-        brain_changed: Box::new(move |settings: Settings| {
-            let brain = brain.clone();
-            // Restarts the brain the app started when its model, a key or
-            // the pointer changed (a brain someone else started is left
-            // alone); the assistants reconnect by themselves. The UI calls
-            // this only while no assistant has a task.
-            thread::spawn(move || {
-                if let Err(e) = lock(&brain).ensure(&settings) {
-                    eprintln!("fallingfast-tray: the brain: {e}");
-                }
-            });
-        }),
+        // Restarts the brain the app started when its model, a key or the
+        // pointer changed (a brain someone else started is left alone); the
+        // assistants reconnect by themselves. The UI calls this only while
+        // no assistant has a task.
+        brain_changed: Box::new(move |settings: Settings| keeper.apply(settings)),
+        link,
         apps: Box::new(move || apps(backends)),
         displays,
     })

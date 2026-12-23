@@ -124,6 +124,12 @@ Item {
             tryVerify(() => findChild(counted, "activityKind") !== null);
             verify(findChild(counted, "activityKind").text.indexOf("Main model: 3 calls") === 0);
             verify(!findChild(instant, "activityRowToggle").visible, "nothing to open");
+            // A running task's new numbers leave it open.
+            const view = child("activityView");
+            const before = view.rows;
+            view.rows = JSON.parse(JSON.stringify(before));
+            compare(findChild(list, "activityRow-1"), counted, "not built anew");
+            compare(counted.expanded, true);
 
             const dexter = findChild(list, "activityRow-2");
             verify(findChild(dexter, "activityBadge-Dexter") !== null);

@@ -152,27 +152,64 @@ impl LeasedInput {
     }
 }
 
+/// How much text goes out between two looks at the lease.
+const PIECE_CHARS: usize = 40;
+
+/// The events, with long text cut so that each piece holds `PIECE_CHARS` of
+/// it at most. One piece when there is none.
+fn pieces(events: &[PlannedEvent]) -> Vec<Vec<PlannedEvent>> {
+    let mut out = vec![Vec::new()];
+    for event in events {
+        let last = out.len() - 1;
+        match event {
+            PlannedEvent::Unicode { text } if text.chars().count() > PIECE_CHARS => {
+                let chars: Vec<char> = text.chars().collect();
+                for (i, part) in chars.chunks(PIECE_CHARS).enumerate() {
+                    let part = PlannedEvent::Unicode {
+                        text: part.iter().collect(),
+                    };
+                    if i == 0 {
+                        out[last].push(part);
+                    } else {
+                        out.push(vec![part]);
+                    }
+                }
+            }
+            _ => out[last].push(event.clone()),
+        }
+    }
+    out
+}
+
 impl Input for LeasedInput {
     fn name(&self) -> &'static str {
         self.inner().backend.name()
     }
 
     /// The lease is checked, not held, while posting: a stop during a post
-    /// refuses the next one, as Esc twice does in core.
+    /// refuses the next one, as Esc twice does in core. Long text goes out in
+    /// pieces, so a stop also ends it part way.
     fn post(
         &mut self,
         events: &[PlannedEvent],
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
-        // A poisoned lease refuses: no grant can be trusted.
-        let granted = self.lease.lock().is_ok_and(|l| l.allows(self.id, mode, target));
-        if !granted {
-            return Err(REFUSED.into());
+        let mut via = Ok("");
+        for piece in pieces(events) {
+            // A poisoned lease refuses: no grant can be trusted.
+            let granted = self.lease.lock().is_ok_and(|l| l.allows(self.id, mode, target));
+            if !granted {
+                return Err(REFUSED.into());
+            }
+            let mut os = self.inner();
+            os.owner = Some(Holder::Assistant(self.id));
+            via = os.backend.post(&piece, mode, target);
+            if via.is_err() {
+                break;
+            }
         }
-        let mut os = self.inner();
-        os.owner = Some(Holder::Assistant(self.id));
-        os.backend.post(events, mode, target)
+        via
     }
 
     fn held(&self) -> Vec<String> {
@@ -308,6 +345,68 @@ mod tests {
 
     fn key_down(key: &str) -> Vec<PlannedEvent> {
         vec![PlannedEvent::KeyDown { key: key.into() }]
+    }
+
+    /// Text typed into a backend during which the user presses the stop key.
+    struct StoppedAt(Arc<Mutex<Lease>>, Arc<Mutex<String>>);
+
+    impl Input for StoppedAt {
+        fn name(&self) -> &'static str {
+            "stopped"
+        }
+        fn post(&mut self, events: &[PlannedEvent], _: Mode, _: Option<TargetBinding>) -> Result<&'static str, String> {
+            for e in events {
+                if let PlannedEvent::Unicode { text } = e {
+                    self.1.lock().unwrap().push_str(text);
+                }
+            }
+            if self.1.lock().unwrap().chars().count() > PIECE_CHARS {
+                self.0.lock().unwrap().stop_all();
+            }
+            Ok("hid-events")
+        }
+        fn held(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn release_all(&mut self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_stop_ends_long_text_part_way() {
+        let lease = Arc::new(Mutex::new(Lease::new()));
+        lease.lock().unwrap().request(FIRST, Mode::Drive, None);
+        let typed = Arc::new(Mutex::new(String::new()));
+        let os = shared_input(Box::new(StoppedAt(lease.clone(), typed.clone())));
+        let mut input = LeasedInput::new(os, lease.clone(), FIRST);
+        let text = |n: usize| vec![PlannedEvent::Unicode { text: "é".repeat(n) }];
+        assert_eq!(input.post(&text(30), Mode::Drive, None), Ok("hid-events"));
+        typed.lock().unwrap().clear();
+        assert_eq!(input.post(&text(2000), Mode::Drive, None), Err(REFUSED.into()));
+        assert_eq!(typed.lock().unwrap().chars().count(), 2 * PIECE_CHARS);
+    }
+
+    #[test]
+    fn pieces_keep_the_order_and_every_character() {
+        let long = "ab ü".repeat(50);
+        let mut events = key_down("ctrl");
+        events.push(PlannedEvent::Unicode { text: long.clone() });
+        events.extend(key_down("return"));
+        let cut = pieces(&events);
+        assert_eq!(cut.len(), 5);
+        let all: Vec<PlannedEvent> = cut.concat();
+        assert_eq!(all.first(), events.first());
+        assert_eq!(all.last(), events.last());
+        let text: String = all
+            .iter()
+            .filter_map(|e| match e {
+                PlannedEvent::Unicode { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, long);
+        assert_eq!(pieces(&key_down("a")).len(), 1);
     }
 
     #[test]

@@ -80,12 +80,14 @@ ColumnLayout {
         clip: true
         spacing: 8
         boundsBehavior: Flickable.StopAtBounds
-        model: activity.rows
+        // By number: a running task's new numbers must not close what was
+        // opened, nor scroll back up.
+        model: activity.rows.length
 
         delegate: Rectangle {
             id: row
-            required property var modelData
             required property int index
+            readonly property var modelData: activity.rows[index] || ({})
             readonly property var details: [modelData.outcome, modelData.time, modelData.calls, modelData.tokens, modelData.cost].filter(t => (t || "") !== "")
             readonly property var kinds: modelData.kinds || []
             // Open: the numbers by kind.

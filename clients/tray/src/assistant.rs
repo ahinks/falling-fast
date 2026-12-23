@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, Backends};
+use fallingfast_client_core::backend::{Accessibility, Backends, SHARING_STOPPED};
 use fallingfast_client_core::lines::{self, Line};
 use fallingfast_client_core::privacy::ProcessProbe;
 use fallingfast_client_core::protocol::{
@@ -143,6 +143,11 @@ pub fn leased_backends(
             probe,
         }
     })
+}
+
+/// A frame that could not be taken, on the card.
+fn cannot_see(why: &str) -> String {
+    format!("No picture of the screen: {why}")
 }
 
 /// Generations are unique in the process, so a handle never takes one an
@@ -755,8 +760,12 @@ impl Worker {
             {
                 return end;
             }
-            if s.task.running() && self.captures() && Instant::now() >= s.next_frame {
-                self.capture(s, generation);
+            if s.task.running()
+                && self.captures()
+                && Instant::now() >= s.next_frame
+                && let Err(end) = self.capture(s, generation)
+            {
+                return end;
             }
         }
     }
@@ -766,7 +775,10 @@ impl Worker {
         match command {
             Command::Text(text, said, g) => {
                 generation.set(g);
-                self.start_task(s, generation);
+                if !matches!(said, Said::Scheduled(_)) {
+                    crate::platform::new_request();
+                }
+                self.start_task(s, generation)?;
                 match said {
                     Said::Typed => s.client.send_text(&text),
                     Said::Transcript(id) => s.client.send_text_from_transcript(&text, &id),
@@ -781,7 +793,8 @@ impl Worker {
             Command::About(text, part, said, g) => {
                 generation.set(g);
                 std::thread::sleep(CLEAR_VIEW);
-                self.start_task(s, generation);
+                crate::platform::new_request();
+                self.start_task(s, generation)?;
                 s.client.send_about(&text, part, said.how()).map_err(lost)
             }
             Command::Add(text, said) => s.client.add_words(&text, said.how()).map_err(lost),
@@ -792,7 +805,8 @@ impl Worker {
             } => {
                 if let Some(g) = g {
                     generation.set(g);
-                    self.start_task(s, generation);
+                    crate::platform::new_request();
+                    self.start_task(s, generation)?;
                 }
                 s.client.end_audio(transcribe_only).map_err(lost)
             }
@@ -820,13 +834,13 @@ impl Worker {
 
     /// A request goes out: the brain gets a frame with it, and more on every
     /// tick until the task ends.
-    fn start_task(&self, s: &mut Session, generation: &Cell<u64>) {
+    fn start_task(&self, s: &mut Session, generation: &Cell<u64>) -> Flow {
         s.task = Task {
             asked: true,
             requested: true,
             ..Task::default()
         };
-        self.capture(s, generation);
+        self.capture(s, generation)
     }
 
     /// A browser task needs no frame of the screen.
@@ -836,11 +850,20 @@ impl Worker {
 
     /// Send a frame now and plan the next one on the shared tick. A capture
     /// that fails is reported; a lost brain shows up on the socket.
-    fn capture(&self, s: &mut Session, generation: &Cell<u64>) {
+    /// "Stop sharing" was pressed: the task ends, and the session with it.
+    fn capture(&self, s: &mut Session, generation: &Cell<u64>) -> Flow {
         if let Err(e) = s.client.capture_once() {
-            self.emit(generation, AssistantEvent::Error(format!("no frame: {e}")));
+            if e == SHARING_STOPPED {
+                self.stop_task(s);
+                self.emit(generation, AssistantEvent::Error(e));
+                s.task.failed = true;
+                self.finish(s, generation);
+                return Err(End::Reopen);
+            }
+            self.emit(generation, AssistantEvent::Error(cannot_see(&e)));
         }
         s.next_frame = next_tick(Instant::now());
+        Ok(())
     }
 
     /// Esc twice for the session (unless a stop already reached it mid-batch):

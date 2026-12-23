@@ -38,6 +38,10 @@ const SHADERS: &[&str] = &["sheen.frag"];
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
+    // cxx-qt compiles the QML before it writes this list of our types, so the
+    // QML would be compiled against the last build's: after a signal is added,
+    // calls go to the wrong methods and the app crashes at its start.
+    let _ = fs::remove_file(out.join("qt-build-utils/qml_modules/org/fallingfast/tray/plugin.qmltypes"));
     let shaders = compile_shaders(&out);
     let layer_shell = layer_shell_qt();
     let kwindowsystem = kwindowsystem();

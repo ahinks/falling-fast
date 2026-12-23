@@ -15,7 +15,9 @@ Item {
     // apps, so only the pointer and Super+Esc do.
     property bool typingStopsDrive: true
 
-    readonly property string howToStop: typingStopsDrive ? "To stop it, move the mouse, type, or press Esc twice." : "To stop it, move the mouse or press Super+Esc. Typing does not stop Drive on this desktop."
+    // The stop key that is bound, or "" without one.
+    property string stopKey: "Super+Esc"
+    readonly property string howToStop: typingStopsDrive ? "To stop it, move the mouse, type, or press Esc twice." : "To stop it, move the mouse" + (stopKey !== "" ? " or press " + stopKey : "") + ". Typing does not stop Drive on this desktop."
 
     signal accepted
     signal declined

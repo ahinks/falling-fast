@@ -57,6 +57,23 @@ Item {
             verify(dry.x < drive.x);
         }
 
+        // A desktop font wider than usual is the same as a narrower switch.
+        function test_the_names_never_touch() {
+            for (const width of [324, 305, 290]) {
+                modes.width = width;
+                wait(0);
+                let end = -100;
+                for (const name of ["dry-run", "guide", "background", "browser", "drive"]) {
+                    const label = findChild(modes, "label-" + name);
+                    const x = label.mapToItem(modes, 0, 0).x;
+                    verify(x >= end + 4, width + ": " + name + " starts at " + x + ", the last ended at " + end);
+                    end = x + label.width;
+                }
+                verify(end < width, width + ": the last name ends inside");
+            }
+            modes.width = 324;
+        }
+
         function test_picking_a_mode_asks_for_it() {
             mouseClick(findChild(modes, "mode-background"));
             compare(picked.count, 1);

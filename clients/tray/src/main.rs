@@ -19,7 +19,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use fallingfast_tray::launch::{self, Backends};
-use fallingfast_tray::{app, bench, platform, ui};
+use fallingfast_tray::{app, bench, platform, settings, single, ui};
 
 use std::env;
 use std::path::Path;
@@ -47,6 +47,8 @@ fn main() -> ExitCode {
     fallingfast_tray::tied::tie_this_process();
     let argv: Vec<String> = env::args().collect();
     let args: Vec<String> = argv.iter().skip(1).cloned().collect();
+    // Held until the app ends.
+    let mut _instance = None;
     let (self_test, render) = match args.first().map(String::as_str) {
         Some("--version") => {
             println!("fallingfast-tray {}", env!("CARGO_PKG_VERSION"));
@@ -81,6 +83,22 @@ fn main() -> ExitCode {
         // No arguments, or Qt's own (such as -platform or --platform):
         // QApplication takes those it knows.
         _ => {
+            let dir = settings::settings_path().and_then(|p| p.parent().map(Path::to_path_buf));
+            match dir.map(|dir| single::claim(&dir)) {
+                Some(single::Claim::Running { shown }) => {
+                    eprintln!(
+                        "fallingfast-tray: Falling Fast is already running.{}",
+                        if shown {
+                            ""
+                        } else {
+                            " Quit it first, then start it again."
+                        }
+                    );
+                    return ExitCode::SUCCESS;
+                }
+                Some(single::Claim::First(instance)) => _instance = Some(instance),
+                Some(single::Claim::Unguarded) | None => {}
+            }
             ui::install(launch::launch(Backends::Real));
             // A missing key opens Settings; once it is saved the app starts.
             ui::install_retry(|| launch::launch(Backends::Real));

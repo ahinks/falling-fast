@@ -5,12 +5,12 @@
 //! sharing portal ([`Portal`]), whose full screen session carries Drive.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
-use fallingfast_client_core::backend::{Accessibility, Capture, Frame, Input};
+use fallingfast_client_core::backend::{Accessibility, Capture, Frame, Input, SHARING_STOPPED};
 use fallingfast_client_core::plan::PlannedEvent;
 use fallingfast_client_core::privacy::{CapturePlan, HideList, Hiding, ProcessProbe, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::{DisplayInfo, Mode};
@@ -20,7 +20,7 @@ use fallingfast_linux::monitor::{Shortcut, ShortcutEvent, Signal};
 use fallingfast_linux::portal::{self, Ask};
 use fallingfast_linux::{installed, portal_dbus, tray, x11};
 
-use super::{App, ByMode, Key, OnKey, Opened as ByName};
+use super::{App, BoundKeys, ByMode, Key, OnKey, Opened as ByName};
 use crate::desktop::qobject;
 use crate::platform_flags;
 use crate::settings::{self, PortalTokens};
@@ -94,15 +94,26 @@ fn watch_escape_twice(on_key: OnKey) -> Option<Arc<AtomicBool>> {
     spawned.ok().map(|_| running)
 }
 
-pub fn hotkeys(on_key: OnKey) -> Result<Hotkeys, String> {
+pub fn hotkeys(on_key: OnKey, late: &dyn Fn()) -> Result<(Hotkeys, BoundKeys), String> {
     let (tx, rx) = channel::<ShortcutEvent>();
     let x11 = tray::display_server() == DisplayServer::X11;
-    match portal_dbus::start_tray_shortcuts(tx.clone()) {
-        Ok(_) => {}
+    // On X11 the grabs below stand in at once, portal or not.
+    let keys = match portal_dbus::start_tray_shortcuts(tx.clone(), (!x11).then_some(late)) {
+        Ok(bound) => BoundKeys {
+            talk: bound.talk.is_some(),
+            stop: bound.stop,
+            usual_stop_taken: bound.usual_stop_taken,
+        },
         // KDE's portal has GlobalShortcuts on X11 too; grab the keys where not.
-        Err(e) if x11 => x11::grab_tray_keys(tx).map_err(|g| format!("{e}; {g}"))?,
+        Err(e) if x11 => {
+            let talk = x11::grab_tray_keys(tx).map_err(|g| format!("{e}; {g}"))?;
+            BoundKeys {
+                talk,
+                ..BoundKeys::usual()
+            }
+        }
         Err(e) => return Err(e),
-    }
+    };
     let forward = on_key.clone();
     thread::Builder::new()
         .name("fallingfast-keys".into())
@@ -114,11 +125,12 @@ pub fn hotkeys(on_key: OnKey) -> Result<Hotkeys, String> {
             }
         })
         .map_err(|e| format!("key thread: {e}"))?;
-    Ok(Hotkeys {
+    let held = Hotkeys {
         on_key,
         x11,
         escape: None,
-    })
+    };
+    Ok((held, keys))
 }
 
 // ------------------------------------------------------------------ glass and motion
@@ -199,6 +211,12 @@ pub fn input() -> Box<dyn Input + Send> {
 
 /// An assistant starts a session in Drive (Wayland: the full screen's
 /// portal session takes RemoteDesktop from its next task on).
+pub fn new_request() {
+    if tray::display_server() == DisplayServer::Wayland {
+        portal().new_request();
+    }
+}
+
 pub fn drive_picked() {
     if tray::display_server() == DisplayServer::Wayland {
         portal().drive_picked();
@@ -229,21 +247,20 @@ pub struct Opened {
     pub remote: Option<Box<dyn Input + Send>>,
     /// Where the stream's cursor is (asked for cursor metadata).
     pub cursor: Option<CursorProbe>,
-    pub restore_token: Option<String>,
 }
 
-/// Opens a portal session; it may show the compositor's dialog.
-pub type OpenPortal = Box<dyn Fn(&Ask, Option<TargetBinding>) -> Result<Opened, String> + Send + Sync>;
+/// Opens a portal session; it may show the compositor's dialog. The last
+/// argument gets the new restore token as soon as the portal hands it over.
+pub type OpenPortal = Box<dyn Fn(&Ask, Option<TargetBinding>, &dyn Fn(String)) -> Result<Opened, String> + Send + Sync>;
 
-fn open_portal(ask: &Ask, target: Option<TargetBinding>) -> Result<Opened, String> {
-    let opened = tray::open_portal(ask, target)?;
+fn open_portal(ask: &Ask, target: Option<TargetBinding>, keep: &dyn Fn(String)) -> Result<Opened, String> {
+    let opened = tray::open_portal(ask, target, keep)?;
     Ok(Opened {
         capture: Box::new(opened.capture),
         remote: opened.remote.map(|r| Box::new(r) as Box<dyn Input + Send>),
         cursor: opened
             .cursor
             .map(|watch| Box::new(move || watch.position()) as CursorProbe),
-        restore_token: opened.restore_token,
     })
 }
 
@@ -273,6 +290,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// more dialog, once: Drive posts through it, and its cursor, sent as
 /// metadata, is what the takeover watch reads.
 pub struct Portal {
+    /// The person pressed "stop sharing": nothing is asked again until their
+    /// next request.
+    stopped: AtomicBool,
+    /// Counts the person's requests.
+    requests: AtomicU64,
     open: OpenPortal,
     pointer: Arc<Pointer>,
     drive_unlocked: bool,
@@ -288,6 +310,8 @@ pub struct Portal {
 impl Portal {
     pub fn new(open: OpenPortal, pointer: Arc<Pointer>, drive_unlocked: bool, tokens: PortalTokens) -> Arc<Portal> {
         Arc::new(Portal {
+            stopped: AtomicBool::new(false),
+            requests: AtomicU64::new(0),
             open,
             pointer,
             drive_unlocked,
@@ -296,6 +320,12 @@ impl Portal {
             remote: Mutex::new(None),
             live: Mutex::new(Vec::new()),
         })
+    }
+
+    /// The person asked for something: screen sharing may be asked for again.
+    pub fn new_request(&self) {
+        self.requests.fetch_add(1, Ordering::SeqCst);
+        self.stopped.store(false, Ordering::SeqCst);
     }
 
     pub fn drive_picked(&self) {
@@ -319,14 +349,25 @@ impl Portal {
             name: name.map(str::to_string),
             session: None,
             failed: None,
+            ended: false,
+            request: 0,
         };
-        stream.open()?;
+        stream.open().map_err(plain)?;
         Ok(Box::new(stream))
     }
 
     /// Drive's input: the full screen session's remote desktop.
     pub fn drive(self: &Arc<Self>) -> Box<dyn Input + Send> {
         Box::new(PortalDrive(self.clone()))
+    }
+}
+
+/// Why the screen is not shared, for the person who asked for something.
+fn plain(error: String) -> String {
+    match error.as_str() {
+        portal::CANCELLED => "you did not share it. Ask again, then pick your screen.".into(),
+        portal::REQUEST_FAILED => "the desktop did not start sharing it. Ask again.".into(),
+        _ => error,
     }
 }
 
@@ -347,10 +388,18 @@ struct Stream {
     /// A reopen the user refused: kept until the stream closes, so the
     /// dialog does not come back on every frame.
     failed: Option<String>,
+    /// The person stopped sharing this stream. Its session is kept for the
+    /// screen's size until it is asked for again.
+    ended: bool,
+    /// The request its last frame was for (`Portal::requests`).
+    request: u64,
 }
 
 impl Stream {
     fn open(&mut self) -> Result<(), String> {
+        if self.portal.stopped.load(Ordering::SeqCst) {
+            return Err(SHARING_STOPPED.into());
+        }
         self.close();
         let p = &self.portal;
         let remote = p.wants_remote(self.app);
@@ -377,19 +426,17 @@ impl Stream {
                 eprintln!("fallingfast-tray: {e}");
             }
         };
-        let opened = match (p.open)(&ask(token.clone()), self.app) {
+        let fresh = |t: String| keep(Some(t));
+        let opened = match (p.open)(&ask(token.clone()), self.app, &fresh) {
             Ok(opened) => opened,
             // The portal refused the request with the token: forget it, and
             // show the dialog instead. A cancel, or the bus failing, keeps it.
             Err(e) if token.is_some() && e == portal::REQUEST_FAILED => {
                 keep(None);
-                (p.open)(&ask(None), self.app)?
+                (p.open)(&ask(None), self.app, &fresh)?
             }
             Err(e) => return Err(e),
         };
-        if opened.restore_token.is_some() {
-            keep(opened.restore_token);
-        }
         if remote {
             *lock(&p.remote) = opened.remote;
             p.pointer.watch(opened.cursor);
@@ -401,6 +448,7 @@ impl Stream {
             capture: opened.capture,
             remote,
         });
+        self.request = p.requests.load(Ordering::SeqCst);
         Ok(())
     }
 
@@ -415,6 +463,32 @@ impl Stream {
             if let Some(i) = live.iter().position(|(other, binding)| *other == k && *binding == app) {
                 live.remove(i);
             }
+        }
+    }
+
+    /// Ask to share again after a "stop sharing", once the person has asked
+    /// for something since. A cancelled dialog stops as that press does.
+    fn reopen(&mut self) -> Result<(), String> {
+        match self.open() {
+            Ok(()) => {
+                self.ended = false;
+                Ok(())
+            }
+            Err(e) if e == portal::CANCELLED => {
+                self.portal.stopped.store(true, Ordering::SeqCst);
+                Err(SHARING_STOPPED.into())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Forget the choice this stream was opened with: the dialog shows next.
+    fn forget_token(&self) {
+        let remote = self.session.as_ref().is_some_and(|s| s.remote);
+        if let Some(k) = token_key(self.app.is_some(), self.name.as_deref(), remote)
+            && let Err(e) = lock(&self.portal.tokens).set(&k, None)
+        {
+            eprintln!("fallingfast-tray: {e}");
         }
     }
 
@@ -445,20 +519,43 @@ impl Capture for Stream {
     /// Drive was picked since this session opened without RemoteDesktop:
     /// a task's first frame reopens it with it, before Drive acts.
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+        let request = self.portal.requests.load(Ordering::SeqCst);
+        if self.ended {
+            self.reopen()?;
+        }
         if let Some(e) = &self.failed {
             return Err(e.clone());
         }
         let remote = self.session.as_ref().is_some_and(|s| s.remote);
         if self.portal.wants_remote(self.app)
             && !remote
+            && !self.portal.stopped.load(Ordering::SeqCst)
             && let Err(e) = self.open()
         {
             self.failed = Some(e.clone());
             return Err(e);
         }
-        match self.session.as_mut() {
-            Some(s) => s.capture.grab(display, plan),
-            None => Err("the screen sharing session is not open".into()),
+        let not_open = || "the screen sharing session is not open".to_string();
+        let frame = self.session.as_mut().ok_or_else(not_open)?.capture.grab(display, plan);
+        match frame {
+            Err(e) if e == SHARING_STOPPED => {
+                self.forget_token();
+                self.ended = true;
+                // Stopped during this request's work: that press means stop.
+                // Before it (while idle), this request asks again.
+                if self.request == request {
+                    self.portal.stopped.store(true, Ordering::SeqCst);
+                    return Err(e);
+                }
+                self.reopen()?;
+                self.session.as_mut().ok_or_else(not_open)?.capture.grab(display, plan)
+            }
+            frame => {
+                if frame.is_ok() {
+                    self.request = request;
+                }
+                frame
+            }
         }
     }
 }
@@ -547,7 +644,7 @@ mod tests {
     use crate::capture;
 
     /// A portal session's stream: counts the sessions open.
-    struct FakeStream(Arc<AtomicUsize>);
+    struct FakeStream(Arc<AtomicUsize>, Arc<AtomicBool>);
 
     impl Drop for FakeStream {
         fn drop(&mut self) {
@@ -566,6 +663,9 @@ mod tests {
             Vec::new()
         }
         fn grab(&mut self, _display: u32, _plan: &CapturePlan) -> Result<Frame, String> {
+            if self.1.load(Ordering::SeqCst) {
+                return Err(SHARING_STOPPED.into());
+            }
             Ok(Frame {
                 jpeg: vec![1],
                 width: 2,
@@ -599,12 +699,16 @@ mod tests {
         refuse_tokens: Arc<AtomicBool>,
         /// The next open fails so.
         fail: Arc<Mutex<Option<String>>>,
+        /// The next open gets its token, then no frame.
+        no_frame: Arc<AtomicBool>,
+        /// Each session's "stop sharing".
+        sessions: Arc<Mutex<Vec<Arc<AtomicBool>>>>,
     }
 
     impl FakePortal {
         fn opener(&self) -> OpenPortal {
             let fake = self.clone();
-            Box::new(move |ask, _app| {
+            Box::new(move |ask, _app, keep| {
                 let n = {
                     let mut asks = fake.asks.lock().unwrap();
                     asks.push(ask.clone());
@@ -619,21 +723,31 @@ mod tests {
                 if let Some(e) = fake.fail.lock().unwrap().take() {
                     return Err(e);
                 }
+                keep(format!("t{n}"));
+                if fake.no_frame.swap(false, Ordering::SeqCst) {
+                    return Err("no frame arrived".into());
+                }
                 fake.open.fetch_add(1, Ordering::SeqCst);
+                let closed = Arc::new(AtomicBool::new(false));
+                fake.sessions.lock().unwrap().push(closed.clone());
                 Ok(Opened {
-                    capture: Box::new(FakeStream(fake.open.clone())),
+                    capture: Box::new(FakeStream(fake.open.clone(), closed)),
                     remote: ask
                         .remote
                         .then(|| Box::new(FakeRemote(fake.posts.clone())) as Box<dyn Input + Send>),
                     cursor: ask.cursor_metadata.then(|| {
                         Box::new(|| Some(((5000.0, 5000.0), Instant::now() + Duration::from_secs(1)))) as CursorProbe
                     }),
-                    restore_token: Some(format!("t{n}")),
                 })
             })
         }
         fn asks(&self) -> Vec<Ask> {
             self.asks.lock().unwrap().clone()
+        }
+        fn stop_sharing(&self) {
+            for s in self.sessions.lock().unwrap().iter() {
+                s.store(true, Ordering::SeqCst);
+            }
         }
         fn open_now(&self) -> usize {
             self.open.load(Ordering::SeqCst)
@@ -766,7 +880,7 @@ mod tests {
         );
         for e in [portal::CANCELLED, "portal: the bus went away"] {
             *fake.fail.lock().unwrap() = Some(e.to_string());
-            assert_eq!(portal.capture(None, None).err().as_deref(), Some(e));
+            assert_eq!(portal.capture(None, None).err(), Some(plain(e.into())));
         }
         assert_eq!(fake.asks().len(), 2, "no second dialog after a cancel");
         assert_eq!(PortalTokens::load(Some(path)).get("screen"), Some("good"));
@@ -875,6 +989,60 @@ mod tests {
         portal.drive_picked();
         let _screen = portal.capture(None, None).expect("open");
         assert!(!locked.asks()[0].remote);
+    }
+
+    #[test]
+    fn stop_sharing_is_not_asked_again_until_the_next_request() {
+        let fake = FakePortal::default();
+        let portal = Portal::new(fake.opener(), Arc::new(Pointer::new()), false, PortalTokens::default());
+        let opener = portal.clone();
+        let mut source = capture::on_own_thread_timed(
+            Box::new(move || opener.capture(None, None)),
+            known(),
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+        );
+        portal.new_request();
+        assert!(source.grab(1, &plan()).is_ok());
+        fake.stop_sharing();
+        for _ in 0..5 {
+            assert_eq!(source.grab(1, &plan()).err().as_deref(), Some(SHARING_STOPPED));
+        }
+        assert_eq!(fake.asks().len(), 1, "no dialog after the press");
+        portal.new_request();
+        assert!(source.grab(1, &plan()).is_ok());
+        assert_eq!(fake.asks().len(), 2);
+        assert_eq!(fake.asks()[1].restore_token, None, "the person is asked");
+
+        // Pressed while idle: the next request asks at once.
+        fake.stop_sharing();
+        portal.new_request();
+        assert!(source.grab(1, &plan()).is_ok());
+        assert_eq!(fake.asks().len(), 3);
+
+        // Cancelling that dialog is a stop too.
+        fake.stop_sharing();
+        portal.new_request();
+        *fake.fail.lock().unwrap() = Some(portal::CANCELLED.into());
+        for _ in 0..3 {
+            assert_eq!(source.grab(1, &plan()).err().as_deref(), Some(SHARING_STOPPED));
+        }
+        assert_eq!(fake.asks().len(), 4);
+    }
+
+    #[test]
+    fn a_new_token_is_saved_even_when_no_frame_follows() {
+        let path = token_file("early");
+        let fake = FakePortal::default();
+        fake.no_frame.store(true, Ordering::SeqCst);
+        let portal = Portal::new(
+            fake.opener(),
+            Arc::new(Pointer::new()),
+            false,
+            PortalTokens::load(Some(path.clone())),
+        );
+        assert!(portal.capture(None, None).is_err());
+        assert_eq!(PortalTokens::load(Some(path)).get("screen"), Some("t1"));
     }
 
     #[test]
