@@ -184,7 +184,7 @@ The picture below shows the real panel with example pages and a scripted model. 
 **Works in other apps on a desktop of its own (Linux and Windows)**
 - **Your screen stays yours.** Pick **Background**, turn on **Own desktop**, and it opens apps on a separate desktop that you do not see. Your mouse, your focus and your windows are left alone.
 - **Watch it when you want.** The popover shows a small live picture. Click it for a large one.
-- **It jumps to what it needs.** In a long list it goes straight to "Invoice 2087" instead of scrolling and paying for another look each time. About a second in a list of 200, tested with GTK and Qt lists on Linux.
+- **It jumps to what it needs.** In a long list it goes straight to "Invoice 2087" instead of scrolling and paying for another look each time. In a list of 200 that took about a second on Linux and under a tenth of a second on Windows, in our test apps.
 - **Several at once.** Each assistant gets its own desktop, so nobody waits for the mouse.
 - **What it is not.** It is not a sandbox: apps there use your files. Turning it off closes its apps, saved or not. An app that allows one copy, like your open browser, cannot open there too.
 

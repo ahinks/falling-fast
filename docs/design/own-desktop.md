@@ -121,5 +121,6 @@ The documentation leaves these open. On the CI machine all of them hold:
 | Read the elements | 46 ms |
 | Picture | 120 ms |
 | Click | 51 ms |
+| Find a row far down a list of 200 | 79 ms |
 
 Ideas from Hush (MIT) and opendyv (Apache 2.0). No code of theirs is in here.
