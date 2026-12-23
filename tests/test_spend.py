@@ -3,6 +3,7 @@
 import asyncio
 import json
 import multiprocessing
+import sqlite3
 from datetime import date
 
 import pytest
@@ -235,6 +236,38 @@ def _spend(path):
     book = spend.Ledger(path)
     for _ in range(100):
         book.record(1, 0.25)
+    for _ in range(20):  # a file that was busy for the last one
+        if book._owed:
+            book.today()
+
+
+def test_a_cost_the_file_would_not_take_is_counted_and_written_later(tmp_path, monkeypatch):
+    day = [date(2026, 1, 1)]
+    book, other = ledger(tmp_path, day), ledger(tmp_path, day)
+    book.record(1, 1.0)
+    real, tries = book._open, []
+
+    def busy():
+        tries.append(1)
+        if len(tries) < 4:
+            raise sqlite3.OperationalError("database is locked")
+        return real()
+
+    monkeypatch.setattr(book, "_open", busy)
+    book.record(1, 2.0)
+    book.record(3, None)
+    assert other.today() == spend.Day(1.0, 0, 0.0)
+    # Asked while the write still fails: the limit counts them all the same.
+    assert (book.today().usd, book.today().unpriced) == (3.0, 3)
+    assert other.today() == spend.Day(3.0, 3, 0.0)
+    # A Yes is for everything spent so far, also what was not written yet.
+    tries.clear()
+    book.record(1, 4.0)
+    tries.extend([0] * 3)
+    book.allow_from(7.0)
+    assert other.today() == spend.Day(7.0, 3, 7.0)
+    day[0] = date(2026, 1, 2)
+    assert book.today() == spend.Day()
 
 
 def test_processes_writing_at_once_lose_nothing(tmp_path):
@@ -244,4 +277,5 @@ def test_processes_writing_at_once_lose_nothing(tmp_path):
         w.start()
     for w in workers:
         w.join(60)
+        assert w.exitcode == 0
     assert spend.Ledger(path).today().usd == 100.0

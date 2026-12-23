@@ -36,6 +36,9 @@ class Ledger:
         self.path = Path(path).expanduser()
         self._today = today
         self._lock = threading.Lock()
+        # Day -> [usd, unpriced] the file would not take (busy, or held by a
+        # virus scanner on Windows). They go in with the next write.
+        self._owed: dict[str, list] = {}
 
     @classmethod
     def in_data_dir(cls, data_dir: str | Path) -> Ledger:
@@ -55,16 +58,28 @@ class Ledger:
         return db
 
     def _add(self, usd: float = 0.0, unpriced: int = 0) -> None:
-        with self._lock, closing(self._open()) as db, db:
-            db.execute(
+        with self._lock:
+            owed = self._owed.setdefault(self._today().isoformat(), [0.0, 0])
+            owed[0] += usd
+            owed[1] += unpriced
+            self._settle()
+
+    def _settle(self) -> None:
+        """Write what is owed. Only what is surely in the file is forgotten."""
+        if not self._owed:
+            return
+        with closing(self._open()) as db, db:
+            db.executemany(
                 "INSERT INTO days (day, usd, unpriced) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET "
                 "usd = usd + excluded.usd, unpriced = unpriced + excluded.unpriced",
-                (self._today().isoformat(), usd, unpriced),
+                [(day, *sums) for day, sums in self._owed.items()],
             )
+        self._owed.clear()
 
     def record(self, calls: int, cost_usd) -> None:
         """`calls` finished model calls that cost `cost_usd` together (None: not
-        reported). A ledger that cannot be written never fails the task."""
+        reported). A ledger that cannot be written never fails the task: the
+        numbers are kept and go in with the next ones."""
         try:
             if _number(cost_usd) and 0 <= cost_usd < float("inf"):
                 self._add(usd=float(cost_usd))
@@ -78,17 +93,25 @@ class Ledger:
         the person was asked. Set, not added: two sessions that ask at once and
         both hear Yes allow it once. A Yes given after midnight finds less than
         `spent` on the new day, so yesterday's spend is not carried over."""
-        with self._lock, closing(self._open()) as db, db:
-            db.execute(
-                "UPDATE days SET extra = MAX(extra, MIN(?, usd)) WHERE day = ?", (spent, self._today().isoformat())
-            )
+        with self._lock:
+            self._settle()
+            with closing(self._open()) as db, db:
+                db.execute(
+                    "UPDATE days SET extra = MAX(extra, MIN(?, usd)) WHERE day = ?", (spent, self._today().isoformat())
+                )
 
     def today(self) -> Day:
-        with self._lock, closing(self._open()) as db:
-            row = db.execute(
-                "SELECT usd, unpriced, extra FROM days WHERE day = ?", (self._today().isoformat(),)
-            ).fetchone()
-        return Day(*row) if row else Day()
+        day = self._today().isoformat()
+        with self._lock:
+            try:
+                self._settle()
+            except (OSError, sqlite3.Error):
+                pass  # still counted below
+            with closing(self._open()) as db:
+                row = db.execute("SELECT usd, unpriced, extra FROM days WHERE day = ?", (day,)).fetchone()
+            usd, unpriced, extra = row or (0.0, 0, 0.0)
+            owed = self._owed.get(day, (0.0, 0))
+        return Day(usd + owed[0], unpriced + owed[1], extra)
 
 
 def dollars(usd: float) -> str:
