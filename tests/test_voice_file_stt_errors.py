@@ -82,10 +82,10 @@ def test_a_503_is_a_transcription_failure_not_silence(tmp_path, monkeypatch, cap
 
 
 def test_no_server_is_a_transcription_failure(tmp_path, monkeypatch, capsys):
-    with socket.socket() as s:  # a loopback port with nothing listening
+    with socket.socket() as s:  # a loopback port with nothing listening, held so that nothing else does
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    code = run(tmp_path, monkeypatch, silence(0.3) + tone(1.0) + silence(0.8), f"http://127.0.0.1:{port}/v1")
+        code = run(tmp_path, monkeypatch, silence(0.3) + tone(1.0) + silence(0.8), f"http://127.0.0.1:{port}/v1")
     out = capsys.readouterr().out
     assert code == 3, out
     assert "speech-to-text failed:" in out and "(no server answered)" in out
