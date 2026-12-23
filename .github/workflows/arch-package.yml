@@ -1,0 +1,64 @@
+# The package Arch and CachyOS users build, the way they build it: `makepkg` as
+# an ordinary user on a current Arch, then installed with pacman and started.
+# Arch moves on by itself, so this also runs once a week.
+name: Arch package
+
+on:
+  push:
+    paths:
+      - "clients/linux/packaging/arch/**"
+      - ".github/workflows/arch-package.yml"
+      - "clients/Cargo.lock"
+      - "clients/tray/Cargo.lock"
+      - "pyproject.toml"
+  schedule:
+    - cron: "17 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  makepkg:
+    name: makepkg
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: System up to date, git
+        run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build it as an ordinary user (makepkg refuses root)
+        run: |
+          useradd -m builder; mkdir /build
+          echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
+          git config --global --add safe.directory '*'
+          git clone -q "file://$PWD" /build/tree
+          git -C /build/tree checkout -q -B main "$GITHUB_SHA"
+          chown -R builder: /build/tree
+          cd /build/tree/clients/linux/packaging/arch
+          # This commit instead of what main has by now.
+          sed -i 's|git+https://github.com/ahinks/falling-fast.git#branch=main|git+file:///build/tree#branch=main|' PKGBUILD
+          grep -q 'git+file:///build/tree#branch=main' PKGBUILD
+          sudo -u builder makepkg -s --noconfirm
+          ls -la ./*.pkg.tar.zst
+      - name: Install it and start what it installed
+        run: |
+          cd /build/tree/clients/linux/packaging/arch
+          pacman -U --noconfirm fallingfast-git-[0-9]*.pkg.tar.zst
+          pacman -Qkk fallingfast-git
+          cd /
+          sudo -u builder sh -eux <<'EOF'
+          fallingfast --help >/dev/null
+          fallingfast-brain --help >/dev/null
+          fallingfast-linux --help >/dev/null
+          QT_QPA_PLATFORM=offscreen fallingfast-tray --self-test
+          EOF
