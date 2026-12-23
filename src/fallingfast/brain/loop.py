@@ -43,7 +43,7 @@ from ..commands import (
 from ..decide import base as dq
 from ..decide.base import Decider
 from ..open_links import SCHEME
-from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
+from ..providers.base import Message, Provider, blip_delay, next_step, no_text, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
     AX_FOCUS_FAILED,
@@ -2126,7 +2126,7 @@ class Brain:
                 elif not guard.text.strip() and not self._stopping():
                     # A stream of role or usage events can end normally. Sending
                     # the screen again with command feedback would waste a turn.
-                    raise ProviderError("the planner returned no text")
+                    raise no_text(getattr(getattr(self.provider, "timing", None), "finish", None))
                 elif getattr(getattr(self.provider, "timing", None), "truncated", False) and parser.buffer.strip():
                     # The reply stopped at the token limit in the middle of a
                     # line: `click 640 300` cut to `click 640 3` is a valid

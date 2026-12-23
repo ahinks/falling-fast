@@ -3,6 +3,7 @@ line (public #1483): `click 640 300` cut to `click 640 3` is a valid command
 the model never meant. The finished lines before the cut still run."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -128,12 +129,23 @@ def test_openai_keeps_the_lines_before_the_cut(mock, monkeypatch, at_limit):
     assert p.timing.truncated is at_limit and p.timing.output_tokens == 9
 
 
-@pytest.mark.parametrize(("reason", "text"), [("content_filter", "click 1 2\n"), ("max_output_tokens", "")])
-def test_openai_still_reports_a_filtered_or_empty_reply(mock, monkeypatch, reason, text):
+@pytest.mark.parametrize(
+    ("reason", "text", "why"),
+    [("content_filter", "click 1 2\n", "declined"), ("max_output_tokens", "", "thinking")],
+)
+def test_openai_still_reports_a_filtered_or_empty_reply(mock, monkeypatch, reason, text, why):
     mock(lambda r: sse(openai_events("response.incomplete", text, incomplete_details={"reason": reason})))
     p = get_provider("openai:x", cfg_with(monkeypatch, OPENAI_API_KEY="k"))
-    with pytest.raises(ProviderError, match="response.incomplete"):
+    with pytest.raises(ProviderError, match=why):
         collect(p)
+
+
+def test_openai_leaves_room_for_reasoning_beside_the_reply(mock, monkeypatch):
+    """Its reasoning counts against the cap, and a screen could use all of it."""
+    sent = []
+    mock(lambda r: sent.append(json.loads(r.content)) or sse(openai_events("response.completed")))
+    collect(get_provider("openai:x", cfg_with(monkeypatch, OPENAI_API_KEY="k")))
+    assert sent[0]["max_output_tokens"] > 2048 and "reasoning" not in sent[0]
 
 
 def test_openai_reuses_one_connection_for_every_turn(monkeypatch):

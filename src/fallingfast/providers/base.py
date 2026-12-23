@@ -83,6 +83,24 @@ BLIP_MAX_WAIT_S = 5.0
 _HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")
 
 
+class Declined(ProviderError):
+    """The model, or its provider's filter, would not answer."""
+
+
+# What providers say ended a reply that was declined: OpenAI style, Anthropic, Gemini.
+_DECLINED = frozenset("content_filter refusal safety blocklist prohibited_content spii image_safety recitation".split())
+
+
+def no_text(finish: str | None) -> ProviderError:
+    """Why a reply that ended normally has no text, from what ended it."""
+    why = (finish or "").lower()
+    if why in _DECLINED:
+        return Declined(f"the model declined this request ({why})")
+    if why in ("length", "max_tokens", "max_output_tokens"):
+        return ProviderError("the model spent its whole reply on thinking and wrote no text")
+    return ProviderError("the planner returned no text")
+
+
 def parse_retry_after(value: str | None) -> float | None:
     """Retry-After in seconds (the delta form; an HTTP date is ignored)."""
     try:
@@ -149,10 +167,21 @@ def _network(e: BaseException) -> bool:
     return isinstance(e, (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError))
 
 
+# An empty balance: DeepSeek and OpenRouter answer 402, OpenAI 429 with one of
+# these codes, Anthropic 400 with the sentence. Waiting does not help.
+_NO_CREDIT = re.compile(r"credit_balance_exhausted|insufficient_quota|credit balance is too low", re.I)
+
+
+def _no_credit(e: BaseException) -> bool:
+    return isinstance(e, ProviderError) and (_status(e) == 402 or bool(_NO_CREDIT.search(str(e))))
+
+
 def blip_delay(exc: BaseException) -> float | None:
     """Seconds to wait before planning the turn once more, or None when the
     failure is not a blip. Retry-After is honoured up to BLIP_MAX_WAIT_S."""
     for e in _chain(exc):
+        if _no_credit(e):
+            return None
         if _status(e) in BLIP_STATUS:
             wait = getattr(e, "retry_after", None)
             return min(BLIP_MAX_WAIT_S, wait) if wait is not None else BLIP_WAIT_S
@@ -165,7 +194,12 @@ def next_step(exc: BaseException) -> str | None:
     """What the user can do about a failed model call, in one sentence."""
     for e in _chain(exc):
         status = _status(e)
-        if status in (401, 403):
+        if _no_credit(e):
+            return "Add credit to your account with this provider, or pick another model."
+        if isinstance(e, Declined):
+            return "Say it in other words or pick another model."
+        # (Gemini has called a wrong key a bad request, HTTP 400.)
+        if status in (401, 403) or (status == 400 and "api key not valid" in str(e).lower()):
             return "Re-enter the key in Settings > Models (or check the key variable for the command line)."
         if status == 429:
             return "Wait a minute or pick another model."
@@ -211,6 +245,8 @@ class StreamTiming:
     # The reply stopped at the output token limit (max_tokens): its last
     # line may be cut in the middle, so the loop does not run it.
     truncated: bool = False
+    # What ended the reply, in the provider's word ("stop", "refusal", "SAFETY").
+    finish: str | None = None
 
     def mark_headers(self) -> None:
         if self.headers_at is None:

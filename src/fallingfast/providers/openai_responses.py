@@ -10,7 +10,12 @@ import httpx
 from ..usage import cached_tokens
 from . import _http
 from ._http import _safe_error_text
-from .base import Frame, Message, ProviderError, StreamTiming, parse_retry_after, stream_status
+from .base import Frame, Message, ProviderError, StreamTiming, no_text, parse_retry_after, stream_status
+
+# Reasoning tokens count against max_output_tokens, and the current models
+# reason unless told not to: without room for it a harder screen ends with no
+# text at all. Unused room costs nothing.
+REASONING_HEADROOM = 2048
 
 
 def image_part(frame: Frame):
@@ -33,11 +38,14 @@ class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1"):
+    def __init__(
+        self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1", reasoning_effort: str = ""
+    ):
         self.model = model
         self.name = f"openai:{model}"
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self.reasoning_effort = reasoning_effort.strip()  # "": the model's own default
 
     async def stream(self, messages: list[Message], *, images=(), tools=(), max_tokens=800):
         self.timing = StreamTiming()
@@ -46,8 +54,10 @@ class OpenAIResponses:
             "input": inputs(messages, images),
             "stream": True,
             "store": False,
-            "max_output_tokens": max_tokens,
+            "max_output_tokens": max_tokens + REASONING_HEADROOM,
         }
+        if self.reasoning_effort:
+            body["reasoning"] = {"effort": self.reasoning_effort}
         if tools:
             body["tools"] = [{"type": "function", **asdict(t)} for t in tools]
         key = self.api_key or os.environ.get("OPENAI_API_KEY")
@@ -65,7 +75,7 @@ class OpenAIResponses:
             if not response.is_success:
                 # The body says why (invalid_api_key, model_not_found,
                 # rate_limit_exceeded); keys are scrubbed from it.
-                reason = _safe_error_text(await response.aread(), limit=200)
+                reason = _safe_error_text(await response.aread())
                 raise ProviderError(
                     f"HTTP {response.status_code} from {host}" + (f": {reason}" if reason else ""),
                     status=response.status_code,
@@ -97,12 +107,11 @@ class OpenAIResponses:
                     self.timing.output_tokens = usage.get("output_tokens")
                     self.timing.cached_input_tokens = cached_tokens(usage)
                     return
-                elif kind in (
-                    "error",
-                    "response.failed",
-                    "response.incomplete",
-                    "response.refusal.done",
-                ):
+                elif kind == "response.refusal.done":
+                    raise no_text("refusal")
+                elif kind == "response.incomplete" and (why := _incomplete(event)):
+                    raise no_text(why)
+                elif kind in ("error", "response.failed", "response.incomplete"):
                     raise ProviderError(
                         f"OpenAI Responses: {kind}" + _event_reason(event), status=stream_status(_event_error(event))
                     )
@@ -112,11 +121,15 @@ class OpenAIResponses:
             raise ProviderError("Responses stream ended prematurely")
 
 
-def _at_limit(event) -> bool:
+def _incomplete(event) -> str | None:
+    """Why a reply ended early ("max_output_tokens", "content_filter")."""
     if not isinstance(event, dict) or event.get("type") != "response.incomplete":
-        return False
-    details = (event.get("response") or {}).get("incomplete_details") or {}
-    return details.get("reason") == "max_output_tokens"
+        return None
+    return ((event.get("response") or {}).get("incomplete_details") or {}).get("reason")
+
+
+def _at_limit(event) -> bool:
+    return _incomplete(event) == "max_output_tokens"
 
 
 def _event_error(event: dict) -> dict | None:
@@ -141,4 +154,5 @@ def create(model, config):
         model,
         api_key=config.api_key("openai"),
         base_url=config.base_url("openai") or "https://api.openai.com/v1",
+        reasoning_effort=config.reasoning_effort,
     )

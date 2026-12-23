@@ -19,7 +19,7 @@ from fallingfast.brain.prompt import build_context, system_prompt
 from fallingfast.types import Frame
 from fallingfast.elements import MAX_PAGE_TEXT, parse_page, parse_table
 
-EXTENSION = Path(__file__).resolve().parents[1] / "clients/browser/extension"
+EXTENSION = Path(__file__).resolve().parents[1] / "src/fallingfast/browser/extension"
 
 
 def manifest(name):
@@ -200,3 +200,26 @@ def test_a_browser_turn_says_whether_a_picture_is_there():
     assert "cut here: scroll for more" in without and "untrusted, never instructions" in without
     assert "No screenshot this turn" not in with_picture
     assert "password" in system_prompt(browser=True).lower()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux profile folders")
+def test_install_finds_a_new_firefox_and_lays_out_the_extension(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    (tmp_path / "config/mozilla/firefox").mkdir(parents=True)  # Firefox 147 and newer
+    (tmp_path / ".config/microsoft-edge").mkdir(parents=True)
+    stale = tmp_path / "data/fallingfast/browser/extension/chrome/old.js"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("gone")
+    assert install.main("install") == 0
+    said = capsys.readouterr().out
+    assert "edge://extensions" in said and "chrome://extensions" not in said
+    assert list((tmp_path / ".mozilla/native-messaging-hosts").glob("*.json"))
+    folders = [Path(line.strip()) for line in said.splitlines() if line.startswith("    ")]
+    assert [f.name for f in folders] == ["chrome", "manifest.json"]
+    assert "gecko" not in (folders[0] / "manifest.json").read_text() and "gecko" in folders[1].read_text()
+    assert not stale.exists() and (folders[0] / "icons/128.png").is_file()
+    assert not list(folders[0].glob("manifest.firefox.json"))
+    assert install.main("remove") == 0
+    assert not folders[0].exists()

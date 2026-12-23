@@ -10,13 +10,14 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 HOST_NAME = "io.github.ahinks.fallingfast"
 # The ids the bridge talks to. The Chrome id follows from the public `key` in
-# clients/browser/extension/manifest.json (tests check that they match).
+# extension/manifest.json (tests check that they match).
 CHROME_ID = "kmcmjoodjnkidbpgdehpelapdgfkgmff"
 FIREFOX_ID = "{c0b88fe3-0dc1-4ce8-81df-15c9c6d3f976}"
 EXTENSIONS = (f"chrome-extension://{CHROME_ID}/", FIREFOX_ID)
@@ -42,6 +43,31 @@ def folder() -> Path:
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "FallingFast" / "browser"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "fallingfast" / "browser"
+
+
+def unpack(out: Path) -> dict[str, Path]:
+    """The extension as folders a browser can load: `chrome` (Edge and Chromium
+    too) and `firefox`. What an older version left there goes."""
+    made = {}
+    for kind in ("chrome", "firefox"):
+        to = made[kind] = out / kind
+        shutil.rmtree(to, ignore_errors=True)
+        shutil.copytree(Path(__file__).parent / "extension", to, dirs_exist_ok=True)
+        firefox = to / "manifest.firefox.json"
+        if kind == "firefox":
+            os.replace(firefox, to / "manifest.json")
+        else:
+            firefox.unlink()
+    return made
+
+
+def _used(browser: Browser) -> bool:
+    """This account has a profile of that browser (Linux). Firefox keeps new
+    ones under ~/.config since version 147, but still reads ours in ~/.mozilla."""
+    if (Path.home() / browser.linux).is_dir():
+        return True
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return browser.firefox and (config / "mozilla").is_dir()
 
 
 def launcher() -> tuple[str, str]:
@@ -99,7 +125,7 @@ def install() -> list[str]:
             _write(path, body)
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _registry_key(b)) as key:
                 winreg.SetValueEx(key, "", 0, winreg.REG_SZ, str(path))
-        elif (Path.home() / b.linux).is_dir():
+        elif _used(b):
             _write(_linux_file(b), body)
         else:
             continue  # not used on this account
@@ -126,7 +152,25 @@ def remove() -> list[str]:
             path.unlink()
         done.append(b.name)
     (folder() / launcher()[0]).unlink(missing_ok=True)
+    shutil.rmtree(folder() / "extension", ignore_errors=True)
     return done
+
+
+def how_to_add(names: list[str]) -> list[str]:
+    """The step only the person can do, with the folders it needs."""
+    made = unpack(folder() / "extension")
+    lines = []
+    for b in BROWSERS:
+        if b.name not in names:
+            continue
+        if b.firefox:
+            page, button = "about:debugging#/runtime/this-firefox", "press Load Temporary Add-on"
+            pick = made["firefox"] / "manifest.json"
+        else:
+            page = f"{'edge' if b.name == 'Edge' else 'chrome'}://extensions"
+            button, pick = "turn on Developer mode, press Load unpacked", made["chrome"]
+        lines += [f"  {b.name}: open {page}, {button} and pick", f"    {pick}"]
+    return lines
 
 
 def main(action: str) -> int:
@@ -140,5 +184,7 @@ def main(action: str) -> int:
     if not names:
         print("no Chrome, Edge, Chromium or Firefox profile found: start the browser once, then run this again")
         return 1
-    print(f"ready for {', '.join(names)}. Now add the extension (clients/browser/README.md).")
+    print(f"ready for {', '.join(names)}. Now add the extension, once in each browser you want:")
+    print("\n".join(how_to_add(names)))
+    print("After an update of Falling Fast: run this again, then press Reload on that page.")
     return 0

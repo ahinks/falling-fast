@@ -95,7 +95,7 @@ let brain = startBrain();
 let brainLog = "";
 brain.stderr.on("data", (d) => (brainLog += d));
 
-const ext = join(root, "clients/browser/extension");
+const ext = join(root, "src/fallingfast/browser/extension");
 const headless = process.env.HEADED !== "1";
 const ctx = await chromium.launchPersistentContext(profile, { ...(process.env.BROWSER ? { executablePath: process.env.BROWSER } : { channel: "chromium" }), headless, env, viewport: null, colorScheme: "light", args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, process.env.PICTURE ? "--window-size=1500,1100" : "--window-size=1200,900", ...(process.env.BROWSER ? ["--headless=new", "--no-first-run"].slice(headless ? 0 : 1) : [])], ignoreDefaultArgs: process.env.BROWSER ? ["--disable-extensions", "--headless"] : [] });
 ctx.on("dialog", () => {}); // left open: without this Playwright answers them itself

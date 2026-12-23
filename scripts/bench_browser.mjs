@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const { chromium } = createRequire(join(root, "clients/browser/tests/e2e.mjs"))("playwright");
-const ext = join(root, "clients/browser/extension");
+const ext = join(root, "src/fallingfast/browser/extension");
 const ctx = await chromium.launchPersistentContext(process.argv[2], {
   ...(process.env.BROWSER ? { executablePath: process.env.BROWSER } : { channel: "chromium" }),
   headless: process.env.HEADED !== "1", viewport: null, colorScheme: "light",

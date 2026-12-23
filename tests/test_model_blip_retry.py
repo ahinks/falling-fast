@@ -203,3 +203,23 @@ def test_an_error_inside_the_stream_stands_for_a_status(error, status):
     failed = ProviderError("the model error: x", status=status)
     assert (blip_delay(failed) == 1.0) is (status is not None)
     assert (next_step(failed) is not None) is (status is not None)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ProviderError("HTTP 402 from api.deepseek.com: Insufficient Balance", status=402),
+        ProviderError("HTTP 429 from api.openai.com: No credit left (credit_balance_exhausted)", status=429),
+        ProviderError("HTTP 429 from api.openai.com: No credit left (insufficient_quota)", status=429),
+        ProviderError("HTTP 400 from api.anthropic.com: Your credit balance is too low", status=400),
+    ],
+)
+def test_no_credit_is_not_waited_out(error):
+    assert blip_delay(error) is None
+    assert next_step(error).startswith("Add credit")
+
+
+def test_a_wrong_gemini_key_is_a_key_to_enter_again():
+    error = ProviderError("HTTP 400 from generativelanguage.googleapis.com: API key not valid.", status=400)
+    assert next_step(error).startswith("Re-enter the key")
+    assert next_step(ProviderError("HTTP 400 from x: bad request", status=400)) is None

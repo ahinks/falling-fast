@@ -908,3 +908,12 @@ def test_live_setup_timeout_closes_socket_and_raises_provider_error():
         assert session._ws is None
 
     asyncio.run(_run())
+
+
+def test_a_blocked_prompt_is_a_declined_request():
+    from fallingfast.providers.base import Declined, no_text
+
+    for word in ("SAFETY", "PROHIBITED_CONTENT", "refusal", "content_filter"):
+        assert isinstance(no_text(word), Declined)
+    for word in ("STOP", "stop", None, "OTHER"):
+        assert str(no_text(word)) == "the planner returned no text"

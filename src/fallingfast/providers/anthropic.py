@@ -117,7 +117,8 @@ class AnthropicProvider:
                 self.timing.cache_write_input_tokens = cache_written_tokens(usage)
             elif kind == "message_delta":
                 self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
-                if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
+                self.timing.finish = (ev.get("delta") or {}).get("stop_reason") or self.timing.finish
+                if self.timing.finish == "max_tokens":
                     self.timing.truncated = True
             elif kind == "error":
                 err = ev.get("error") or {}

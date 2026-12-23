@@ -8,27 +8,31 @@ It is an early version: you load it by hand, and it is not in the stores yet.
 
 You need Falling Fast [on this computer](../../README.md#install), with a model picked.
 
-**1. Connect your browsers** (once):
+**1. Open each browser you want to use it in once**, so it has a profile.
+
+**2. Connect them:**
 
 ```bash
 fallingfast browser install
 ```
 
-**2. Pack the extension:**
+It prints a folder for each browser it found.
 
-```bash
-python3 clients/browser/build.py
-```
-
-**3. Add it to your browser:**
+**3. Add the extension:**
 
 | Browser | Steps |
 |---|---|
-| Chrome | Open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and pick `clients/browser/dist/chrome` |
+| Chrome | Open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and pick the folder it printed |
 | Edge | The same at `edge://extensions` |
-| Firefox | Open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and pick `clients/browser/dist/firefox/manifest.json`. Firefox forgets it when it closes, until we have a signed package |
+| Firefox | Open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and pick the `manifest.json` it printed. Firefox forgets it when it closes, until we have a signed package |
+
+The folder is hidden in file pickers, so paste its path. On Linux, press **Ctrl+L** first.
 
 **4.** Open Falling Fast, then click its button in the browser.
+
+**After an update of Falling Fast:** quit it and open it again, run step 2 again, then press **Reload** on the extensions page.
+
+**Not supported:** browsers installed as a Flatpak or snap. They keep other programs out, so the extension cannot reach Falling Fast.
 
 ## Use it
 
@@ -86,6 +90,8 @@ FIREFOX=firefox node clients/browser/tests/firefox.mjs
 `HEADED=1` shows the window and `BROWSER=/usr/bin/microsoft-edge` tests Edge. They need the brain in `.venv` (`make venv`).
 
 ## Files
+
+The extension is in [`src/fallingfast/browser/extension`](../../src/fallingfast/browser/extension), so that every package brings it. `python3 clients/browser/build.py` packs it for the stores.
 
 | File | Does |
 |---|---|

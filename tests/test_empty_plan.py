@@ -43,8 +43,16 @@ def plan(monkeypatch, body, *, stop=False):
 def test_empty_plan_stops_without_sending_the_screen_again(monkeypatch, body):
     result = plan(monkeypatch, body)
     assert result.status == "error" and result.failed_model == "openai-compatible:test"
-    assert result.error == "the planner returned no text"
+    thinking = "the model spent its whole reply on thinking and wrote no text"
+    assert result.error == (thinking if body == EMPTY_AT_LIMIT else "the planner returned no text")
     assert result.commands == 0
+
+
+def test_a_declined_request_says_so_and_what_to_do(monkeypatch):
+    declined = 'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n'
+    error = plan(monkeypatch, ROLE + declined + END).error
+    assert error.startswith("Say it in other words or pick another model.")
+    assert "the model declined this request (content_filter)" in error
 
 
 def test_text_can_follow_a_role_and_whitespace_and_end_with_usage(monkeypatch):

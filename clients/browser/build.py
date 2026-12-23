@@ -1,25 +1,19 @@
 #!/usr/bin/env python3
-"""Pack the extension: dist/chrome (also for Edge) and dist/firefox, as folders to load and as zip files."""
+"""Pack the extension: dist/chrome (also for Edge) and dist/firefox, as folders to load and as zip files for the stores."""
 
-import shutil
 import sys
 import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "src"))
+
+from fallingfast.browser.install import unpack  # noqa: E402
 
 
 def build(out: Path) -> list[Path]:
     made = []
-    for browser in ("chrome", "firefox"):
-        folder = out / browser
-        shutil.rmtree(folder, ignore_errors=True)
-        shutil.copytree(HERE / "extension", folder)
-        firefox = folder / "manifest.firefox.json"
-        if browser == "firefox":
-            firefox.replace(folder / "manifest.json")
-        else:
-            firefox.unlink()
+    for browser, folder in unpack(out).items():
         made.append(out / f"falling-fast-{browser}.zip")
         with zipfile.ZipFile(made[-1], "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(folder.rglob("*")):

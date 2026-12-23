@@ -78,7 +78,7 @@ The engine is [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with its 3.3M
 
 ## In your browser
 
-`fallingfast browser install` tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast. `fallingfast browser remove` undoes it. Then add the extension: [clients/browser](../clients/browser/README.md).
+`fallingfast browser install` tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast. `fallingfast browser remove` undoes it. It also prints the folder to add in each browser: [clients/browser](../clients/browser/README.md).
 
 ## A desktop of its own
 
