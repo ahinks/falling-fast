@@ -35,7 +35,10 @@ signal.signal(signal.SIGTERM, stop)
 (state / f"{role}.token").write_text(os.environ.get("FALLINGFAST_OWNER_TOKEN", ""))
 (state / f"{role}.ready").touch()
 if role == "client" and os.environ.get("TEST_EXIT"):
-    (state / "client.input").write_text(sys.stdin.read())
+    with (state / "client.args").open("a") as args:
+        args.write(" ".join(sys.argv[2:]) + "\\n")
+    if not os.environ.get("TEST_NO_INPUT"):
+        (state / "client.input").write_text(sys.stdin.read())
     sys.exit(int(os.environ["TEST_EXIT"]))
 signal.pause()
 """
@@ -124,6 +127,43 @@ def test_apprun_attaches_to_a_running_brain_by_exec(appdir):
     assert not (appdir / "brain.pid").exists()
     # A brain this script did not start gets no token: the client says it is not verified.
     assert (appdir / "client.token").read_text() == ""
+
+
+def test_apprun_in_a_terminal_asks_for_tasks_until_an_empty_line(appdir):
+    """Opened from a menu it gets a terminal and no flags: it used to end at once."""
+    import pty  # not on Windows
+
+    pid, tty = pty.fork()
+    if pid == 0:
+        os.environ.update(TEST_APPDIR=str(appdir), TEST_EXIT="0", TEST_NO_INPUT="1")
+        os.execv(appdir / "AppRun", ["AppRun"])
+    try:
+        os.write(tty, b"first task\nsecond task\n\n")
+        said = b""
+        while True:
+            try:
+                part = os.read(tty, 4096)
+            except OSError:  # the other end closed
+                break
+            if not part:
+                break
+            said += part
+    finally:
+        os.close(tty)
+        _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 0, said
+    assert said.count(b"What should Falling Fast do?") == 3
+    asked = (appdir / "client.args").read_text().splitlines()
+    assert asked == ["--text first task --seconds 120", "--text second task --seconds 120"]
+    assert (appdir / "brain.stopped").exists()
+
+
+def test_apprun_passes_the_other_tools_on(appdir):
+    python = appdir / "python/bin/python3"
+    python.write_text('#!/bin/sh\necho "$@"\n')
+    for tool in ("mcp", "browser", "browser-host"):
+        ran = subprocess.run([appdir / "AppRun", tool, "x"], capture_output=True, text=True, timeout=5)
+        assert ran.stdout == f"-I -B -m fallingfast {tool} x\n"
 
 
 def test_apprun_stops_nothing_by_name_or_port():

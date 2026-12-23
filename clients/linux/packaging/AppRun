@@ -2,9 +2,13 @@
 # Falling Fast AppImage entry point.
 #
 #   FallingFast.AppImage [client flags]   start the brain on 127.0.0.1:8765 if
-#                                      none is running, then the client
+#                                      none is running, then the client; in a
+#                                      terminal without --text it asks for
+#                                      tasks until an empty line
 #   FallingFast.AppImage brain [flags]    run only the brain (loopback)
 #   FallingFast.AppImage client [flags]   run only the client
+#   FallingFast.AppImage mcp [flags]      the tools for other AIs (see the README)
+#   FallingFast.AppImage browser install  let the browser extension reach the brain
 #
 # Client flags: fallingfast-linux --help. Dry-run is the default mode; full
 # screen is the default capture, --private NAME binds one app instead.
@@ -55,7 +59,22 @@ need_pipewire() {
 case "${1:-}" in
   brain) shift; brain "$@" ;;
   client) shift; need_pipewire; exec "$CLIENT" "$@" ;;
+  mcp | browser | browser-host) exec "$PY" -I -B -m fallingfast "$@" ;;
 esac
+
+# In a terminal without --text (or opened from the app menu): ask for tasks
+# until an empty line, so the window stays open to show what happened.
+interactive=0
+has_text=0
+for a in "$@"; do
+  case "$a" in
+    --text) has_text=1 ;;
+    --help | -h) exec "$CLIENT" "$@" ;;
+  esac
+done
+if [ "$has_text" = 0 ] && [ -t 0 ]; then
+  interactive=1
+fi
 
 need_pipewire
 
@@ -64,8 +83,10 @@ unset FALLINGFAST_OWNER_TOKEN FALLINGFAST_OWNER_BRAIN
 # A brain already listens: the client uses it. If it is another Falling Fast's
 # brain, which serves only the Falling Fast that started it, the client says so in
 # plain words and exits 3 (close the other Falling Fast first).
+running=0
 if listening; then
-  exec "$CLIENT" "$@"
+  running=1
+  [ "$interactive" = 1 ] || exec "$CLIENT" "$@"
 fi
 BRAIN=
 CLIENT_PID=
@@ -89,34 +110,47 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-# A fresh 32-byte owner token for the brain started here. The brain reads it
-# once; the client proves it holds the same token and checks the brain's
-# answer before anything is sent, so a program that only holds the port gets
-# nothing (same handshake as the Mac app). A brain this script did not start
-# (the exec above) gets no token, and the client says it is not verified.
-FALLINGFAST_OWNER_TOKEN=$("$PY" -I -c 'import secrets; print(secrets.token_hex(32))')
-FALLINGFAST_OWNER_BRAIN=ws://127.0.0.1:8765/v1/session
-export FALLINGFAST_OWNER_TOKEN FALLINGFAST_OWNER_BRAIN
-# The brain keeps the shell's keys, but a hosted safety check or speech-to-text
-# only when named (public #1250); `FallingFast.AppImage brain` run by hand does not add it.
-( brain --only-named-hosted ) &
-BRAIN=$!
-i=0
-until listening; do
-  i=$((i + 1))
-  if [ "$i" -gt 100 ] || ! kill -0 "$BRAIN" 2>/dev/null; then
-    echo "the brain did not start" >&2
-    exit 1
-  fi
-  sleep 0.1
-done
+if [ "$running" = 0 ]; then
+  # A fresh 32-byte owner token for the brain started here. The brain reads it
+  # once; the client proves it holds the same token and checks the brain's
+  # answer before anything is sent, so a program that only holds the port gets
+  # nothing (same handshake as the Mac app). A brain this script did not start
+  # (the exec above) gets no token, and the client says it is not verified.
+  FALLINGFAST_OWNER_TOKEN=$("$PY" -I -c 'import secrets; print(secrets.token_hex(32))')
+  FALLINGFAST_OWNER_BRAIN=ws://127.0.0.1:8765/v1/session
+  export FALLINGFAST_OWNER_TOKEN FALLINGFAST_OWNER_BRAIN
+  # The brain keeps the shell's keys, but a hosted safety check or speech-to-text
+  # only when named (public #1250); `FallingFast.AppImage brain` run by hand does not add it.
+  ( brain --only-named-hosted ) &
+  BRAIN=$!
+  i=0
+  until listening; do
+    i=$((i + 1))
+    if [ "$i" -gt 100 ] || ! kill -0 "$BRAIN" 2>/dev/null; then
+      echo "the brain did not start" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+fi
 # Wait in the shell so it can run a signal trap without waiting for a foreground client.
 # Save stdin before the shell gives the asynchronous command /dev/null.
-{
-  "$CLIENT" "$@" <&3 3<&- &
-  CLIENT_PID=$!
-} 3<&0
-status=0
-wait "$CLIENT_PID" || status=$?
-CLIENT_PID=
-exit "$status"
+client() {
+  {
+    "$CLIENT" "$@" <&3 3<&- &
+    CLIENT_PID=$!
+  } 3<&0
+  status=0
+  wait "$CLIENT_PID" || status=$?
+  CLIENT_PID=
+}
+if [ "$interactive" = 0 ]; then
+  client "$@"
+  exit "$status"
+fi
+while :; do
+  printf '\nWhat should Falling Fast do? (dry-run unless you passed --mode; empty line quits)\n> '
+  IFS= read -r task || break
+  [ -n "$task" ] || break
+  client "$@" --text "$task" --seconds 120
+done

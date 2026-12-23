@@ -78,6 +78,15 @@ def test_text_and_binary_frames_cross_the_channel():
     asyncio.run(go())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="AppImages are for Linux")
+def test_from_an_appimage_the_browser_starts_the_file_not_its_mount(monkeypatch):
+    monkeypatch.setenv("APPIMAGE", "/apps/Falling Fast.AppImage")
+    monkeypatch.setenv("APPDIR", "/tmp/.mount_x")
+    assert "browser-host" in install.launcher()[1] and sys.executable in install.launcher()[1], "another program's image"
+    monkeypatch.setattr(sys, "executable", "/tmp/.mount_x/python/bin/python3")
+    assert install.launcher()[1] == "#!/bin/sh\nexec '/apps/Falling Fast.AppImage' browser-host \"$@\"\n"
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux profile folders")
 def test_install_writes_only_for_browsers_in_use_and_remove_undoes_it(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))

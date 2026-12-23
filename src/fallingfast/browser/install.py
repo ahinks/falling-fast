@@ -48,6 +48,11 @@ def launcher() -> tuple[str, str]:
     """(file name, contents) of the program the browser starts: this Python."""
     if sys.platform == "win32":
         return "browser-host.bat", f'@"{sys.executable}" -I -B -m fallingfast browser-host %*\r\n'
+    # An AppImage is mounted anew at every start: its Python's path is gone
+    # when the browser asks. The file itself stays.
+    image, mount = os.environ.get("APPIMAGE"), os.environ.get("APPDIR")
+    if image and mount and Path(sys.executable).is_relative_to(mount):
+        return "browser-host", f'#!/bin/sh\nexec {shlex.quote(image)} browser-host "$@"\n'
     return "browser-host", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -B -m fallingfast browser-host "$@"\n'
 
 
