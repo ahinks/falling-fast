@@ -2,14 +2,10 @@
 
 Background mode works in one app on the person's own desktop. Some apps need a
 real pointer or the focus, and then the two get in each other's way. With **Own
-<<<<<<< HEAD
-desktop** on, the assistant opens apps on an X server nobody sees and uses a
-real pointer there. Windows has one too, made differently: see
-[Windows](#windows). The tables and parts above that section are the Linux one.
-=======
 desktop** on, the assistant opens apps on a desktop nobody sees and uses a
-real pointer there: an X server (Xvfb), or a second KWin.
->>>>>>> wip/wayland-desk
+real pointer there: an X server (Xvfb), or a second KWin. Windows has one too,
+made differently: see [Windows](#windows). What stands above that section is
+about Linux.
 
 ## Decisions
 
@@ -72,7 +68,7 @@ real pointer there: an X server (Xvfb), or a second KWin.
 - **A click right after a window opens** on KWin can go to what is behind it,
   before the app has drawn. `open` waits half a second for that.
 - **Not tried yet:** a real Plasma session, a real graphics card, Qt and Electron
-  apps, GTK 4 element places, the scroll wheel, scaled output.
+  apps, GTK 4 element places, `find` and the scroll wheel, scaled output.
 - **Elements** need the accessibility bus. If it does not start, the assistant
   works from pictures.
 - **Learning and replay** work here: the first step opens the app again by its name. What was learned here is not used anywhere else.
@@ -85,7 +81,15 @@ passwords stay unread, the pointer and windows of the first desktop do not
 change, two desktops do not see each other, and closing leaves no process and
 no folder.
 
-<<<<<<< HEAD
+`clients/linux/tests/kwin_desk_e2e.rs` does the same on KWin 6.6.7 with GTK 3
+apps, one on Wayland and one on Xwayland: pictures, elements and their places (a
+floating dialog too), clicks, accented text, ctrl+a, the X cookie, two desktops,
+and closing. It was run in a QEMU guest without hardware virtualization and with
+a `vgem` device, so its times say little about a real computer: about 20 s to a
+desktop with an app, under 0.6 s a click, 4 to 5 s a picture. Idle, KWin held
+139 MiB and Xwayland 56 MiB (proportional set size). It is skipped where there is
+no KWin or no graphics device, so CI does not run it.
+
 ## Windows
 
 `clients/windows/tests/own_desktop_e2e.rs` shows it on a real Windows (GitHub's
@@ -160,15 +164,5 @@ The documentation leaves these open. On the CI machine all of them hold:
 | Picture | 120 ms |
 | Click | 51 ms |
 | Find a row far down a list of 200 | 79 ms |
-=======
-`clients/linux/tests/kwin_desk_e2e.rs` does the same on KWin 6.6.7 with GTK 3
-apps, one on Wayland and one on Xwayland: pictures, elements and their places (a
-floating dialog too), clicks, accented text, ctrl+a, the X cookie, two desktops,
-and closing. It was run in a QEMU guest without hardware virtualization and with
-a `vgem` device, so its times say little about a real computer: about 20 s to a
-desktop with an app, under 0.6 s a click, 4 to 5 s a picture. Idle, KWin held
-139 MiB and Xwayland 56 MiB (proportional set size). It is skipped where there is
-no KWin or no graphics device, so CI does not run it.
->>>>>>> wip/wayland-desk
 
 Ideas from Hush (MIT) and opendyv (Apache 2.0). No code of theirs is in here.

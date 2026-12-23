@@ -26,7 +26,7 @@ optdepends=(
   'xdg-desktop-portal-gnome: the same on GNOME'
   'xdg-desktop-portal-hyprland: the same on Hyprland'
   'xdg-desktop-portal-wlr: Wayland capture on sway and other wlroots compositors'
-  'xorg-server-xvfb: a desktop of its own for the assistant (Background, with openbox)'
+  'xorg-server-xvfb: a desktop of its own for the assistant (Background, with openbox; KDE has one without)'
   'openbox: the window manager on that desktop'
   'uv: installs the Dexter pointer from the tray app'
   'speech-dispatcher: spoken replies'
