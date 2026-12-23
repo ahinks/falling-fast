@@ -18,7 +18,7 @@ screen, so nothing below counts as working until someone has ticked it.
 - [ ] Open **Falling Fast** from the app menu. Expect: a tray icon, no terminal or console window.
 - [ ] Click the tray icon, then click it again. Expect: the popover opens, then closes and stays closed.
 - [ ] Right click the tray icon. Expect: the menu, with Quit. Quit also ends the brain (`ss -ltn | grep 8765` shows nothing).
-- [ ] Put a busy photo behind the popover. Expect: every word is easy to read. Plasma blurs behind the glass; Windows 11 shows Acrylic cut to the glass; Windows 10 has a tint only.
+- [ ] Put a busy photo behind the popover. Expect: every word is easy to read. Plasma blurs behind the glass; on Windows the glass is nearly solid, with a soft shadow and no box around it.
 - [ ] Switch the desktop between light and dark. Expect: Liquid Glass in light, Smoked glass in dark, without a restart.
 - [ ] Turn animations off (Plasma: Animation speed instant; Windows: Animation effects off). Expect: the app stops moving too.
 - [ ] Turn on Start at login, log out and in. Expect: it starts once, quietly.

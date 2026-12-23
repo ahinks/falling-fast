@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Blurred backgrounds for the contrast check with blur behind the glass.
 
-With KWin's blur or Windows' Acrylic behind it, the glass shows a blurred
+With KWin's blur behind it, the glass shows a blurred
 desktop, so its readability floor can be lighter (Theme.floorWithBlur). The
 check (`contrast.py --blur`) measures it over each background in
 `tests/backgrounds/` blurred the way the desktop roughly does it, written
@@ -9,8 +9,7 @@ next to it as `<name>-blurred.png`.
 
 The blur: a Gaussian with a standard deviation of 6 px (it reaches about
 18 px), in sRGB like the compositors, edges extended, approximated by three
-box blurs. That is about KWin's default blur strength, the weaker of the two
-(Acrylic blurs more), so the floor holds on both. Pure white and black areas
+box blurs. That is about KWin's default blur strength. Pure white and black areas
 wider than the blur stay white and black: blur never makes a flat wallpaper
 safer, which is why the floor never goes away.
 

@@ -61,7 +61,7 @@ library only) renders the popover and the overlay in both looks over
 `tests/backgrounds/busy.png` (pure white, pure black, saturated tiles,
 stripes) and `plain.png`, and fails if any text run is under 4.5:1 against
 any pixel behind it. With `--blur` it checks the popover's lighter floor
-for when KWin or Acrylic blurs behind it, over the same backgrounds blurred
+for when KWin blurs behind it, over the same backgrounds blurred
 as the desktop roughly does (`tests/backgrounds/*-blurred.png`, drawn by
 `scripts/blur.py`: a 6 px Gaussian, about KWin's default). `make test-tray`
 runs both. `scripts/contrast.py --bin <fallingfast-tray> --keep DIR` keeps the

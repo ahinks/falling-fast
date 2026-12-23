@@ -11,7 +11,7 @@ Each look is rendered twice: still, and with the sheen at its brightest
 under every pixel (`peak`), since a moving band can pass under any text.
 
 With `--blur` it checks the popover's floor for a blurred desktop instead
-(Theme.blurBehind, set where KWin or Acrylic blurs behind it): over the
+(Theme.blurBehind, set where KWin blurs behind it): over the
 backgrounds as the desktop blurs them (`<name>-blurred.png` in
 `tests/backgrounds/`, drawn by `scripts/blur.py`). The overlay has no blur
 behind it and keeps the stronger floor, so only the popover and the Settings

@@ -25,7 +25,7 @@ QtObject {
     // Glass
     readonly property real radius: smoked ? 26 : 28
     readonly property color tint: smoked ? Qt.rgba(24 / 255, 25 / 255, 33 / 255, 0.58) : Qt.rgba(1, 1, 1, 0.30)
-    // The compositor blurs what is behind the window (KWin or Acrylic, set
+    // The compositor blurs what is behind the window (KWin, set
     // by the platform). The floor is then lighter, the owner's "clearer
     // when blur is on": the least that keeps every text run at 4.5:1 over
     // the blurred backgrounds with the sheen at its peak
@@ -36,8 +36,8 @@ QtObject {
     // KWin's default): 0.49 is Liquid's least (4.60:1; 0.48 gives 4.49),
     // 0.54 Smoked's (4.52:1 at the sheen's peak; 0.53 gives 4.40).
     readonly property color floorWithBlur: smoked ? Qt.rgba(14 / 255, 15 / 255, 20 / 255, 0.54) : Qt.rgba(1, 1, 1, 0.49)
-    // Windows without blur (off in the desktop's settings, or no graphics
-    // card): other windows' text would show through, so the glass is nearly
+    // Windows without blur (Microsoft Windows, or off in the desktop's
+    // settings, or no graphics card): other windows' text would show through, so the glass is nearly
     // solid.
     property bool solid: false
     readonly property color floorSolid: smoked ? Qt.rgba(14 / 255, 15 / 255, 20 / 255, 0.88) : Qt.rgba(1, 1, 1, 0.88)

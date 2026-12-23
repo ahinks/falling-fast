@@ -240,8 +240,6 @@ impl Input for NoInput {
 pub enum BlurKind {
     /// KWin blurs the desktop behind the glass (Plasma, Wayland or X11).
     KWin,
-    /// Windows 11's Acrylic backdrop.
-    Acrylic,
     /// No blur: the glass's tint and its stronger readability floor alone.
     TintOnly,
 }
@@ -250,7 +248,6 @@ impl BlurKind {
     pub fn name(self) -> &'static str {
         match self {
             BlurKind::KWin => "KWin",
-            BlurKind::Acrylic => "Acrylic",
             BlurKind::TintOnly => "TintOnly",
         }
     }
@@ -278,14 +275,12 @@ pub const FAMILY: Family = if cfg!(target_os = "linux") {
 };
 
 /// The blur the glass gets: KWin where Qt runs on Wayland or X11 and KWin's
-/// blur effect is on, Acrylic where Windows took the backdrop (Windows 11
-/// 22H2 and later), else tint only. `applied` is whether the system took
+/// blur effect is on, else tint only. `applied` is whether the system took
 /// the request; offscreen (tests, renders) never blurs.
 pub fn blur_kind(family: Family, qt_platform: &str, effect_available: bool, applied: bool) -> BlurKind {
     let on_screen = !matches!(qt_platform, "offscreen" | "minimal" | "");
     match family {
         Family::Linux if on_screen && effect_available && applied => BlurKind::KWin,
-        Family::Windows if qt_platform == "windows" && applied => BlurKind::Acrylic,
         _ => BlurKind::TintOnly,
     }
 }
@@ -561,10 +556,10 @@ pub fn hotkey(on_key: OnKey, late: &dyn Fn()) -> Result<HotkeyGuard, String> {
 ///
 /// # Safety
 /// `window` is a live QQuickWindow.
-pub unsafe fn enable_blur(window: *mut QObject, glass: [f64; 4], radius: f64, dark: bool) -> BlurKind {
+pub unsafe fn enable_blur(window: *mut QObject, glass: [f64; 4], radius: f64) -> BlurKind {
     let platform = crate::desktop::qobject::desktop_platform_name().to_string();
     // SAFETY: the caller passes a live window.
-    let (available, applied) = unsafe { os::blur(window, glass, radius, dark) };
+    let (available, applied) = unsafe { os::blur(window, glass, radius) };
     blur_kind(FAMILY, &platform, available, applied)
 }
 
@@ -722,14 +717,13 @@ mod tests {
         assert_eq!(blur_kind(Linux, "wayland", false, true), BlurKind::TintOnly);
         // The request was refused.
         assert_eq!(blur_kind(Linux, "xcb", true, false), BlurKind::TintOnly);
-        // Windows 11 22H2 took the backdrop; Windows 10 refuses it.
-        assert_eq!(blur_kind(Windows, "windows", true, true), BlurKind::Acrylic);
-        assert_eq!(blur_kind(Windows, "windows", true, false), BlurKind::TintOnly);
+        // Windows' backdrops would fill the shadow's room too.
+        assert_eq!(blur_kind(Windows, "windows", true, true), BlurKind::TintOnly);
         // Offscreen (the self-test, renders) never blurs.
         assert_eq!(blur_kind(Linux, "offscreen", true, true), BlurKind::TintOnly);
         assert_eq!(blur_kind(Windows, "offscreen", true, true), BlurKind::TintOnly);
         assert_eq!(blur_kind(Other, "cocoa", true, true), BlurKind::TintOnly);
-        assert!(BlurKind::KWin.blurs() && BlurKind::Acrylic.blurs() && !BlurKind::TintOnly.blurs());
+        assert!(BlurKind::KWin.blurs() && !BlurKind::TintOnly.blurs());
         assert_eq!(BlurKind::TintOnly.name(), "TintOnly");
     }
 

@@ -18,7 +18,7 @@ Window {
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
-    // What is behind the glass: "KWin", "Acrylic" or "TintOnly" (the
+    // What is behind the glass: "KWin" or "TintOnly" (the
     // platform answers once the window is on screen).
     property string blurKind: "TintOnly"
     readonly property var overlayView: JSON.parse(backend.overlay || "{}")
@@ -45,7 +45,7 @@ Window {
 
     function applyBlur() {
         if (visible)
-            blurKind = desktop.blur(popoverWindow, Qt.rect(popover.x, popover.y, popover.width, popover.height), popoverTheme.radius, popoverTheme.smoked);
+            blurKind = desktop.blur(popoverWindow, Qt.rect(popover.x, popover.y, popover.width, popover.height), popoverTheme.radius);
     }
 
     onActiveChanged: if (!active && visible) {
@@ -335,7 +335,7 @@ Window {
 
         function applyBlur() {
             if (visible)
-                blurKind = desktop.blur(settingsWindow, Qt.rect(settingsTheme.shadowMargins[0], settingsTheme.shadowMargins[1], panelWidth, panelHeight), settingsTheme.radius, settingsTheme.smoked);
+                blurKind = desktop.blur(settingsWindow, Qt.rect(settingsTheme.shadowMargins[0], settingsTheme.shadowMargins[1], panelWidth, panelHeight), settingsTheme.radius);
         }
 
         onVisibleChanged: {

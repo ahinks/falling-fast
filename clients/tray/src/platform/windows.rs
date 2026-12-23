@@ -1,5 +1,4 @@
-//! Windows: Acrylic behind the glass (Windows 11 22H2 and later), the
-//! global keys (RegisterHotKey, and a keyboard hook only while push to talk
+//! Windows: the global keys (RegisterHotKey, and a keyboard hook only while push to talk
 //! is held or Esc twice is watched), "Show animations", and
 //! fallingfast-windows' capture, UI Automation and input.
 
@@ -50,26 +49,14 @@ pub fn hotkeys(on_key: OnKey, _late: &dyn Fn()) -> Result<(Hotkeys, BoundKeys), 
     Ok((Hotkeys(keys), bound))
 }
 
-/// (DWM offers a backdrop here, the window took it). The glass rectangle is
-/// in logical pixels; DWM wants physical ones.
+/// Never: Windows' own backdrops (Acrylic, Mica) fill the whole window, also
+/// where a window region cuts it, so they drew a gray box around the glass and
+/// its shadow. The glass is nearly solid here (Theme.solid).
 ///
 /// # Safety
-/// `window` is a live QWindow.
-pub unsafe fn blur(window: *mut qobject::QObject, glass: [f64; 4], radius: f64, dark: bool) -> (bool, bool) {
-    // SAFETY: the caller passes a live window.
-    let (handle, ratio) = unsafe {
-        (
-            qobject::desktop_window_handle(window),
-            qobject::desktop_pixel_ratio(window),
-        )
-    };
-    if handle == 0 {
-        return (true, false);
-    }
-    let px = |v: f64| (v * ratio).round() as i32;
-    let [x, y, w, h] = glass;
-    let applied = glass::acrylic(handle as isize, dark, [px(x), px(y), px(w), px(h)], px(radius));
-    (true, applied)
+/// None needed; as on Linux.
+pub unsafe fn blur(_window: *mut qobject::QObject, _glass: [f64; 4], _radius: f64) -> (bool, bool) {
+    (false, false)
 }
 
 pub fn reduce_motion() -> bool {

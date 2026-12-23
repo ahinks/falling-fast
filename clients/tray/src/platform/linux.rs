@@ -139,7 +139,7 @@ pub fn hotkeys(on_key: OnKey, late: &dyn Fn()) -> Result<(Hotkeys, BoundKeys), S
 ///
 /// # Safety
 /// `window` is a live QWindow.
-pub unsafe fn blur(window: *mut qobject::QObject, glass: [f64; 4], radius: f64, _dark: bool) -> (bool, bool) {
+pub unsafe fn blur(window: *mut qobject::QObject, glass: [f64; 4], radius: f64) -> (bool, bool) {
     let available = qobject::desktop_kwin_blur();
     let [x, y, w, h] = glass;
     // SAFETY: the caller passes a live window.

@@ -20,7 +20,7 @@ pub fn hotkeys(_on_key: OnKey, _late: &dyn Fn()) -> Result<(Hotkeys, BoundKeys),
 
 /// # Safety
 /// Nothing is done with `window`.
-pub unsafe fn blur(_window: *mut qobject::QObject, _glass: [f64; 4], _radius: f64, _dark: bool) -> (bool, bool) {
+pub unsafe fn blur(_window: *mut qobject::QObject, _glass: [f64; 4], _radius: f64) -> (bool, bool) {
     (false, false)
 }
 

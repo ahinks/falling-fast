@@ -38,19 +38,6 @@ pub mod qobject {
         #[namespace = "fallingfast"]
         #[cxx_name = "desktopBlurBehind"]
         unsafe fn desktop_blur_behind(window: *mut QObject, x: f64, y: f64, w: f64, h: f64, radius: f64) -> bool;
-        /// The native window handle (HWND on Windows) and its device pixel
-        /// ratio.
-        ///
-        /// # Safety
-        /// `window` is a live QWindow.
-        #[namespace = "fallingfast"]
-        #[cxx_name = "desktopWindowHandle"]
-        unsafe fn desktop_window_handle(window: *mut QObject) -> usize;
-        /// # Safety
-        /// `window` is a live QWindow.
-        #[namespace = "fallingfast"]
-        #[cxx_name = "desktopPixelRatio"]
-        unsafe fn desktop_pixel_ratio(window: *mut QObject) -> f64;
         /// Show and focus the window, with the compositor's activation
         /// token when there is one (Wayland).
         ///
@@ -101,13 +88,12 @@ pub mod qobject {
         fn stop_pressed(self: Pin<&mut Desktop>);
 
         /// Blur behind the glass, `glass` in the window's logical pixels,
-        /// with rounded corners; `dark` tints Acrylic for Smoked glass.
-        /// Returns "KWin", "Acrylic" or "TintOnly".
+        /// with rounded corners. Returns "KWin" or "TintOnly".
         ///
         /// # Safety
         /// `window` is a live QQuickWindow (QML passes the Window).
         #[qinvokable]
-        unsafe fn blur(self: &Desktop, window: *mut QObject, glass: &QRectF, radius: f64, dark: bool) -> QString;
+        unsafe fn blur(self: &Desktop, window: *mut QObject, glass: &QRectF, radius: f64) -> QString;
 
         /// The companion can float over other apps.
         #[qinvokable]
@@ -219,10 +205,10 @@ impl qobject::Desktop {
         self.clock.elapsed().as_secs_f64()
     }
 
-    unsafe fn blur(&self, window: *mut qobject::QObject, glass: &QRectF, radius: f64, dark: bool) -> QString {
+    unsafe fn blur(&self, window: *mut qobject::QObject, glass: &QRectF, radius: f64) -> QString {
         let glass = [glass.x(), glass.y(), glass.width(), glass.height()];
         // SAFETY: QML passes its live Window.
-        let kind = unsafe { platform::enable_blur(window, glass, radius, dark) };
+        let kind = unsafe { platform::enable_blur(window, glass, radius) };
         QString::from(kind.name())
     }
 

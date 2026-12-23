@@ -77,18 +77,6 @@ bool desktopBlurBehind(QObject* object, double x, double y, double w, double h, 
 #endif
 }
 
-std::size_t desktopWindowHandle(QObject* object)
-{
-  auto* window = qobject_cast<QWindow*>(object);
-  return window ? static_cast<std::size_t>(window->winId()) : 0;
-}
-
-double desktopPixelRatio(QObject* object)
-{
-  auto* window = qobject_cast<QWindow*>(object);
-  return window ? window->devicePixelRatio() : 1.0;
-}
-
 void desktopActivate(QObject* object, const QString& token)
 {
   auto* window = qobject_cast<QWindow*>(object);
