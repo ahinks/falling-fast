@@ -267,6 +267,90 @@ fn two_desktops_do_not_see_each_other_and_closing_leaves_nothing() {
     assert_eq!(theirs(), before, "the foreground window and pointer (hwnd, x, y)");
 }
 
+/// The fixture started with `flag`, once it says it is ready.
+fn flagged(desk: &Desk, flag: &str, log: &Path) {
+    let app = App {
+        args: format!("{flag} --log \"{}\"", log.display()),
+        ..fixture(log)
+    };
+    desk.open_app(&app).expect("open");
+    wait_for("the fixture", desk, || read(log).contains("ready"));
+}
+
+#[test]
+fn a_minimized_window_comes_back_and_is_seen() {
+    if !enabled() {
+        return;
+    }
+    let desk = Desk::new();
+    let log = log_file("minimized");
+    flagged(&desk, "--minimize", &log);
+    wait_for("the fixture did not minimize", &desk, || {
+        read(&log).contains("minimized")
+    });
+    assert!(desk.picture().is_some(), "picture");
+    wait_for("the window did not come back", &desk, || {
+        desk.describe().contains("Falling Fast Fixture")
+    });
+    let seen = look(&mut DeskAx::new(desk.clone()), &desk);
+    element(&seen, "button", |e| e.title.as_deref() == Some("Press me"));
+    desk.close_and_wait();
+}
+
+/// A window procedure that stops for good, with a picture being taken before
+/// Windows calls the app hung: closing must still end.
+#[test]
+fn an_app_that_hangs_does_not_hang_closing() {
+    if !enabled() {
+        return;
+    }
+    let desk = Desk::new();
+    let log = log_file("hang");
+    flagged(&desk, "--hang", &log);
+    let pid = pids(&desk)[0];
+    wait_for("the fixture did not hang", &desk, || read(&log).contains("hanging"));
+    let (seeing, began) = (desk.clone(), Instant::now());
+    let picture = std::thread::spawn(move || {
+        seeing.picture();
+        began.elapsed()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    // Whether PrintWindow was held is for the log to show.
+    eprintln!("desk timing: picture done after 300 ms: {}", picture.is_finished());
+    let (closing, done) = (desk.clone(), std::sync::mpsc::channel());
+    let begun = Instant::now();
+    std::thread::spawn(move || {
+        closing.close_and_wait();
+        let _ = done.0.send(());
+    });
+    done.1
+        .recv_timeout(Duration::from_secs(15))
+        .expect("close_and_wait hangs");
+    eprintln!("desk timing: close with a hung app {:?}", begun.elapsed());
+    eprintln!("desk timing: picture of a hung app {:?}", picture.join().unwrap());
+    assert_eq!(probe::start_time(pid), None, "the app is still running");
+}
+
+/// A posted click in a DPI-unaware app. On a screen at 100 % (as CI's is) its
+/// points are the screen's own, so this shows only that the conversion keeps
+/// them right there, not that it scales.
+#[test]
+fn a_dpi_unaware_app_gets_its_button_pressed() {
+    if !enabled() {
+        return;
+    }
+    let desk = Desk::new();
+    let log = log_file("unaware");
+    flagged(&desk, "--unaware", &log);
+    let seen = look(&mut DeskAx::new(desk.clone()), &desk);
+    let button = element(&seen, "button", |e| e.title.as_deref() == Some("Press me"));
+    click(&mut DeskInput::new(desk.clone()), &desk, button);
+    wait_for("the posted click did not press the button", &desk, || {
+        read(&log).contains("pressed")
+    });
+    desk.close_and_wait();
+}
+
 /// The real Start menu: an app found by name either runs on the desktop or is
 /// refused as one that cannot.
 #[test]

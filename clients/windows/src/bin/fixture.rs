@@ -5,6 +5,8 @@
 //! It prints `ready pid=N` once shown, `pressed name=TEXT` on every press of
 //! the button (also into the file of `--log PATH`), and exits by itself
 //! after two minutes. With `--list` a list of 200 invoices is under them.
+//! With `--minimize` it minimizes itself after a second; with `--hang` its
+//! window procedure then stops for good; `--unaware` makes it DPI-unaware.
 
 // No console: on the assistant's own desktop one would be a second window.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -30,12 +32,13 @@ mod app {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetProcessDpiAwarenessContext};
     use windows::Win32::UI::WindowsAndMessaging::{
         BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW,
         ES_AUTOHSCROLL, ES_PASSWORD, GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer,
-        LB_ADDSTRING, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetTimer, ShowWindow,
-        TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_TIMER, WNDCLASSW, WS_BORDER,
-        WS_CHILD, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+        LB_ADDSTRING, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_MINIMIZE, SW_SHOW, SendMessageW, SetTimer,
+        ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_TIMER, WNDCLASSW,
+        WS_BORDER, WS_CHILD, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     };
     use windows::core::{PCWSTR, w};
 
@@ -47,6 +50,13 @@ mod app {
     /// The fixture's secret: the test checks it never leaves the client.
     pub const SECRET: &str = "fixture-secret-7f3a";
     const LIFETIME_MS: u32 = 120_000;
+    const LIFETIME: usize = 1;
+    const LATER: usize = 2;
+    const LATER_MS: u32 = 1000;
+
+    fn flag(name: &str) -> bool {
+        std::env::args().any(|a| a == name)
+    }
 
     fn text(hwnd: HWND, id: i32) -> String {
         // SAFETY: a child of our own window; the buffer outlives the call.
@@ -81,10 +91,27 @@ mod app {
                 say(&format!("pressed name={}", text(hwnd, NAME_ID)));
                 LRESULT(0)
             }
+            WM_TIMER if wparam.0 == LATER => {
+                // SAFETY: our own window and timer.
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), LATER);
+                    if flag("--minimize") {
+                        let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                        say("minimized");
+                    }
+                }
+                if flag("--hang") {
+                    say("hanging");
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(1));
+                    }
+                }
+                LRESULT(0)
+            }
             WM_TIMER => {
                 // SAFETY: our own window and timer.
                 unsafe {
-                    let _ = KillTimer(Some(hwnd), 1);
+                    let _ = KillTimer(Some(hwnd), LIFETIME);
                     PostQuitMessage(0);
                 }
                 LRESULT(0)
@@ -129,6 +156,10 @@ mod app {
     pub fn run() -> windows::core::Result<()> {
         // SAFETY: a plain Win32 window on this thread with its message loop.
         unsafe {
+            if flag("--unaware") {
+                // Fails when already set, which would be by a manifest.
+                SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE)?;
+            }
             let instance = GetModuleHandleW(None)?;
             let class = w!("FallingFastFixture");
             let wc = WNDCLASSW {
@@ -190,7 +221,7 @@ mod app {
                 [260, 110, 140, 34],
             )?;
             SendMessageW(check, BM_SETCHECK, Some(WPARAM(1)), None);
-            if std::env::args().any(|a| a == "--list") {
+            if flag("--list") {
                 let style = (WS_BORDER | WS_TABSTOP | WS_VSCROLL).0;
                 let list = child(hwnd, w!("LISTBOX"), w!("Invoices"), style, LIST_ID, [12, 150, 400, 44])?;
                 for i in 0..200 {
@@ -199,7 +230,10 @@ mod app {
                 }
             }
             let _ = ShowWindow(hwnd, SW_SHOW);
-            SetTimer(Some(hwnd), 1, LIFETIME_MS, None);
+            SetTimer(Some(hwnd), LIFETIME, LIFETIME_MS, None);
+            if flag("--minimize") || flag("--hang") {
+                SetTimer(Some(hwnd), LATER, LATER_MS, None);
+            }
             say(&format!("ready pid={}", std::process::id()));
             let mut msg = MSG::default();
             // 0 is WM_QUIT and -1 an error: both end the loop (never spin on -1).

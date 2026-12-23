@@ -30,7 +30,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT,
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-    GdiFlush, ScreenToClient, SelectObject,
+    GdiFlush, SelectObject,
 };
 use windows::Win32::Storage::EnhancedStorage::{PKEY_Link_Arguments, PKEY_Link_TargetParsingPath};
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
@@ -60,9 +60,9 @@ use windows::Win32::UI::Shell::{IShellItem2, KF_FLAG_DEFAULT, SHCreateItemFromPa
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, EnumChildWindows, GA_ROOT, GCL_STYLE, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
     GetClassLongPtrW, GetGUIThreadInfo, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos,
-    ShowWindowAsync, WS_EX_TOOLWINDOW, WS_THICKFRAME,
+    IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SMTO_ABORTIFHUNG, SW_RESTORE,
+    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
+    SetWindowPos, ShowWindowAsync, WS_EX_TOOLWINDOW, WS_THICKFRAME,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR};
 
@@ -81,6 +81,11 @@ const HANDED_ON: Duration = Duration::from_millis(1500);
 const POLL: Duration = Duration::from_millis(50);
 /// How long windows get to close by themselves before the job ends them.
 const CLOSE_WAIT: Duration = Duration::from_millis(1000);
+/// How long the desktop's thread gets to close it before the job is ended
+/// under it: an app that hangs holds PrintWindow, and the thread with it.
+const END_WAIT: Duration = Duration::from_secs(3);
+/// How long a window gets to show itself again or move.
+const SETTLE: Duration = Duration::from_millis(150);
 /// The heap of one desktop, in KB. All desktops of a session share 48 MB, so
 /// the default (20 MB each) would leave room for hardly any.
 const HEAP_KB: u32 = 8192;
@@ -179,6 +184,24 @@ type Ask = Box<dyn FnOnce(&mut Worker) + Send>;
 struct Up {
     asks: Sender<Ask>,
     keeper: thread::JoinHandle<()>,
+    job: Arc<Owned>,
+}
+
+/// Close the desktop and wait until it is gone.
+fn end(Up { asks, keeper, job }: Up) {
+    drop(asks);
+    let deadline = Instant::now() + END_WAIT;
+    while !keeper.is_finished() && Instant::now() < deadline {
+        thread::sleep(POLL);
+    }
+    if !keeper.is_finished() {
+        // With its app gone, a call that waits for it returns.
+        // SAFETY: our own job.
+        unsafe {
+            let _ = TerminateJobObject(job.0, 1);
+        }
+    }
+    let _ = keeper.join();
 }
 
 /// The desktop. It is there from the first capture, click or `open`.
@@ -209,16 +232,18 @@ impl Desk {
 
     /// Close it with every app on it.
     pub fn close(&self) {
-        *lock(&self.up) = None;
+        if let Some(up) = lock(&self.up).take() {
+            // Not waited for, but still ended should its thread be held.
+            let _ = thread::Builder::new().spawn(move || end(up));
+        }
     }
 
     /// Close it and wait until everything on it is gone (a second or so for
     /// apps that do not close when asked).
     pub fn close_and_wait(&self) {
         let up = lock(&self.up).take();
-        if let Some(Up { asks, keeper }) = up {
-            drop(asks);
-            let _ = keeper.join();
+        if let Some(up) = up {
+            end(up);
         }
     }
 
@@ -279,13 +304,20 @@ impl Desk {
     pub fn open(&self, name: &str) -> Result<String, String> {
         let wanted = name.to_string();
         let app = self.call(true, move |_| lookup(&wanted))??;
-        self.open_app(&app)
+        self.start_here(&app)
     }
 
     /// [`Desk::open`] for an app that is already looked up.
     pub fn open_app(&self, app: &App) -> Result<String, String> {
+        self.call(true, |_| ())?;
+        self.start_here(app)
+    }
+
+    /// Start `app` on the desktop that runs. Never a new one: it may have been
+    /// closed with its assistant while the app was looked up.
+    fn start_here(&self, app: &App) -> Result<String, String> {
         let asked = app.clone();
-        let (job, before) = match self.call(true, move |w| w.launch(&asked))?? {
+        let (job, before) = match self.call(false, move |w| w.launch(&asked))?? {
             Launch::There => return Ok(app.name.clone()),
             Launch::Started(job, before) => (job, before),
         };
@@ -307,7 +339,8 @@ impl Desk {
             }
             if gone.is_some_and(|at| at.elapsed() > HANDED_ON) {
                 // It may have handed the request to a copy elsewhere.
-                let file = Path::new(&app.exe).file_name();
+                let program = desk::program(app);
+                let file = Path::new(&program).file_name();
                 let file: Vec<String> = file.map(|f| f.to_string_lossy().to_lowercase()).into_iter().collect();
                 let elsewhere = self.call(false, move |w| w.runs_elsewhere(&file))?;
                 return Err(if elsewhere { "open_in_use" } else { "open_no_window" }.into());
@@ -326,12 +359,12 @@ fn start() -> Result<Up, String> {
         .name("own desktop".into())
         .spawn(move || keep(&ready, inbox))
         .map_err(|e| e.to_string())?;
-    up.recv().map_err(|_| "its desktop did not start")??;
-    Ok(Up { asks, keeper })
+    let job = up.recv().map_err(|_| "its desktop did not start")??;
+    Ok(Up { asks, keeper, job })
 }
 
 /// Owns the desktop and its job until the last sender is gone.
-fn keep(ready: &Sender<Result<(), String>>, inbox: Receiver<Ask>) {
+fn keep(ready: &Sender<Result<Arc<Owned>, String>>, inbox: Receiver<Ask>) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let name = format!(
         "fallingfast-desk-{}-{}",
@@ -380,7 +413,13 @@ fn keep(ready: &Sender<Result<(), String>>, inbox: Receiver<Ask>) {
 }
 
 /// The desktop's own thread.
-fn work(desktop: HDESK, name: String, job: Arc<Owned>, ready: &Sender<Result<(), String>>, inbox: Receiver<Ask>) {
+fn work(
+    desktop: HDESK,
+    name: String,
+    job: Arc<Owned>,
+    ready: &Sender<Result<Arc<Owned>, String>>,
+    inbox: Receiver<Ask>,
+) {
     // SAFETY: a new thread without windows or hooks, which SetThreadDesktop
     // needs; the handle stays open for as long as this thread runs.
     let joined = unsafe { SetThreadDesktop(desktop) }
@@ -393,7 +432,7 @@ fn work(desktop: HDESK, name: String, job: Arc<Owned>, ready: &Sender<Result<(),
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    if ready.send(Ok(())).is_err() {
+    if ready.send(Ok(job.clone())).is_err() {
         return;
     }
     let mut worker = Worker {
@@ -411,7 +450,10 @@ fn work(desktop: HDESK, name: String, job: Arc<Owned>, ready: &Sender<Result<(),
     for ask in inbox {
         ask(&mut worker);
     }
-    // Apps may save their state before the desktop goes.
+    // Apps may save their state before the desktop goes, minimized ones too.
+    if worker.restore() {
+        thread::sleep(SETTLE);
+    }
     for w in worker.shown() {
         post_to(w.hwnd, WM_CLOSE, 0, 0).ok();
     }
@@ -467,17 +509,19 @@ fn post_to(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> Result<(), St
 }
 
 fn client_point(hwnd: isize, x: i32, y: i32) -> isize {
-    let mut p = POINT { x, y };
-    // SAFETY: a valid out pointer; a stale handle leaves the point as it is.
-    unsafe {
-        let _ = ScreenToClient(probe::hwnd(hwnd), &mut p);
-    }
+    let p = probe::client_point(probe::hwnd(hwnd), POINT { x, y });
+    background::point_lparam(p.x, p.y)
+}
+
+/// The point as the window's own process counts the screen.
+fn screen_point(hwnd: isize, x: i32, y: i32) -> isize {
+    let p = probe::logical_point(probe::hwnd(hwnd), POINT { x, y });
     background::point_lparam(p.x, p.y)
 }
 
 impl Worker {
-    /// The visible top level windows of this desktop, topmost first.
-    fn shown(&self) -> Vec<DeskWindow> {
+    /// Every top level window of this desktop, topmost first.
+    fn top_level(&self) -> Vec<HWND> {
         let mut found: Vec<HWND> = Vec::new();
         // SAFETY: the callback only pushes into `found`. It fails on a
         // desktop without windows, which leaves the list empty.
@@ -489,6 +533,26 @@ impl Worker {
             )
         };
         found
+    }
+
+    /// Bring minimized windows back: nothing else here could, and they would be
+    /// in no picture and no element list. Whether there was one.
+    fn restore(&self) -> bool {
+        let mut any = false;
+        for h in self.top_level() {
+            // SAFETY: a window of this desktop; asynchronous, as in `arrange`.
+            unsafe {
+                if IsWindowVisible(h).as_bool() && IsIconic(h).as_bool() {
+                    any |= ShowWindowAsync(h, SW_RESTORE).as_bool();
+                }
+            }
+        }
+        any
+    }
+
+    /// The visible top level windows of this desktop, topmost first.
+    fn shown(&self) -> Vec<DeskWindow> {
+        self.top_level()
             .into_iter()
             .filter_map(|h| {
                 // SAFETY: read-only queries; a stale handle fails harmlessly.
@@ -520,7 +584,10 @@ impl Worker {
 
     /// Keep every window inside the 1280x800 area; whether one was moved.
     fn arrange(&mut self) -> bool {
-        let mut moved = false;
+        let mut moved = self.restore();
+        if moved {
+            thread::sleep(SETTLE); // back first, then sized
+        }
         for w in self.shown() {
             let Some(([x, y, wide, high], resize)) = desk::placement(&w) else {
                 continue;
@@ -551,7 +618,7 @@ impl Worker {
 
     fn draw(&mut self) -> Bgra {
         if self.arrange() {
-            thread::sleep(Duration::from_millis(150));
+            thread::sleep(SETTLE);
         }
         let shots: Vec<([i32; 4], Bgra)> = self
             .shown()
@@ -571,6 +638,9 @@ impl Worker {
 
     fn launch(&mut self, app: &App) -> Result<Launch, String> {
         let browserlike = desk::browserlike(Path::new(&app.exe));
+        if self.restore() {
+            thread::sleep(SETTLE);
+        }
         let wanted = app.exe.to_lowercase();
         let here = self.shown().into_iter().find(|w| {
             probe::image_path(probe::owner_of(probe::hwnd(w.hwnd)).0).is_some_and(|p| p.to_lowercase() == wanted)
@@ -591,7 +661,7 @@ impl Worker {
             (self.aimed, self.clicked) = (None, None);
             return Ok(Launch::There);
         }
-        let holders = desk::holders(&app.exe, browserlike);
+        let holders = desk::holders(&desk::program(app), browserlike);
         if !holders.is_empty() && self.runs_elsewhere(&holders) {
             return Err("open_in_use".into());
         }
@@ -730,7 +800,7 @@ impl Worker {
                 probe::hwnd(hwnd),
                 WM_NCHITTEST,
                 WPARAM(0),
-                LPARAM(background::point_lparam(x, y)),
+                LPARAM(screen_point(hwnd, x, y)),
                 SMTO_ABORTIFHUNG,
                 500,
                 Some(&mut hit),
@@ -827,12 +897,7 @@ impl Worker {
                 Msg::Wheel { msg, x, y, delta } => {
                     let (x, y) = (x.floor() as i32, y.floor() as i32);
                     let (_, target) = self.under(x, y)?;
-                    post_to(
-                        target,
-                        msg,
-                        ((delta as u16) as usize) << 16,
-                        background::point_lparam(x, y),
-                    )?;
+                    post_to(target, msg, ((delta as u16) as usize) << 16, screen_point(target, x, y))?;
                 }
                 Msg::Key { msg, vk } => {
                     let h = match keys_to {

@@ -188,6 +188,38 @@ const ONE_COPY: [&str; 30] = [
     "wmplayer",
 ];
 
+/// The program that runs: the one a Squirrel shortcut names
+/// (`Update.exe --processStart Discord.exe`, as Discord and others have), whose
+/// Update.exe is only the way there; else the entry's own.
+pub fn program(app: &App) -> String {
+    squirrel(app).unwrap_or_else(|| app.exe.clone())
+}
+
+fn squirrel(app: &App) -> Option<String> {
+    if file_name(&app.exe) != "update.exe" {
+        return None;
+    }
+    // Split at the spaces outside quotes: a program's name may have some.
+    let mut quoted = false;
+    let mut words = app
+        .args
+        .split(|c| {
+            quoted ^= c == '"';
+            c == ' ' && !quoted
+        })
+        .map(|w| w.replace('"', ""))
+        .filter(|w| !w.is_empty());
+    while let Some(word) = words.next() {
+        let (switch, value) = word
+            .split_once('=')
+            .map_or((word.as_str(), None), |(s, v)| (s, Some(v)));
+        if ["--processstart", "--processstartandwait"].contains(&switch.to_lowercase().as_str()) {
+            return value.map(str::to_string).or_else(|| words.next());
+        }
+    }
+    None
+}
+
 /// The image names under which a copy of `exe` may already run, in lower
 /// case; empty when the app may run twice. `browserlike`: built on Chromium
 /// or Electron.
@@ -205,7 +237,8 @@ pub fn holders(exe: &str, browserlike: bool) -> Vec<String> {
 }
 
 /// Built on Chromium (browsers, Electron apps), by the files beside the
-/// program: its resources, also in a folder per version.
+/// program: its resources, also in a folder per version (`1.2.3`, or
+/// Squirrel's `app-1.2.3`).
 pub fn browserlike(exe: &Path) -> bool {
     let marks =
         |dir: &Path| dir.join("chrome_100_percent.pak").is_file() || dir.join("resources").join("app.asar").is_file();
@@ -215,8 +248,9 @@ pub fn browserlike(exe: &Path) -> bool {
             entries
                 .flatten()
                 .filter(|e| {
-                    e.file_name()
-                        .to_string_lossy()
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    name.strip_prefix("app-")
+                        .unwrap_or(&name)
                         .starts_with(|c: char| c.is_ascii_digit())
                 })
                 .any(|e| marks(&e.path()))
@@ -227,7 +261,8 @@ pub fn browserlike(exe: &Path) -> bool {
 /// Chromium needs to list its controls, then the entry's own arguments.
 pub fn command_line(app: &App, browserlike: bool) -> String {
     let mut line = format!("\"{}\"", app.exe);
-    if browserlike {
+    // Squirrel's Update.exe would not hand the switch on.
+    if browserlike && squirrel(app).is_none() {
         line.push_str(" --force-renderer-accessibility");
     }
     if !app.args.is_empty() {
@@ -396,6 +431,33 @@ mod tests {
     }
 
     #[test]
+    fn a_squirrel_shortcut_names_the_program_it_starts() {
+        let app = |exe: &str, args: &str| App {
+            name: "A".into(),
+            exe: exe.into(),
+            args: args.into(),
+        };
+        let update = r"C:\Apps\Discord\Update.exe";
+        for (args, name) in [
+            ("--processStart Discord.exe", "Discord.exe"),
+            (r#"--processStart "GitHub Desktop.exe" --x"#, "GitHub Desktop.exe"),
+            (r#"--processStartAndWait="Teams.exe""#, "Teams.exe"),
+        ] {
+            assert_eq!(program(&app(update, args)), name);
+        }
+        let discord = app(update, "--processStart Discord.exe");
+        assert_eq!(holders(&program(&discord), false), ["discord.exe"]);
+        assert!(!command_line(&discord, true).contains("--force-renderer"));
+        for other in [
+            app(update, ""),
+            app(update, "--processStart"),
+            app(r"C:\x\a.exe", "--processStart b.exe"),
+        ] {
+            assert_eq!(program(&other), other.exe);
+        }
+    }
+
+    #[test]
     fn chromium_is_known_by_its_files() {
         let dir = std::env::temp_dir().join(format!("fallingfast-desk-test-{}", std::process::id()));
         let version = dir.join("120.0.1");
@@ -404,6 +466,8 @@ mod tests {
         assert!(!browserlike(&exe));
         std::fs::write(version.join("chrome_100_percent.pak"), "").unwrap();
         assert!(browserlike(&exe));
+        std::fs::rename(&version, dir.join("app-1.0.9000")).unwrap();
+        assert!(browserlike(&exe), "Squirrel's folder per version");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

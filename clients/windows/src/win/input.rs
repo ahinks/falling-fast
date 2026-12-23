@@ -13,7 +13,6 @@ use fallingfast_client_core::plan::{Held, PlannedEvent};
 use fallingfast_client_core::privacy::TargetBinding;
 use fallingfast_client_core::protocol::Mode;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS,
     KEYBDINPUT, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VkKeyScanExW,
@@ -100,11 +99,7 @@ fn background(events: &[PlannedEvent], target: TargetBinding) -> Result<&'static
                 if !owned_by(h, target) {
                     return Err("off_target_window".into());
                 }
-                let mut client = screen;
-                // SAFETY: valid window and out pointer.
-                unsafe {
-                    let _ = ScreenToClient(h, &mut client);
-                }
+                let client = probe::client_point(h, screen);
                 post(h, msg, wparam, background::point_lparam(client.x, client.y))?;
             }
             Msg::Wheel { msg, x, y, delta } => {
@@ -117,11 +112,12 @@ fn background(events: &[PlannedEvent], target: TargetBinding) -> Result<&'static
                 if !owned_by(h, target) {
                     return Err("off_target_window".into());
                 }
+                let at = probe::logical_point(h, screen);
                 post(
                     h,
                     msg,
                     ((delta as u16) as usize) << 16,
-                    background::point_lparam(screen.x, screen.y),
+                    background::point_lparam(at.x, at.y),
                 )?;
             }
             Msg::Key { msg, vk } => {

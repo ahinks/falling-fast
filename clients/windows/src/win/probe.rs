@@ -6,16 +6,19 @@ use std::ffi::c_void;
 
 use fallingfast_client_core::privacy::{ProcessProbe, Stacked, WindowInfo};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, FILETIME, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ACCESS_DENIED, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::GetWindowRgnBox;
+use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, ScreenToClient};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, OpenInputDesktop,
 };
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     QueryFullProcessImageNameW, WaitForSingleObject,
+};
+use windows::Win32::UI::HiDpi::{
+    GetWindowDpiAwarenessContext, PhysicalToLogicalPointForPerMonitorDPI, SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowDisplayAffinity, GetWindowLongPtrW,
@@ -90,6 +93,34 @@ pub fn image_path(pid: u32) -> Option<String> {
 
 pub fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut c_void)
+}
+
+/// A point of the screen as `h`'s own process counts it, for the lParam of a
+/// message to it: Windows scales real input for a DPI-unaware app, but not the
+/// numbers in a posted or sent message. The same point for an aware app.
+pub fn logical_point(h: HWND, screen: POINT) -> POINT {
+    let mut p = screen;
+    // SAFETY: a valid out pointer; a failure leaves the point as it is.
+    unsafe {
+        let _ = PhysicalToLogicalPointForPerMonitorDPI(Some(h), &mut p);
+    }
+    p
+}
+
+/// A point of the screen in `h`'s client area, as `h`'s own process counts it.
+pub fn client_point(h: HWND, screen: POINT) -> POINT {
+    let mut p = logical_point(h, screen);
+    // SAFETY: the thread's DPI context is the window's only for this call, so
+    // ScreenToClient counts as the window does, and is then given back. A
+    // stale handle leaves the context and the point as they are.
+    unsafe {
+        let ours = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(h));
+        let _ = ScreenToClient(h, &mut p);
+        if !ours.0.is_null() {
+            SetThreadDpiAwarenessContext(ours);
+        }
+    }
+    p
 }
 
 pub fn pid_of(h: HWND) -> u32 {
