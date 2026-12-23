@@ -480,7 +480,9 @@ pub fn element_table_with_windows(
             return; // the whole subtree
         }
         let (cx, cy) = (n.rect[0] + n.rect[2] / 2, n.rect[1] + n.rect[3] / 2);
-        let inside = cx >= 0 && cy >= 0 && cx < frame[0] as i64 && cy < frame[1] as i64;
+        // Windows lists the rows scrolled out of sight too, without a size.
+        let shown = !n.hidden && n.rect[2] > 0 && n.rect[3] > 0;
+        let inside = shown && cx >= 0 && cy >= 0 && cx < frame[0] as i64 && cy < frame[1] as i64;
         let group = if CONTROLS.contains(&n.role.as_str()) {
             Some(if n.enabled { 0 } else { 1 })
         } else if CONTENT.contains(&n.role.as_str()) {
@@ -938,6 +940,7 @@ mod tests {
             node("field", "User", APP, [10, 20, 200, 20]),
             node("button", "Other app", OTHER, [10, 200, 60, 20]),
             node("button", "Offscreen", APP, [5000, 5000, 10, 10]),
+            node("row", "Scrolled away", APP, [0, 0, 0, 0]),
         ];
         let (table, truncated) = element_table(&[login], APP, [400, 300]);
         let names: Vec<_> = table
