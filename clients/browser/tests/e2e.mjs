@@ -257,7 +257,7 @@ const tests = {
     assert.doesNotMatch(seen[2], /nine to five/);
     assert.match(seen[3], /place 2 of 2/);
     assert.match(seen[3], /nine to five/);
-    assert.match(seen[5], /those words are not on this page/);
+    assert.match(seen[5], /those words are not here/);
     assert.match((await said()).at(-1), /^done: /);
   },
   async "fills date, time, colour and slider fields, and says when one does not take it"() {
