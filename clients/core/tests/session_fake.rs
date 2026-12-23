@@ -1037,7 +1037,7 @@ impl Accessibility for Deaf {
             .iter()
             .map(|(_, e)| {
                 if let PlannedEvent::Scroll { dy, .. } = e {
-                    *dy as i64
+                    *dy
                 } else {
                     0
                 }
