@@ -1,0 +1,290 @@
+//! The assistant's own desktop on a real Windows (the windows-latest runner):
+//! the fixture app runs on a desktop that is never shown, is read, clicked and
+//! typed into there, and the desktop on screen does not change. Runs only with
+//! FALLINGFAST_WINDOWS_E2E=1, like e2e_windows.rs. Timings are printed.
+#![cfg(windows)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
+use fallingfast_client_core::lines::Button;
+use fallingfast_client_core::plan::PlannedEvent;
+use fallingfast_client_core::privacy::{self, AxNode, TargetBinding};
+use fallingfast_client_core::protocol::{AxElement, Mode};
+use fallingfast_windows::desk::{App, Desk, DeskAx, DeskInput, SIZE};
+use fallingfast_windows::win;
+use fallingfast_windows::win::probe;
+use windows::Win32::Foundation::POINT;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
+
+const SECRET: &str = "fixture-secret-7f3a";
+const TEXT: &str = "héllo wörld ÅÄÖ ñ €";
+
+fn enabled() -> bool {
+    if std::env::var("FALLINGFAST_WINDOWS_E2E").as_deref() != Ok("1") {
+        eprintln!("skipped: set FALLINGFAST_WINDOWS_E2E=1 on a Windows desktop you can give to the test");
+        return false;
+    }
+    win::init().unwrap();
+    true
+}
+
+/// The window in front and the pointer of the desktop on screen.
+fn theirs() -> (isize, i32, i32) {
+    let mut p = POINT::default();
+    // SAFETY: plain reads.
+    unsafe {
+        GetCursorPos(&mut p).expect("GetCursorPos");
+        (GetForegroundWindow().0 as isize, p.x, p.y)
+    }
+}
+
+fn log_file(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("fallingfast-desk-{}-{name}.log", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+fn fixture(log: &Path) -> App {
+    App {
+        name: "Fixture".into(),
+        exe: env!("CARGO_BIN_EXE_fallingfast-fixture").into(),
+        args: format!("--log \"{}\"", log.display()),
+    }
+}
+
+fn wait_for(what: &str, desk: &Desk, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}; windows there:\n{}", desk.describe());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+struct Seen {
+    app: TargetBinding,
+    table: Vec<AxElement>,
+    tree: Vec<AxNode>,
+}
+
+fn look(ax: &mut DeskAx, desk: &Desk) -> Seen {
+    let (app, name) = ax
+        .front()
+        .unwrap_or_else(|| panic!("no app in front:\n{}", desk.describe()));
+    assert_eq!(name, "fallingfast-fixture", "{}", desk.describe());
+    let region = [0.0, 0.0, f64::from(SIZE[0]), f64::from(SIZE[1])];
+    let tree = ax.tree(app, region, SIZE).expect("tree");
+    let (table, _) = privacy::element_table(&tree, app, SIZE);
+    Seen { app, table, tree }
+}
+
+fn element<'a>(seen: &'a Seen, what: &str, is: impl Fn(&AxElement) -> bool) -> &'a AxElement {
+    seen.table.iter().find(|e| is(e)).unwrap_or_else(|| {
+        panic!(
+            "no {what} in UI Automation's answer.\ntable {:#?}\ntree {:#?}",
+            seen.table, seen.tree
+        )
+    })
+}
+
+fn click(input: &mut DeskInput, desk: &Desk, e: &AxElement) {
+    let (x, y) = ((e.x + e.w / 2) as f64, (e.y + e.h / 2) as f64);
+    let events = [
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    input
+        .post(&events, Mode::Background, None)
+        .unwrap_or_else(|err| panic!("click at {x},{y}: {err}\n{}", desk.describe()));
+}
+
+fn key(name: &str) -> [PlannedEvent; 2] {
+    [
+        PlannedEvent::KeyDown { key: name.into() },
+        PlannedEvent::KeyUp { key: name.into() },
+    ]
+}
+
+fn pids(desk: &Arc<Desk>) -> Vec<u32> {
+    let capture = desk.capture().expect("capture");
+    capture.windows().iter().map(|w| w.owner.pid).collect()
+}
+
+#[test]
+fn an_app_on_its_own_desktop_is_read_clicked_and_typed_into() {
+    if !enabled() {
+        return;
+    }
+    let before = theirs();
+    let log = log_file("one");
+    let desk = Desk::new();
+    assert!(!desk.running());
+    let mut input = DeskInput::new(desk.clone());
+    let mut ax = DeskAx::new(desk.clone());
+
+    let started = Instant::now();
+    assert_eq!(desk.open_app(&fixture(&log)).expect("open"), "Fixture");
+    eprintln!("desk timing: start and open {:?}", started.elapsed());
+    wait_for("the fixture never said it is ready", &desk, || {
+        read(&log).contains("ready pid=")
+    });
+    eprintln!("desk windows:\n{}", desk.describe());
+
+    // The picture: the fixture's window at 120,120 (440x200) on black.
+    let drawing = Instant::now();
+    let jpeg = desk.picture().expect("picture");
+    eprintln!("desk timing: picture {:?}, {} bytes", drawing.elapsed(), jpeg.len());
+    assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
+    let image = desk.pixels().expect("pixels");
+    let at = |x: u32, y: u32| {
+        let i = ((y * image.width + x) * 4) as usize;
+        [image.data[i], image.data[i + 1], image.data[i + 2]]
+    };
+    let colours: std::collections::HashSet<[u8; 3]> = (130..550)
+        .flat_map(|x| (130..310).map(move |y| (x, y)))
+        .map(|(x, y)| at(x, y))
+        .collect();
+    assert!(
+        colours.len() > 2,
+        "the window's picture is blank or flat ({colours:?}); PrintWindow drew nothing:\n{}",
+        desk.describe()
+    );
+    assert_eq!(at(1000, 600), [0, 0, 0], "black where no window is");
+
+    let reading = Instant::now();
+    let seen = look(&mut ax, &desk);
+    eprintln!("desk timing: elements {:?}", reading.elapsed());
+    let field = element(&seen, "field", |e| e.role == "field").clone();
+    let button = element(&seen, "button", |e| e.title.as_deref() == Some("Press me")).clone();
+    assert!(!format!("{:?}", seen.tree).contains(SECRET), "the password was read");
+
+    // Posted input: click into the field, type, Backspace, click the button.
+    let clicking = Instant::now();
+    click(&mut input, &desk, &field);
+    eprintln!("desk timing: click {:?}", clicking.elapsed());
+    let typed = [PlannedEvent::Unicode {
+        text: format!("{TEXT}x"),
+    }];
+    input.post(&typed, Mode::Background, None).expect("type");
+    input
+        .post(&key("backspace"), Mode::Background, None)
+        .expect("backspace");
+    let mut last = None;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while last.as_deref() != Some(TEXT) {
+        assert!(
+            Instant::now() < deadline,
+            "the field holds {last:?}, not {TEXT:?}\n{}",
+            desk.describe()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        last = element(&look(&mut ax, &desk), "field", |e| e.role == "field")
+            .value
+            .clone();
+    }
+    click(&mut input, &desk, &button);
+    wait_for("the posted click did not press the button", &desk, || {
+        read(&log).contains(&format!("pressed name={TEXT}\n"))
+    });
+
+    // By element: UI Automation from the desktop's thread.
+    let seen = look(&mut ax, &desk);
+    let field = element(&seen, "field", |e| e.role == "field").clone();
+    let via = ax.act(seen.app, &field, &AxAction::Insert(" más".into()));
+    assert_eq!(via, Ok("ax-value"), "{}", desk.describe());
+    let seen = look(&mut ax, &desk);
+    let button = element(&seen, "button", |e| e.title.as_deref() == Some("Press me")).clone();
+    let via = ax.act(seen.app, &button, &AxAction::Press);
+    assert_eq!(via, Ok("ax-press"), "{}", desk.describe());
+    wait_for("UI Automation did not press the button", &desk, || {
+        read(&log).contains(&format!("pressed name={TEXT} más\n"))
+    });
+    let again = read(&log).matches("pressed").count();
+    assert_eq!(again, 2, "{}", read(&log));
+
+    let shortcut = input.post(&key("ctrl"), Mode::Background, None);
+    assert!(shortcut.unwrap_err().contains("do not work on this desktop"));
+    assert_eq!(input.open("No Such App 7f3a"), Err("open_not_found".into()));
+
+    // Nothing of it is on the desktop on screen, and that one did not change.
+    assert!(
+        probe::raw_windows().iter().all(|w| w.pid != seen.app.pid),
+        "the fixture has a window on the desktop on screen"
+    );
+    assert_eq!(theirs(), before, "the foreground window and pointer (hwnd, x, y)");
+
+    let closing = Instant::now();
+    desk.close_and_wait();
+    eprintln!("desk timing: close {:?}", closing.elapsed());
+    assert_eq!(probe::start_time(seen.app.pid), None, "the app is still running");
+    assert!(!desk.running());
+    assert_eq!(desk.picture(), None);
+    let _ = std::fs::remove_file(log);
+}
+
+#[test]
+fn two_desktops_do_not_see_each_other_and_closing_leaves_nothing() {
+    if !enabled() {
+        return;
+    }
+    let before = theirs();
+    let (one, two) = (Desk::new(), Desk::new());
+    let (log_one, log_two) = (log_file("a"), log_file("b"));
+    one.open_app(&fixture(&log_one)).expect("open on the first");
+    two.open_app(&fixture(&log_two)).expect("open on the second");
+    wait_for("first fixture", &one, || read(&log_one).contains("ready"));
+    wait_for("second fixture", &two, || read(&log_two).contains("ready"));
+    let pid = |log: &Path| -> u32 {
+        let text = read(log);
+        let line = text.lines().next().unwrap_or_default();
+        line.strip_prefix("ready pid=")
+            .and_then(|p| p.parse().ok())
+            .expect("pid")
+    };
+    let (a, b) = (pid(&log_one), pid(&log_two));
+    assert_eq!(pids(&one), [a], "{}", one.describe());
+    assert_eq!(pids(&two), [b], "{}", two.describe());
+    // Dropping the last handle closes it too.
+    two.close();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while probe::start_time(b).is_some() {
+        assert!(Instant::now() < deadline, "the second app is still running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(probe::start_time(a).is_some(), "the first was closed too");
+    one.close_and_wait();
+    assert_eq!(probe::start_time(a), None);
+    assert_eq!(theirs(), before, "the foreground window and pointer (hwnd, x, y)");
+}
+
+/// The real Start menu: an app found by name either runs on the desktop or is
+/// refused as one that cannot.
+#[test]
+fn an_app_of_the_start_menu_opens_by_name_or_says_why_not() {
+    if !enabled() {
+        return;
+    }
+    let before = theirs();
+    let desk = Desk::new();
+    let started = Instant::now();
+    let opened = desk.open("Notepad");
+    eprintln!("desk timing: Notepad by name {opened:?} in {:?}", started.elapsed());
+    match opened {
+        Ok(_) => {
+            let shown = desk.describe();
+            eprintln!("{shown}");
+            assert!(!shown.is_empty(), "opened, but no window on the desktop");
+            assert!(desk.picture().is_some());
+        }
+        Err(why) => assert_eq!(why, "open_not_here"),
+    }
+    desk.close_and_wait();
+    assert_eq!(theirs(), before, "the foreground window and pointer (hwnd, x, y)");
+}

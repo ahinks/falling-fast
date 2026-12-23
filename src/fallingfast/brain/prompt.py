@@ -49,6 +49,13 @@ _LINUX_SEARCH_LINE = _LINUX_SHORTCUTS.splitlines()[0]
 _OWN_DESKTOP_LINES = """- You have a desktop of your own that the user does not see. It is empty until you write open "App name" (open "Kate", open "LibreOffice Calc"), which starts an app or brings it to the front; there is no panel, taskbar or app search. One window fills it, press alt+tab switches.
 - Their files are here (ctrl+o, ctrl+s), what is open on their own screen is not. When they should see the result, save it and say where."""
 
+# The same on Windows, where posted input carries no modifier keys, so this
+# takes the place of every shortcut line.
+_WINDOWS_OWN_DESKTOP_LINES = """- You have a desktop of your own that the user does not see. It is empty until you write open "App name" (open "Paint", open "LibreOffice Calc"), which starts an app or brings it to the front; there is no Start menu, taskbar or app search. Store apps, File Explorer and terminals do not open there.
+- Shortcuts with ctrl, alt, shift or win do nothing there: press buttons and menu items by element number or click them, and switch apps with open "Name".
+- In type "...", write each backslash of a path twice: type "C:\\\\Temp\\\\new.txt". A single \\n is a new line and \\t a tab.
+- Their files are here, what is open on their own screen is not. When they should see the result, save it and say where."""
+
 _TEMPLATE = """You are Falling Fast, an agent that operates a {os_name} computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
@@ -351,7 +358,11 @@ def system_prompt(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
         )
     if own_desktop and not guide:
-        prompt = prompt.replace(_LINUX_SEARCH_LINE, _OWN_DESKTOP_LINES).replace(
+        if platform == "windows":
+            prompt = prompt.replace(_WINDOWS_SHORTCUTS, _WINDOWS_OWN_DESKTOP_LINES)
+        else:
+            prompt = prompt.replace(_LINUX_SEARCH_LINE, _OWN_DESKTOP_LINES)
+        prompt = prompt.replace(
             "wait MS ", 'open "Name"               (start an app, or bring it to the front)\nwait MS ', 1
         )
     if not draw:

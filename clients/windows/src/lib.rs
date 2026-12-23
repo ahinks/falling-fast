@@ -13,6 +13,8 @@
 //!   element lines and posted window messages for raw lines in background
 //!   mode, never moving the pointer ([`background`]); SendInput tagged with
 //!   EVENT_TAG only in drive mode, refused while a modifier is held ([`keys`]).
+//! - own desktop (opt-in, Background): apps on a Win32 desktop object that is
+//!   never shown ([`desk`], `win::desk`).
 //! - user monitor: low-level keyboard and mouse hooks; Esc twice stops
 //!   everything, user input takes over ([`hooks`], `win::monitor`).
 //!
@@ -22,6 +24,7 @@
 
 pub mod background;
 pub mod brain;
+pub mod desk;
 pub mod frame;
 pub mod hooks;
 pub mod hotkey;

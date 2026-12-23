@@ -407,6 +407,8 @@ RECOVERY_HINTS = {
     "open_in_use": "that app is open on the user's own desktop and allows one copy, so it cannot open here. Use "
     "another app, or ask them with say to close it there; for web pages they can switch to Browser mode.",
     "open_no_window": "that app ended without showing a window. Try another app.",
+    "open_not_here": "that cannot run on your own desktop (Store apps such as the new Notepad and Calculator, "
+    "File Explorer and terminals). Use another app, or ask the user with say to turn Own desktop off.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
     "secure_field": "passwords, card numbers and codes are for the user to type. Ask them with say to do it in "

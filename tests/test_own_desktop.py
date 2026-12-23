@@ -26,6 +26,14 @@ def test_the_prompt_says_what_kind_of_desktop_it_is():
     assert len(own) - len(theirs) < 600
 
 
+def test_on_windows_the_prompt_offers_no_shortcuts():
+    own = system_prompt(platform="windows", app_client=True, own_desktop=True)
+    assert "does not see" in own and 'open "Name"               (start an app' in own
+    assert "Press win to open Start" not in own and "ctrl+c and ctrl+v" not in own
+    assert 'type "C:\\\\Temp\\\\new.txt"' in own, "paths are written as in the usual prompt"
+    assert RECOVERY_HINTS["open_not_here"]
+
+
 def test_it_opens_apps_reads_the_one_in_front_and_recovers_from_a_refusal(monkeypatch):
     as_brain_host(monkeypatch, "linux")
     seen = []

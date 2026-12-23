@@ -3,7 +3,11 @@
 //! a Name field, a Password field holding a known secret, a button and a
 //! ticked checkbox.
 //! It prints `ready pid=N` once shown, `pressed name=TEXT` on every press of
-//! the button, and exits by itself after two minutes.
+//! the button (also into the file of `--log PATH`), and exits by itself
+//! after two minutes.
+
+// No console: on the assistant's own desktop one would be a second window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
 fn main() {
@@ -55,13 +59,25 @@ mod app {
         }
     }
 
+    /// To stdout, and to the file of `--log PATH` for a test that started
+    /// this without pipes.
+    fn say(line: &str) {
+        let mut args = std::env::args().skip_while(|a| a != "--log").skip(1);
+        if let Some(path) = args.next()
+            && let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+        {
+            let _ = writeln!(log, "{line}");
+        }
+        println!("{line}");
+        let _ = std::io::stdout().flush();
+    }
+
     extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         match msg {
             WM_COMMAND
                 if (wparam.0 & 0xFFFF) as i32 == BUTTON_ID && ((wparam.0 >> 16) & 0xFFFF) as u32 == BN_CLICKED =>
             {
-                println!("pressed name={}", text(hwnd, NAME_ID));
-                let _ = std::io::stdout().flush();
+                say(&format!("pressed name={}", text(hwnd, NAME_ID)));
                 LRESULT(0)
             }
             WM_TIMER => {
@@ -175,8 +191,7 @@ mod app {
             SendMessageW(check, BM_SETCHECK, Some(WPARAM(1)), None);
             let _ = ShowWindow(hwnd, SW_SHOW);
             SetTimer(Some(hwnd), 1, LIFETIME_MS, None);
-            println!("ready pid={}", std::process::id());
-            let _ = std::io::stdout().flush();
+            say(&format!("ready pid={}", std::process::id()));
             let mut msg = MSG::default();
             // 0 is WM_QUIT and -1 an error: both end the loop (never spin on -1).
             while fallingfast_windows::hooks::pumped(GetMessageW(&mut msg, None, 0, 0).0)

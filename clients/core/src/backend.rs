@@ -89,7 +89,8 @@ pub trait Input {
     /// Start the app of that name, or bring its window to the front; returns
     /// its name. Only a desktop of the assistant's own has it. Errors the
     /// planner can work around: `open_not_found`, `open_in_use` (it runs on
-    /// the user's desktop and would open there) and `open_no_window`.
+    /// the user's desktop and would open there), `open_no_window` and
+    /// `open_not_here` (Windows: an app that only opens on the user's desktop).
     fn open(&mut self, _name: &str) -> Result<String, String> {
         Err("bad_command: this client cannot open apps or folders yet".into())
     }
