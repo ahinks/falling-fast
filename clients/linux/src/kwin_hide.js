@@ -35,8 +35,8 @@ function apply(window) {
             }
         }
     } else if (at >= 0) {
+        mine.splice(at, 1); // first: the change below calls this again
         window.excludeFromCapture = false;
-        mine.splice(at, 1);
     }
 }
 
@@ -47,6 +47,11 @@ function watch(window) {
     watched.push(window);
     window.windowClassChanged.connect(() => apply(window));
     window.desktopFileNameChanged.connect(() => apply(window));
+    // The script of a Falling Fast that quit seconds ago shows its windows
+    // again: this one hides them in the same moment, not at its next tick.
+    if (window.excludeFromCaptureChanged) {
+        window.excludeFromCaptureChanged.connect(() => apply(window));
+    }
     apply(window);
 }
 

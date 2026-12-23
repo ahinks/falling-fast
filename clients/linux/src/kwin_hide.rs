@@ -7,7 +7,7 @@
 //!
 //! The script asks this process for the list every three seconds and undoes its
 //! work once this process's D-Bus name is gone, so a crash leaves nothing
-//! hidden. Never run against a real KWin: written from KWin's sources.
+//! hidden. Tried on KWin 6.6.7.
 
 use fallingfast_client_core::privacy::app_key;
 
@@ -60,7 +60,8 @@ mod live {
 
     /// The script reports every three seconds; this long without one and it is gone.
     const STALE: Duration = Duration::from_secs(10);
-    /// How often a script that is gone (KWin restarted) is loaded again.
+    /// How often a script that is gone (KWin restarted) or did not load is
+    /// loaded again.
     const RETRY: Duration = Duration::from_secs(10);
     const PATH: &str = "/org/fallingfast/Hide";
 
@@ -133,21 +134,27 @@ mod live {
         let Ok(conn) = connected else {
             return; // no session bus: `works` stays false
         };
-        let mut loaded = false;
+        let mut told = String::new();
         loop {
-            if state.report_now().is_none() {
-                match load(&conn, &state.list) {
-                    Ok(()) => loaded = true,
-                    // Never KWin here: the settings say so.
-                    Err(e) if !loaded => {
-                        eprintln!("fallingfast: KWin does not hide apps here: {e}");
-                        return;
-                    }
-                    Err(_) => {} // KWin is restarting: again next time
-                }
+            // It never gives up: `works` says no meanwhile, and one failure
+            // at login must not leave the apps in the pictures all day.
+            if state.report_now().is_none()
+                && kwin_runs(&conn)
+                && let Err(e) = load(&conn, &state.list)
+                && e != told
+            {
+                eprintln!("fallingfast: KWin does not hide apps yet: {e}");
+                told = e;
             }
             thread::sleep(RETRY);
         }
+    }
+
+    /// Another desktop has none, and at login it may only be late.
+    fn kwin_runs(conn: &Connection) -> bool {
+        let bus = Some("org.freedesktop.DBus");
+        conn.call_method(bus, "/org/freedesktop/DBus", bus, "NameHasOwner", &("org.kde.KWin",))
+            .is_ok_and(|m| m.body().deserialize().unwrap_or(false))
     }
 
     fn kwin<B>(conn: &Connection, method: &str, body: &B) -> Result<zbus::Message, String>
