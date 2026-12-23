@@ -422,8 +422,12 @@ Window {
 
     Component.onCompleted: {
         // Windows: the popover stays out of Falling Fast's own screenshots too.
-        host.prepare(popoverWindow, 2);
-        host.prepare(settingsWindow, 2);
+        // The benchmark runs on a fake desktop: its windows may be photographed
+        // (scripts/check_windows_glass.py).
+        if (!popoverWindow.benchOn) {
+            host.prepare(popoverWindow, 2);
+            host.prepare(settingsWindow, 2);
+        }
         backend.setScreens(overlay.screensJson, Qt.platform.pluginName);
         backend.start();
         desktop.startHotkeys();

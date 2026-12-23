@@ -303,13 +303,13 @@ jobs:
       - name: Nothing is painted around the glass
         run: |
           python -m pip install --disable-pip-version-check -e ".[dev]"
-          python clients/tray/scripts/check_windows_glass.py clients/tray/target/debug/fallingfast-tray.exe glass.png
+          python clients/tray/scripts/check_windows_glass.py clients/tray/target/debug/fallingfast-tray.exe glass
       - name: Keep the picture of the screen
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: windows-glass
-          path: glass*.png
+          path: glass
           if-no-files-found: ignore
           retention-days: 7
 
