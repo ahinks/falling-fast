@@ -65,6 +65,9 @@ const WINDOW_WAIT: Duration = Duration::from_secs(8);
 /// program shows on its behalf.
 const HANDED_ON: Duration = Duration::from_millis(1500);
 const POLL: Duration = Duration::from_millis(50);
+/// KWin has a window before its app has drawn it, and a click in between goes
+/// to what is behind.
+const DRAWN: Duration = Duration::from_millis(500);
 
 /// One window at a time fills the desktop; dialogs float above it. No menus
 /// and no shortcuts but the two every desktop has.
@@ -365,6 +368,18 @@ impl Desk {
         lock(&self.up).as_ref().map(|u| u.id)
     }
 
+    /// Whether an X11 window of a hidden KWin has the keyboard.
+    fn x11_in_front_on_kwin(&self) -> bool {
+        let server = lock(&self.up).as_ref().and_then(|u| match &u.seat {
+            Seat::Kwin(kwin) => Some(Server {
+                display: kwin.display,
+                cookie: u.id,
+            }),
+            Seat::X(_) => None,
+        });
+        server.is_some_and(|s| X11::open(&s).is_ok_and(|x| x.active().is_some()))
+    }
+
     pub fn running(&self) -> bool {
         lock(&self.up).is_some()
     }
@@ -435,6 +450,9 @@ impl Desk {
         let (deadline, mut gone) = (Instant::now() + WINDOW_WAIT, None::<Instant>);
         while Instant::now() < deadline {
             if link.windows().iter().any(|w| !before.contains(&w.id)) && link.settled() {
+                if matches!(seat, Seat::Kwin(_)) {
+                    thread::sleep(DRAWN);
+                }
                 return Ok(app.name.clone());
             }
             if gone.is_none() && started.gone() {
@@ -864,6 +882,17 @@ fn number(out: Option<std::process::ChildStdout>, deadline: Instant) -> Result<u
         .ok_or_else(|| "Xvfb did not start".into())
 }
 
+/// KWin lends a key to a character its layout lacks, and an X11 app on its
+/// Xwayland never gets it: better refused than typed with holes.
+const X11_TEXT_REFUSAL: &str = "bad_command: this app cannot be typed such characters into; use type #N on its field";
+
+/// Whether text to type has a character the hidden KWin's layout (US) lacks.
+fn off_layout(events: &[PlannedEvent]) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, PlannedEvent::Unicode { text } if !text.is_ascii()))
+}
+
 /// A pointer and a keyboard on the desktop, and `open`.
 pub struct DeskInput {
     desk: Arc<Desk>,
@@ -891,6 +920,9 @@ impl Input for DeskInput {
     ) -> Result<&'static str, String> {
         if mode != Mode::Background {
             return Err("bad_command: only Background has a desktop of its own".into());
+        }
+        if off_layout(events) && self.desk.x11_in_front_on_kwin() {
+            return Err(X11_TEXT_REFUSAL.into());
         }
         if self.hid.as_ref().is_none_or(|(of, _)| Some(*of) != self.desk.current()) {
             let (link, _, id, _) = self.desk.connect()?;

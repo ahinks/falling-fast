@@ -156,7 +156,7 @@ fn el(table: &[AxElement], title: &str) -> AxElement {
 
 /// Click into the fields and buttons where the elements say they are, and
 /// type: what a picture and a pointer do.
-fn drive(input: &mut DeskInput, ax: &mut DeskAx, status: &Path) {
+fn drive(input: &mut DeskInput, ax: &mut DeskAx, status: &Path, text: &str, after: &str) {
     let (_, table) = elements(ax, "Press me");
     assert!(!serde_json::to_string(&table).unwrap().contains("hunter2"));
     post(input, &click(&el(&table, "Press me")));
@@ -165,13 +165,12 @@ fn drive(input: &mut DeskInput, ax: &mut DeskAx, status: &Path) {
     post(input, &click(&el(&table, "Name")));
     eprintln!("a click takes {} ms", begun.elapsed().as_millis());
     wait_for("the field's focus", || state(status)["focus"] == "Name");
-    let text = "Ada Löve, 5 € ñ 漢 😀 Q?";
     typed(input, text);
     wait_for("the text", || state(status)["name"] == text);
     // A shortcut: all is selected, so what comes next replaces it.
     post(input, &keys(&["ctrl", "a"]));
-    typed(input, "Zoë");
-    wait_for("the shortcut", || state(status)["name"] == "Zoë");
+    typed(input, after);
+    wait_for("the shortcut", || state(status)["name"] == after);
 }
 
 #[test]
@@ -214,7 +213,7 @@ fn an_app_runs_on_a_hidden_kwin() {
     assert_ne!(Some(display.clone()), std::env::var("DISPLAY").ok());
 
     let mut ax = DeskAx::new(desk.clone());
-    drive(&mut input, &mut ax, &status);
+    drive(&mut input, &mut ax, &status, "Ada Löve, 5 € ñ 漢 😀 Q?", "Zoë");
 
     // The picture.
     let mut capture = desk.capture().unwrap();
@@ -251,7 +250,12 @@ fn an_app_runs_on_a_hidden_kwin() {
     wait_for("the X11 app in front", || {
         ax.front().is_some_and(|(_, n)| n.eq_ignore_ascii_case("x-fixture"))
     });
-    drive(&mut input, &mut ax, &x_status);
+    // Drawn in software the app can take seconds to show, far past `open`'s pause.
+    std::thread::sleep(Duration::from_secs(10));
+    // Only what its layout has, there: the rest is refused, never dropped.
+    drive(&mut input, &mut ax, &x_status, "Ada Love, 5 EUR Q?", "Zoe");
+    let accented = [PlannedEvent::Unicode { text: "ö".into() }];
+    assert!(input.post(&accented, Mode::Background, None).is_err());
     // Its X server lets in only who has the cookie of this desktop.
     let cookie = std::fs::read(folder.join("Xauthority")).unwrap();
     assert_eq!(knock(&display, &[]), 0);

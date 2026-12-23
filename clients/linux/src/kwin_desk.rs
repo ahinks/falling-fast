@@ -161,11 +161,17 @@ impl XSocket {
         // Far from the numbers desktops and Xvfb start at.
         for display in 60..200 {
             let lock = format!("/tmp/.X{display}-lock");
+            let socket = format!("{}/X{display}", Self::FOLDER);
+            // Left by one of ours that was killed: its number is free again.
+            if stale(&lock) {
+                let _ = fs::remove_file(&socket);
+                let _ = fs::remove_file(&lock);
+            }
             let Ok(mut file) = fs::OpenOptions::new().write(true).create_new(true).open(&lock) else {
                 continue;
             };
             let _ = writeln!(file, "{:>10}", std::process::id());
-            match UnixListener::bind(format!("{}/X{display}", Self::FOLDER)) {
+            match UnixListener::bind(&socket) {
                 Ok(listener) => return Ok((XSocket { display }, listener)),
                 Err(_) => {
                     let _ = fs::remove_file(&lock);
@@ -174,6 +180,15 @@ impl XSocket {
         }
         Err("no free X display number".into())
     }
+}
+
+/// A lock file whose process is gone. The files are the user's own or cannot
+/// be removed (`/tmp` is sticky).
+fn stale(lock: &str) -> bool {
+    fs::read_to_string(lock)
+        .ok()
+        .and_then(|t| t.trim().parse::<u32>().ok())
+        .is_some_and(|pid| !Path::new(&format!("/proc/{pid}")).exists())
 }
 
 impl Drop for XSocket {
