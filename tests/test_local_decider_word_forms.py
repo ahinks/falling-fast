@@ -219,3 +219,10 @@ def test_an_identifier_is_read_word_by_word():
     assert words_of("btnDelete") == "btn Delete"
     assert words_of("PDFExport") == "PDF Export"
     assert words_of("send_button") == "send_button"
+
+
+def test_wiping_asks_and_wipes_to_buy_do_not():
+    from fallingfast.decide.local import risky
+
+    assert risky("Wipe this disk") and risky("Wiping")
+    assert not risky("baby wipes")

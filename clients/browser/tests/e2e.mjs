@@ -482,15 +482,15 @@ const tests = {
     }
   },
   async "does two tasks at once, each in its own tabs"() {
-    PAGES.wipe = `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;
+    PAGES.tidy = `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`;
     const pick = (i) => panel.evaluate((i) => document.querySelectorAll("#helpers .pick")[i].click(), i);
     const kinds = () => panel.evaluate(() => [...document.querySelectorAll("#helpers .pick")].map((b) => b.className.split(" ")[0]).join());
     const tabs = () => panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent).join());
     await start([`open "${at("form")}"`, 'wait 2500\ntype #1 "Ada"\npress #4', 'done "Greeted"'], "greet her");
     await page("form");
     await panel.evaluate(() => document.querySelector("#add").click());
-    await start([`open "${at("wipe")}"`, "press #1", 'done "Gone"'], "clear the list");
-    assert.equal(await kinds(), "busy,busy");
+    await start([`open "${at("tidy")}"`, "press #1", 'done "Gone"'], "clear the list");
+    // (The second may ask at once: it has one page to load and one button to press.)
     // One asks and waits. The other works on, and its answer is not this question's.
     await until("a question", async () => (await kinds()) === "busy,ask");
     await pick(0);
@@ -502,8 +502,8 @@ const tests = {
     await pick(1);
     await answer(true);
     await finished();
-    assert.equal(await (await page("wipe")).textContent("#out"), "deleted");
-    assert.equal(await tabs(), "wipe");
+    assert.equal(await (await page("tidy")).textContent("#out"), "deleted");
+    assert.equal(await tabs(), "tidy");
     assert.match((await said()).join(), /^you: clear the list/);
     assert.equal(await frontTab(), at("yours"));
     // A tab one works in is not offered to the other.
@@ -511,7 +511,7 @@ const tests = {
     await until("your tabs", () => panel.$(`#mine li:has-text("yours")`));
     assert.equal(await panel.$(`#mine li:has-text("form")`), null);
     await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
-    await until("closed with its tab", async () => (await tabs()) === "form" && !ctx.pages().some((p) => p.url() === at("wipe")));
+    await until("closed with its tab", async () => (await tabs()) === "form" && !ctx.pages().some((p) => p.url() === at("tidy")));
     assert.ok(await panel.evaluate(() => document.querySelector("#helpers").hidden));
   },
   async "takes a task from another AI once you allow it, in tabs of its own"() {

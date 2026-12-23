@@ -33,7 +33,7 @@ RISKY = re.compile(
     r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order)|"
     r"(?:confirm|complet)(?:e|es|ing|s)?\s+(?:my\s+|the\s+|your\s+)?order|"
     r"recycle\s+bin|mov(?:e|es|ing)\s+(?:\w+\s+){0,3}(?:to|into)\s+(?:the\s+)?bin|"
-    r"wip(?:e|es|ing)|factory\s+(?:data\s+)?reset|reset\s+to\s+factory|"
+    r"wip(?:e|ing)|factory\s+(?:data\s+)?reset|reset\s+to\s+factory|"
     r"clear(?:s|ing)?\s+(?:\w+\s+){0,2}(?:history|data)|"
     r"discard(?:s|ing)?\s+(?:all\s+|my\s+|the\s+|your\s+)?(?:changes|drafts?))\b",
     re.I,

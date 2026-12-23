@@ -9,6 +9,7 @@ wrong, and never as a stack.
 from __future__ import annotations
 
 import asyncio
+import sys
 
 import pytest
 from mcp import Client
@@ -59,6 +60,7 @@ def test_point_says_the_instruction_is_missing():
     assert "instruction" in text and "invalid command batch" not in text
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="asyncio has no Unix sockets there")
 @pytest.mark.parametrize("op", ["observe", "act", "point", "run_task"])
 def test_on_linux_without_the_app_the_answer_says_to_open_it(monkeypatch, op):
     """It used to be "No module named 'Quartz'": only the app has the screen."""

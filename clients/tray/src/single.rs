@@ -120,7 +120,16 @@ mod tests {
         });
         rx.recv_timeout(Duration::from_secs(5)).expect("asked to show");
         drop(first);
-        assert!(matches!(claim(&dir), Claim::First(_)));
+        // A program another test starts holds a copy of the lock's handle
+        // between its fork and its exec.
+        let freed = (0..100).any(|_| {
+            let first = matches!(claim(&dir), Claim::First(_));
+            if !first {
+                thread::sleep(Duration::from_millis(50));
+            }
+            first
+        });
+        assert!(freed);
         let _ = fs::remove_dir_all(dir);
     }
 }
