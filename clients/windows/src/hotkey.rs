@@ -36,6 +36,13 @@ pub fn hotkey_event(id: i32) -> Option<HotkeyEvent> {
     }
 }
 
+/// The keys are kept when either one registered.
+pub fn any_registered(talk: bool, stop: bool) -> Result<(), String> {
+    (talk || stop)
+        .then_some(())
+        .ok_or_else(|| "Ctrl+Space and Win+Esc are taken by other programs".into())
+}
+
 /// While push to talk is held: letting go of Space or either Ctrl ends it.
 pub fn ends_talk(wparam: u32, vk: u32) -> bool {
     matches!(wparam, WM_KEYUP | WM_SYSKEYUP) && matches!(vk, VK_SPACE | VK_CONTROL | VK_LCONTROL | VK_RCONTROL)
@@ -61,6 +68,13 @@ mod tests {
             assert!(!ends_talk(WM_KEYDOWN, vk), "a repeat while held goes on");
         }
         assert!(!ends_talk(WM_KEYUP, 0x41), "another key changes nothing");
+    }
+
+    #[test]
+    fn one_key_is_enough_to_keep_the_keys() {
+        assert!(any_registered(false, true).is_ok(), "the stop key alone");
+        assert!(any_registered(true, false).is_ok());
+        assert!(any_registered(false, false).is_err());
     }
 
     #[test]

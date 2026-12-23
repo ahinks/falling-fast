@@ -1188,15 +1188,16 @@ pub fn start_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
 /// to `tx`; XKB's detectable auto-repeat folds a held key into one press and
 /// one release. While a grabbed key is down every key goes to the grab, so
 /// letting go of Ctrl or Space ends a held Ctrl+Space. Fails when another
-/// program holds either key.
-pub fn grab_tray_keys(tx: Sender<monitor::ShortcutEvent>) -> Result<(), String> {
+/// program holds the stop key. `false`: it holds push to talk (input methods
+/// use Ctrl+Space), and only the stop key is heard.
+pub fn grab_tray_keys(tx: Sender<monitor::ShortcutEvent>) -> Result<bool, String> {
     use x11rb::protocol::xproto::{GrabMode, ModMask};
 
     const SPACE: u32 = 0x20;
     let x = X11::connect()?;
     let codes =
         |keysym| -> Result<Vec<u8>, String> { Ok(x.keycodes_for(keysym)?.into_iter().map(|(c, _)| c).collect()) };
-    let (talk, stop) = (codes(SPACE)?, codes(keysyms::ESCAPE)?);
+    let (mut talk, stop) = (codes(SPACE)?, codes(keysyms::ESCAPE)?);
     if talk.is_empty() || stop.is_empty() {
         return Err("x11: the keyboard map has no Space or Escape".into());
     }
@@ -1206,8 +1207,8 @@ pub fn grab_tray_keys(tx: Sender<monitor::ShortcutEvent>) -> Result<(), String> 
         ModMask::M2,
         ModMask::LOCK | ModMask::M2,
     ];
-    for (keys, modifier) in [(&talk, ModMask::CONTROL), (&stop, ModMask::M4)] {
-        for &code in keys.iter() {
+    let grab = |keys: &[u8], modifier: ModMask| -> Result<(), String> {
+        for &code in keys {
             for lock in locks {
                 x.conn
                     .grab_key(false, x.root, modifier | lock, code, GrabMode::ASYNC, GrabMode::ASYNC)
@@ -1216,6 +1217,18 @@ pub fn grab_tray_keys(tx: Sender<monitor::ShortcutEvent>) -> Result<(), String> 
                     .map_err(|err| format!("x11: another program holds that key ({err})"))?;
             }
         }
+        Ok(())
+    };
+    grab(&stop, ModMask::M4)?;
+    let talks = grab(&talk, ModMask::CONTROL).is_ok();
+    if !talks {
+        // Not some of them: a grabbed key nobody listens to is a dead key.
+        for &code in &talk {
+            for lock in locks {
+                let _ = x.conn.ungrab_key(code, x.root, ModMask::CONTROL | lock);
+            }
+        }
+        talk.clear();
     }
     // Without XKB a held key repeats as release and press pairs; then a
     // hold would read as many taps. Ask for detectable auto-repeat.
@@ -1269,5 +1282,5 @@ pub fn grab_tray_keys(tx: Sender<monitor::ShortcutEvent>) -> Result<(), String> 
             }
         })
         .map_err(|err| format!("key grab thread: {err}"))?;
-    Ok(())
+    Ok(talks)
 }

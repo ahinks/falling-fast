@@ -16,12 +16,22 @@ pub struct Frame {
     pub owner: Option<TargetBinding>,
 }
 
+/// A grab's error once the person has stopped sharing their screen (Wayland):
+/// the task ends, and only their next request asks to share again.
+pub const SHARING_STOPPED: &str = "Screen sharing was stopped. Ask again to share your screen.";
+
 pub trait Capture {
     /// Re-read the display layout before bounds are used for a frame
     /// (#748). Default: no-op for backends that already read live
     /// coordinates (X11) or cannot change (portal snapshots). The session
     /// calls this at the top of every capture cycle.
     fn refresh(&mut self) {}
+    /// Open the source if it is not, or say why it cannot be (the person
+    /// declined to share the screen, the stream failed). Asked before the
+    /// bounds of each frame, which can only be missing.
+    fn ready(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     fn displays(&self) -> Vec<DisplayInfo>;
     /// `[x, y, w, h]` of a display in global points.
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]>;

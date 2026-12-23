@@ -16,7 +16,7 @@ makepkg -si
 `makepkg` clones the repo again from its `main` branch, builds the tray app
 and the client with cargo, runs the client's Rust tests and loads the tray
 app's UI once offscreen, installs the brain's exactly pinned dependencies
-(wheels only) and asks pacman to install the result. About 325 MB installed,
+(wheels only) and asks pacman to install the result. About 180 MB installed,
 most of it the brain's own Python.
 
 On KDE Plasma (the CachyOS default) you also want `xdg-desktop-portal-kde`. It

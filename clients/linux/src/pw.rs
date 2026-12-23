@@ -36,6 +36,22 @@ use crate::portal::{
 use crate::portal_dbus::{CursorCell, FrameSource, RawFrame};
 
 type Latest = Arc<Mutex<Option<RawFrame>>>;
+/// Why the stream delivers no more, once it does not.
+type Dead = Arc<Mutex<Option<String>>>;
+
+/// The stream is over (its node went, PipeWire restarted, an error): the last
+/// picture is dropped, so it is never taken for the screen as it is now. Its
+/// size stays, for the window it stood for.
+fn end_stream(latest: &Latest, dead: &Dead, why: String) {
+    if let Ok(mut d) = dead.lock() {
+        d.get_or_insert(why);
+    }
+    if let Ok(mut slot) = latest.lock()
+        && let Some(frame) = slot.as_mut()
+    {
+        frame.data = Vec::new();
+    }
+}
 
 // Spelled out: the `pw::keys` constants for these sit behind newer
 // pipewire-rs version features than this crate enables.
@@ -53,6 +69,7 @@ const VIDEO_FLAG_MODIFIER: u32 = 1 << 2;
 
 pub struct PipeWireFrames {
     latest: Latest,
+    dead: Dead,
     cursor: CursorCell,
     stop: pw::channel::Sender<()>,
 }
@@ -60,6 +77,10 @@ pub struct PipeWireFrames {
 impl FrameSource for PipeWireFrames {
     fn latest(&self) -> Option<RawFrame> {
         self.latest.lock().ok()?.clone()
+    }
+
+    fn dead(&self) -> Option<String> {
+        self.dead.lock().ok()?.clone()
     }
 
     fn cursor(&self) -> Option<CursorCell> {
@@ -315,9 +336,12 @@ impl PipeWireFrames {
         let fd: std::os::fd::OwnedFd = fd.into();
         let latest: Latest = Arc::new(Mutex::new(None));
         let cursor: CursorCell = Arc::new(Mutex::new(None));
+        let dead: Dead = Arc::default();
+        let (ended, ended_core, gone) = (dead.clone(), dead.clone(), latest.clone());
         let (stop, stop_rx) = pw::channel::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::channel();
         let shared = latest.clone();
+        let alive = dead.clone();
         let pointer = cursor.clone();
         let meta = cursor_meta_param().ok_or("pipewire: cursor meta pod")?;
         std::thread::Builder::new()
@@ -354,6 +378,15 @@ impl PipeWireFrames {
                         return;
                     }
                 };
+                let lost = shared.clone();
+                let _core_errors = core
+                    .add_listener_local()
+                    .error(move |id, _seq, _res, message| {
+                        if id == pw::core::PW_ID_CORE {
+                            end_stream(&lost, &ended_core, stream_failed(message));
+                        }
+                    })
+                    .register();
                 let mut props = properties! {
                     *pw::keys::MEDIA_TYPE => "Video",
                     *pw::keys::MEDIA_CATEGORY => "Capture",
@@ -380,11 +413,20 @@ impl PipeWireFrames {
                         size: [0, 0],
                         linear: false,
                     })
-                    .state_changed(move |_, _, _, new| {
+                    .state_changed(move |_, _, old, new| {
                         // Format negotiation failing ("no more input formats",
                         // public #1495) ends here; no frame would ever come.
-                        if let pw::stream::StreamState::Error(e) = new {
-                            let _ = failed.send(Err(stream_failed(&e)));
+                        match new {
+                            pw::stream::StreamState::Error(e) => {
+                                let why = stream_failed(&e);
+                                end_stream(&gone, &ended, why.clone());
+                                let _ = failed.send(Err(why));
+                            }
+                            // Its node is gone: nothing more comes.
+                            pw::stream::StreamState::Unconnected if old != pw::stream::StreamState::Unconnected => {
+                                end_stream(&gone, &ended, stream_failed("the shared screen is gone"));
+                            }
+                            _ => {}
                         }
                     })
                     .param_changed(move |stream, n, id, param| {
@@ -446,6 +488,9 @@ impl PipeWireFrames {
                         } else {
                             return;
                         };
+                        if alive.lock().map_or(true, |d| d.is_some()) {
+                            return;
+                        }
                         let frame = RawFrame {
                             width: w,
                             height: h,
@@ -484,7 +529,12 @@ impl PipeWireFrames {
             })
             .map_err(|e| format!("pipewire thread: {e}"))?;
         // Construct before waiting so Drop also stops the loop on timeout.
-        let frames = PipeWireFrames { latest, cursor, stop };
+        let frames = PipeWireFrames {
+            latest,
+            dead,
+            cursor,
+            stop,
+        };
         wait_for_first_frame(&ready_rx, FIRST_FRAME_TIMEOUT)?;
         Ok(frames)
     }
@@ -631,6 +681,23 @@ mod tests {
         // DRM_FORMAT_MOD_INVALID and a tiled modifier (I915_FORMAT_MOD_X_TILED).
         assert!(!is_linear(negotiated(Some(0x00ff_ffff_ffff_ffff))));
         assert!(!is_linear(negotiated(Some(0x0100_0000_0000_0001))));
+    }
+
+    #[test]
+    fn a_dead_stream_keeps_no_picture() {
+        let latest: Latest = Arc::new(Mutex::new(Some(RawFrame {
+            width: 2,
+            height: 1,
+            stride: 8,
+            format: PixelFormat::BGRX,
+            data: vec![1; 8],
+        })));
+        let dead = Dead::default();
+        end_stream(&latest, &dead, "gone".into());
+        end_stream(&latest, &dead, "later".into());
+        let frame = latest.lock().unwrap().clone().unwrap();
+        assert_eq!((frame.width, frame.height, frame.data.len()), (2, 1, 0));
+        assert_eq!(dead.lock().unwrap().as_deref(), Some("gone"));
     }
 
     #[test]

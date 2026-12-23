@@ -119,13 +119,16 @@ fn rehook() {
 /// The running keys; dropping it ends the thread, which unregisters them.
 pub struct Hotkeys {
     thread: u32,
+    /// Which keys registered (another program may hold one).
+    pub talk: bool,
+    pub stop: bool,
 }
 
 impl Hotkeys {
-    /// Ctrl+Space must register (another program may hold it); Win+Esc is
-    /// kept if it registers.
+    /// Win+Esc, then Ctrl+Space: each is kept if it registers, and the
+    /// caller says which did not.
     pub fn start(tx: Sender<HotkeyEvent>) -> Result<Hotkeys, String> {
-        let (ready_tx, ready_rx) = channel::<Result<u32, String>>();
+        let (ready_tx, ready_rx) = channel::<Result<(u32, bool, bool), String>>();
         std::thread::Builder::new()
             .name("fallingfast-hotkeys".into())
             .spawn(move || {
@@ -135,15 +138,16 @@ impl Hotkeys {
                 let _ = unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE) };
                 // SAFETY: registered for this thread (no window) and
                 // unregistered below on the same thread.
-                if unsafe { RegisterHotKey(None, TALK_ID, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE) }.is_err() {
-                    let _ = ready_tx.send(Err("Ctrl+Space is taken by another program".into()));
+                let stop = unsafe { RegisterHotKey(None, STOP_ID, MOD_WIN | MOD_NOREPEAT, VK_ESCAPE) }.is_ok();
+                // SAFETY: as above.
+                let talk = unsafe { RegisterHotKey(None, TALK_ID, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE) }.is_ok();
+                if let Err(e) = hotkey::any_registered(talk, stop) {
+                    let _ = ready_tx.send(Err(e));
                     return;
                 }
-                // SAFETY: as above.
-                let stop = unsafe { RegisterHotKey(None, STOP_ID, MOD_WIN | MOD_NOREPEAT, VK_ESCAPE) }.is_ok();
                 STATE.with_borrow_mut(|s| s.tx = Some(tx));
                 // SAFETY: this thread's id.
-                let _ = ready_tx.send(Ok(unsafe { GetCurrentThreadId() }));
+                let _ = ready_tx.send(Ok((unsafe { GetCurrentThreadId() }, talk, stop)));
                 // SAFETY: a plain message loop on this thread. It ends on
                 // WM_QUIT and on an error (never spins on -1).
                 while hooks::pumped(unsafe { GetMessageW(&mut msg, None, 0, 0) }.0) == Pumped::Message {
@@ -184,17 +188,19 @@ impl Hotkeys {
                 rehook();
                 // SAFETY: the ids this thread registered.
                 unsafe {
-                    let _ = UnregisterHotKey(None, TALK_ID);
+                    if talk {
+                        let _ = UnregisterHotKey(None, TALK_ID);
+                    }
                     if stop {
                         let _ = UnregisterHotKey(None, STOP_ID);
                     }
                 }
             })
             .map_err(|e| format!("hotkeys: {e}"))?;
-        let thread = ready_rx
+        let (thread, talk, stop) = ready_rx
             .recv_timeout(Duration::from_secs(5))
             .map_err(|_| "hotkeys: the thread did not start")??;
-        Ok(Hotkeys { thread })
+        Ok(Hotkeys { thread, talk, stop })
     }
 
     /// Watch for Esc twice (while an assistant acts) or stop watching. The

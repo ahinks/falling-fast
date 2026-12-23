@@ -125,8 +125,8 @@ pub fn with_cause(why: String, cause: Option<String>) -> String {
 }
 
 /// The Linux client's own flag, after the shared ones in `--help`.
-pub const MAX_WIDTH_USAGE: &str = "       [--max-width N]  scale screenshots down to at most N px wide (default 1920; \
-     1280 helps a slow model on this computer, public #1225)";
+pub const MAX_WIDTH_HELP: &str = "
+  --max-width N    screenshots at most N pixels wide (default 1920; 1280 helps a slow local model)";
 
 /// Smallest and largest `--max-width`.
 pub const MAX_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 320..=7680;
@@ -194,15 +194,9 @@ pub fn main() -> i32 {
     if let Some(width) = max_width {
         pixels::set_frame_width(width);
     }
-    let a = match runner::parse_args(&args) {
+    let a = match runner::args_or_exit(&args, MAX_WIDTH_HELP) {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("{e}");
-            if e.starts_with("usage:") || e.contains("\nusage:") {
-                eprintln!("{MAX_WIDTH_USAGE}");
-            }
-            return 2;
-        }
+        Err(code) => return code,
     };
     let print = |line: String| println!("{line}");
     // A run without --text only checks the connection: it builds no screen
@@ -282,7 +276,7 @@ pub mod tray {
             DisplayServer::None => Err("no graphical session (DISPLAY or WAYLAND_DISPLAY is not set)".into()),
             DisplayServer::X11 => Ok(Box::new(x11::X11Capture::new(x11::X11::connect()?, target)?)),
             DisplayServer::Wayland => Ok(Box::new(
-                open_portal(&Ask::new(target.is_some(), false), target)?.capture,
+                open_portal(&Ask::new(target.is_some(), false), target, &|_| {})?.capture,
             )),
         }
     }
@@ -294,24 +288,22 @@ pub mod tray {
         pub remote: Option<portal_dbus::RemoteInput>,
         /// Where the cursor is, when the session reports it as metadata.
         pub cursor: Option<portal_dbus::CursorWatch>,
-        /// Reopens this choice without a dialog (asked with `persist`).
-        pub restore_token: Option<String>,
     }
 
     /// Open a screen sharing session through the portal: the full screen,
     /// or (`target`) one app's window, picked in the compositor's dialog
     /// unless the ask's restore token reopens an earlier choice. Blocks
     /// until the user answers: call it off the GUI thread.
-    pub fn open_portal(ask: &Ask, target: Option<TargetBinding>) -> Result<Opened, String> {
-        let (session, frames) = linux::portal_session(ask)?;
-        let restore_token = session.restore_token.clone();
+    /// `keep` gets the new restore token as soon as the portal hands it over:
+    /// the old one is spent, even when no frame follows.
+    pub fn open_portal(ask: &Ask, target: Option<TargetBinding>, keep: &dyn Fn(String)) -> Result<Opened, String> {
+        let (session, frames) = linux::portal_session(ask, keep)?;
         let remote = ask.remote.then(|| portal_dbus::RemoteInput::new(session.clone()));
         let capture = portal_dbus::PortalCapture::new(session, frames, target);
         Ok(Opened {
             cursor: capture.cursor_watch(),
             capture,
             remote,
-            restore_token,
         })
     }
 
@@ -418,6 +410,7 @@ mod linux {
     /// A started portal session with its frames.
     pub(crate) fn portal_session(
         ask: &portal::Ask,
+        keep: &dyn Fn(String),
     ) -> Result<
         (
             std::sync::Arc<portal_dbus::PortalSession>,
@@ -426,6 +419,9 @@ mod linux {
         String,
     > {
         let mut session = portal_dbus::Portal::connect()?.start(ask)?;
+        if let Some(token) = session.restore_token.clone() {
+            keep(token);
+        }
         let frames = frame_source(session.fd.take().ok_or("no PipeWire remote")?, &session.stream)?;
         Ok((std::sync::Arc::new(session), frames))
     }
@@ -497,7 +493,7 @@ mod linux {
                     remote: mode == Mode::Drive,
                     ..keep.unwrap_or_default()
                 };
-                let (session, frames) = portal_session(&ask)?;
+                let (session, frames) = portal_session(&ask, &|_| {})?;
                 let token = session.restore_token.clone();
                 let capture = portal_dbus::PortalCapture::new(session.clone(), frames, target);
                 let input: Box<dyn Input> = if mode == Mode::Drive {
@@ -607,7 +603,7 @@ mod tests {
         ] {
             assert!(take_max_width(s(bad)).is_err(), "{bad:?}");
         }
-        assert!(MAX_WIDTH_USAGE.contains("--max-width"));
+        assert!(MAX_WIDTH_HELP.contains("--max-width"));
     }
 
     #[test]

@@ -51,6 +51,25 @@ pub fn is_xtest_device(name: &str) -> bool {
 /// Shortcut id bound through the GlobalShortcuts portal.
 pub const STOP_SHORTCUT_ID: &str = "fallingfast-stop";
 pub const STOP_SHORTCUT_TRIGGER: &str = "LOGO+Escape";
+/// A second stop key, bound in the same request: Plasma gives Super+Esc to
+/// System Monitor, and its portal then binds no key to that one. Plasma
+/// also has Super+Shift+Esc and Super+Ctrl+Esc for itself.
+pub const SPARE_STOP_SHORTCUT_ID: &str = "fallingfast-stop-2";
+pub const SPARE_STOP_SHORTCUT_TRIGGER: &str = "LOGO+ALT+Escape";
+
+/// The two stop shortcuts to bind, the usual one first.
+pub const STOP_SHORTCUTS: [(&str, &str, &str); 2] = [
+    (
+        STOP_SHORTCUT_ID,
+        "Stop Falling Fast (everything it is doing)",
+        STOP_SHORTCUT_TRIGGER,
+    ),
+    (
+        SPARE_STOP_SHORTCUT_ID,
+        "Stop Falling Fast (second key)",
+        SPARE_STOP_SHORTCUT_TRIGGER,
+    ),
+];
 
 /// What the OS side sends to the session.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,14 +82,16 @@ pub enum Signal {
 }
 
 pub fn shortcut_activated(id: &str) -> Option<Signal> {
-    (id == STOP_SHORTCUT_ID).then_some(Signal::Stop)
+    (shortcut_of(id) == Some(Shortcut::Stop)).then_some(Signal::Stop)
 }
 
 /// The stop shortcut only counts when the compositor says which keys trigger
 /// it (`trigger_description` from BindShortcuts): a binding the user never
 /// confirmed, or one with no keys, is no way to stop the agent.
 pub fn bound_trigger(shortcuts: &[(String, String)]) -> Result<String, String> {
-    trigger_of(shortcuts, STOP_SHORTCUT_ID).ok_or_else(|| "the compositor bound no keys to the stop shortcut".into())
+    trigger_of(shortcuts, STOP_SHORTCUT_ID)
+        .or_else(|| trigger_of(shortcuts, SPARE_STOP_SHORTCUT_ID))
+        .ok_or_else(|| "the compositor bound no keys to the stop shortcut".into())
 }
 
 fn trigger_of(shortcuts: &[(String, String)], wanted: &str) -> Option<String> {
@@ -110,7 +131,7 @@ pub struct ShortcutEvent {
 pub fn shortcut_of(id: &str) -> Option<Shortcut> {
     match id {
         TALK_SHORTCUT_ID => Some(Shortcut::Talk),
-        STOP_SHORTCUT_ID => Some(Shortcut::Stop),
+        STOP_SHORTCUT_ID | SPARE_STOP_SHORTCUT_ID => Some(Shortcut::Stop),
         _ => None,
     }
 }
@@ -120,13 +141,17 @@ pub fn shortcut_of(id: &str) -> Option<Shortcut> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Bound {
     pub talk: Option<String>,
+    /// The stop key in use: the usual one, else the second.
     pub stop: Option<String>,
+    /// The usual stop shortcut got no keys (something else has them).
+    pub usual_stop_taken: bool,
 }
 
 pub fn bound_triggers(shortcuts: &[(String, String)]) -> Bound {
     Bound {
         talk: trigger_of(shortcuts, TALK_SHORTCUT_ID),
-        stop: trigger_of(shortcuts, STOP_SHORTCUT_ID),
+        stop: bound_trigger(shortcuts).ok(),
+        usual_stop_taken: trigger_of(shortcuts, STOP_SHORTCUT_ID).is_none(),
     }
 }
 
@@ -359,16 +384,24 @@ mod tests {
             bound_triggers(&[s(TALK_SHORTCUT_ID, "Ctrl+Space"), s(STOP_SHORTCUT_ID, "Meta+Esc")]),
             Bound {
                 talk: Some("Ctrl+Space".into()),
-                stop: Some("Meta+Esc".into())
+                stop: Some("Meta+Esc".into()),
+                usual_stop_taken: false
             }
         );
         assert_eq!(
             bound_triggers(&[s(TALK_SHORTCUT_ID, ""), s(STOP_SHORTCUT_ID, "Meta+Esc")]),
             Bound {
                 talk: None,
-                stop: Some("Meta+Esc".into())
+                stop: Some("Meta+Esc".into()),
+                usual_stop_taken: false
             }
         );
+        // Plasma: Super+Esc is System Monitor's, so the second key stops.
+        let plasma = [s(STOP_SHORTCUT_ID, ""), s(SPARE_STOP_SHORTCUT_ID, "Meta+Alt+Esc")];
+        assert_eq!(bound_triggers(&plasma).stop.as_deref(), Some("Meta+Alt+Esc"));
+        assert!(bound_triggers(&plasma).usual_stop_taken);
+        assert_eq!(bound_trigger(&plasma), Ok("Meta+Alt+Esc".into()));
+        assert_eq!(shortcut_activated(SPARE_STOP_SHORTCUT_ID), Some(Signal::Stop));
         assert_eq!(grabbed(65, &[65], &[9]), Some(Shortcut::Talk));
         assert_eq!(grabbed(9, &[65], &[9]), Some(Shortcut::Stop));
         assert_eq!(grabbed(38, &[65], &[9]), None);

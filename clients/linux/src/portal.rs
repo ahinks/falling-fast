@@ -8,9 +8,11 @@
 //!   as the screencast so absolute pointer positions map to the stream.
 //! - GlobalShortcuts: the stop shortcut (see `monitor`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use fallingfast_client_core::backend::SHARING_STOPPED;
 use fallingfast_client_core::privacy::{TargetBinding, WindowInfo};
 
 pub const DESTINATION: &str = "org.freedesktop.portal.Desktop";
@@ -24,8 +26,9 @@ pub const DEVICE_KEYBOARD: u32 = 1;
 pub const DEVICE_POINTER: u32 = 2;
 /// ScreenCast cursor mode: drawn into the frames (so the model sees it).
 pub const CURSOR_EMBEDDED: u32 = 2;
-/// How long a started stream may take to deliver its first frame.
-pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a started stream may take to deliver its first frame. A stream
+/// that fails says so at once; this is for a slow start on a busy computer.
+pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(15);
 /// ScreenCast cursor mode: not drawn; its position comes with each buffer
 /// as metadata. Drive on Wayland watches it: the user moving the pointer away
 /// from where Drive put it is the only takeover Wayland lets an app see.
@@ -282,6 +285,70 @@ pub fn stream_failed(error: &str) -> String {
     }
 }
 
+/// How long a dead stream waits to hear that the person stopped sharing: the
+/// portal's `Session.Closed` may come a moment after PipeWire's news.
+pub const CLOSED_WAIT: Duration = Duration::from_millis(500);
+
+/// Whether a stream may still be read: not once the portal closed its session
+/// (the person stopped sharing) or the stream died (`dead` says why).
+pub fn stream_over(closed: &AtomicBool, dead: Option<String>, wait: Duration) -> Result<(), String> {
+    let until = Instant::now() + if dead.is_some() { wait } else { Duration::ZERO };
+    loop {
+        if closed.load(Ordering::SeqCst) {
+            return Err(SHARING_STOPPED.into());
+        }
+        if Instant::now() >= until {
+            return dead.map_or(Ok(()), Err);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The portal is still starting: after login it owns its name before its
+/// desktop's backend has added every interface. A refusal is not this.
+pub fn not_ready(error: &str) -> bool {
+    let Some(name) = error.strip_prefix("portal: org.freedesktop.DBus.Error.") else {
+        return false;
+    };
+    ["UnknownMethod", "UnknownInterface", "ServiceUnknown", "NoReply"]
+        .iter()
+        .any(|n| name.starts_with(n))
+}
+
+/// Tries for a portal that is not ready: a minute, `READY_EVERY` apart.
+pub const READY_TRIES: usize = 30;
+pub const READY_EVERY: Duration = Duration::from_secs(2);
+/// Further tries for a caller that reports the minute's failure and goes on
+/// waiting: ten minutes, `LATE_EVERY` apart.
+pub const LATE_TRIES: usize = 20;
+pub const LATE_EVERY: Duration = Duration::from_secs(30);
+
+/// `attempt`, again while the portal is not ready, up to `tries` in all.
+/// With `late`, it is then told once and the slower tries follow.
+pub fn when_ready<T>(
+    tries: usize,
+    late: Option<&dyn Fn()>,
+    sleep: &mut dyn FnMut(Duration),
+    mut attempt: impl FnMut() -> Result<T, String>,
+) -> Result<T, String> {
+    let all = tries + late.map_or(0, |_| LATE_TRIES);
+    let mut tried = 1;
+    loop {
+        match attempt() {
+            Err(e) if not_ready(&e) && tried < all => {
+                if tried == tries
+                    && let Some(late) = late
+                {
+                    late();
+                }
+                sleep(if tried < tries { READY_EVERY } else { LATE_EVERY });
+                tried += 1;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Waits for `publish_frame`'s first signal, a setup error from the
 /// PipeWire thread, or `timeout`.
 pub fn wait_for_first_frame(ready: &mpsc::Receiver<Result<(), String>>, timeout: Duration) -> Result<(), String> {
@@ -447,6 +514,79 @@ mod tests {
             err,
             "pipewire: the capture stream failed (error alloc buffers: Invalid argument); capture stopped"
         );
+    }
+
+    #[test]
+    fn only_a_portal_still_starting_is_waited_for() {
+        for e in [
+            "portal: org.freedesktop.DBus.Error.UnknownMethod: No such interface \
+             org.freedesktop.portal.GlobalShortcuts on object at path /org/freedesktop/portal/desktop",
+            "portal: org.freedesktop.DBus.Error.UnknownInterface: x",
+            "portal: org.freedesktop.DBus.Error.ServiceUnknown: x",
+            "portal: org.freedesktop.DBus.Error.NoReply: x; registering the portal app id failed",
+        ] {
+            assert!(not_ready(e), "{e}");
+        }
+        for e in [
+            CANCELLED,
+            REQUEST_FAILED,
+            "portal: org.freedesktop.DBus.Error.AccessDenied: x",
+            // The bind's own error, with an old portal's missing Registry after it.
+            "the user cancelled the portal dialog; registering the portal app id \"a\" failed \
+             (portal: org.freedesktop.DBus.Error.UnknownMethod: x)",
+        ] {
+            assert!(!not_ready(e), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_portal_that_comes_up_late_is_used() {
+        let absent = || "portal: org.freedesktop.DBus.Error.UnknownMethod: not yet".to_string();
+        let run = |ready_at: usize, late: bool| {
+            let (mut tried, mut slept) = (0, Vec::new());
+            let told = std::cell::Cell::new(0);
+            let tell = || told.set(told.get() + 1);
+            let got = when_ready(
+                READY_TRIES,
+                late.then_some(&tell as &dyn Fn()),
+                &mut |d| slept.push(d),
+                || {
+                    tried += 1;
+                    if tried >= ready_at { Ok(tried) } else { Err(absent()) }
+                },
+            );
+            (got, tried, slept, told.get())
+        };
+        let (got, _, slept, told) = run(4, true);
+        assert_eq!((got, slept, told), (Ok(4), vec![READY_EVERY; 3], 0));
+        let (got, tried, _, _) = run(usize::MAX, false);
+        assert_eq!((got, tried), (Err(absent()), READY_TRIES));
+        // After a minute the caller says so, and a later try still works.
+        let (got, _, slept, told) = run(READY_TRIES + 2, true);
+        assert_eq!((got, told), (Ok(READY_TRIES + 2), 1));
+        assert_eq!(slept.last(), Some(&LATE_EVERY));
+        let (got, tried, _, told) = run(usize::MAX, true);
+        assert_eq!((got.is_err(), tried, told), (true, READY_TRIES + LATE_TRIES, 1));
+        // A refusal is final.
+        let mut tried = 0;
+        let refused: Result<(), String> = when_ready(READY_TRIES, None, &mut |_| {}, || {
+            tried += 1;
+            Err(CANCELLED.into())
+        });
+        assert_eq!((refused, tried), (Err(CANCELLED.into()), 1));
+    }
+
+    #[test]
+    fn a_stopped_or_dead_stream_is_not_read() {
+        let (open, closed) = (AtomicBool::new(false), AtomicBool::new(true));
+        let wait = Duration::from_millis(20);
+        assert_eq!(stream_over(&open, None, wait), Ok(()));
+        assert_eq!(stream_over(&closed, None, wait), Err(SHARING_STOPPED.into()));
+        assert_eq!(
+            stream_over(&closed, Some("gone".into()), wait),
+            Err(SHARING_STOPPED.into())
+        );
+        assert_eq!(stream_over(&open, Some("gone".into()), wait), Err("gone".into()));
     }
 
     #[test]

@@ -88,6 +88,30 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
 
 pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes]";
 
+/// `--help`, which is an answer and not an error.
+pub const HELP: &str = "Falling Fast's client. It asks the brain for one task and shows each step.
+
+  --text TEXT      the task; without it only the connection is checked
+  --mode MODE      dry-run (default: shows the steps, clicks nothing), background or guide
+  --private NAME   see and use only this app
+  --seconds N      stop waiting for the task after N seconds
+  --yes            agree to what is shared without being asked
+  --brain URL      another brain than ws://127.0.0.1:8765/v1/session
+  --fake           a made-up screen, for a test";
+
+/// The arguments, or the exit code after the help or what is wrong with them.
+/// `more`: help of the flags the caller took out before.
+pub fn args_or_exit(args: &[String], more: &str) -> Result<Args, i32> {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{HELP}{more}");
+        return Err(0);
+    }
+    parse_args(args).map_err(|e| {
+        eprintln!("{e}");
+        2
+    })
+}
+
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
     pid: 4242,
@@ -128,12 +152,9 @@ pub const ANOTHER_FALLINGFAST_EXIT: i32 = 3;
 
 pub fn main(client_name: &str, real: fn() -> Result<Backends, String>) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let a = match parse_args(&args) {
+    let a = match args_or_exit(&args, "") {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("{e}");
-            return 2;
-        }
+        Err(code) => return code,
     };
     let backends = if a.fake {
         fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0
@@ -764,6 +785,9 @@ mod tests {
             (Mode::DryRun, true, DEFAULT_BRAIN_URL)
         );
         assert!(parse_args(&s(&["--text", "  "])).is_err());
+        assert_eq!(args_or_exit(&s(&["--help"]), "").unwrap_err(), 0);
+        assert_eq!(args_or_exit(&s(&["--text", "hi", "-h"]), "").unwrap_err(), 0);
+        assert_eq!(args_or_exit(&s(&["--nonsense"]), "").unwrap_err(), 2);
         assert!(parse_args(&s(&["--mode", "drive"])).is_err());
         assert!(
             parse_args(&s(&["--mode", "background"]))

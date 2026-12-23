@@ -7,6 +7,7 @@
 //! `pipewire` feature.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -155,10 +156,9 @@ impl Portal {
         Self::session_handle(&r)
     }
 
-    /// Start a screencast (and, for drive mode, remote input in the same
-    /// session). Shows the compositor's picker unless the ask's restore
-    /// token reopens an earlier choice.
-    pub fn start(mut self, ask: &Ask) -> Result<PortalSession, String> {
+    /// The session with its devices and sources picked, up to `Start`, and
+    /// whether the cursor comes as metadata.
+    fn prepare(&mut self, ask: &Ask) -> Result<(OwnedObjectPath, bool), String> {
         const SC: &str = "org.freedesktop.portal.ScreenCast";
         const RD: &str = "org.freedesktop.portal.RemoteDesktop";
         let session = self.create_session(if ask.remote { RD } else { SC })?;
@@ -181,6 +181,25 @@ impl Portal {
             }
         }
         picked?;
+        Ok((session, cursor_metadata))
+    }
+
+    /// Start a screencast (and, for drive mode, remote input in the same
+    /// session). Shows the compositor's picker unless the ask's restore
+    /// token reopens an earlier choice.
+    pub fn start(mut self, ask: &Ask) -> Result<PortalSession, String> {
+        const SC: &str = "org.freedesktop.portal.ScreenCast";
+        const RD: &str = "org.freedesktop.portal.RemoteDesktop";
+        // Nothing here shows a dialog, so a portal still starting is waited for.
+        let ready = portal::when_ready(portal::READY_TRIES, None, &mut std::thread::sleep, || self.prepare(ask));
+        let (session, cursor_metadata) = match ready {
+            Ok(ready) => ready,
+            Err(e) => {
+                let _ = self.conn.clone().close();
+                return Err(e);
+            }
+        };
+        let handle = ObjectPath::from(&session);
         let token = self.token();
         let results = self.request(
             if ask.remote { RD } else { SC },
@@ -206,7 +225,9 @@ impl Portal {
             .body()
             .deserialize()
             .map_err(e)?;
+        let closed = watch_closed(&self.conn, &session)?;
         Ok(PortalSession {
+            closed,
             conn: self.conn,
             handle: session,
             stream,
@@ -215,6 +236,33 @@ impl Portal {
             cursor_metadata,
         })
     }
+}
+
+/// Set when the portal closes `session` itself: the person pressed "stop
+/// sharing". Closing the connection (the session's drop) ends the watch.
+fn watch_closed(conn: &Connection, session: &OwnedObjectPath) -> Result<Arc<AtomicBool>, String> {
+    let proxy = zbus::blocking::proxy::Builder::<zbus::blocking::Proxy>::new(conn)
+        .destination(DESTINATION)
+        .map_err(e)?
+        .path(session.clone())
+        .map_err(e)?
+        .interface("org.freedesktop.portal.Session")
+        .map_err(e)?
+        .cache_properties(CacheProperties::No)
+        .build()
+        .map_err(e)?;
+    let mut signals = proxy.receive_signal("Closed").map_err(e)?;
+    let closed = Arc::new(AtomicBool::new(false));
+    let told = closed.clone();
+    std::thread::Builder::new()
+        .name("fallingfast-portal-closed".into())
+        .spawn(move || {
+            if signals.next().is_some() {
+                told.store(true, Ordering::SeqCst);
+            }
+        })
+        .map_err(|err| format!("portal thread: {err}"))?;
+    Ok(closed)
 }
 
 fn parse_streams(v: &Value) -> Vec<Stream> {
@@ -290,6 +338,8 @@ pub struct PortalSession {
     pub restore_token: Option<String>,
     /// The cursor comes as metadata, not in the frames.
     pub cursor_metadata: bool,
+    /// The portal closed the session (`watch_closed`).
+    closed: Arc<AtomicBool>,
 }
 
 impl PortalSession {
@@ -319,6 +369,7 @@ impl Drop for PortalSession {
             "Close",
             &(),
         );
+        let _ = self.conn.clone().close();
     }
 }
 
@@ -339,7 +390,12 @@ pub struct RawFrame {
 pub type CursorCell = Arc<Mutex<Option<(CursorAt, Instant)>>>;
 
 pub trait FrameSource {
+    /// The newest frame. A dead stream's has its size and no pixels.
     fn latest(&self) -> Option<RawFrame>;
+    /// Why the stream delivers no more, once it does not.
+    fn dead(&self) -> Option<String> {
+        None
+    }
     /// The cursor metadata of the newest buffers, when the stream has any.
     fn cursor(&self) -> Option<CursorCell> {
         None
@@ -429,6 +485,7 @@ impl Capture for PortalCapture {
     }
 
     fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+        portal::stream_over(&self.session.closed, self.frames.dead(), portal::CLOSED_WAIT)?;
         let f = self.frames.latest().ok_or("no frame from the compositor yet")?;
         let bounds = self.bounds().ok_or("unknown stream size")?;
         let rgb = pixels::to_rgb(&f.data, f.width, f.height, f.stride, f.format)?;
@@ -567,7 +624,14 @@ fn bind_shortcuts(app_id: &str, wanted: &[Wanted]) -> Result<BoundSession, Strin
         )
         .map(|_| ())
         .map_err(e);
-    let session = portal.create_session(GLOBAL_SHORTCUTS)?;
+    let session = match portal.create_session(GLOBAL_SHORTCUTS) {
+        Ok(session) => session,
+        Err(e) => {
+            // The thread still listening for the answer goes with it.
+            let _ = portal.conn.close();
+            return Err(e);
+        }
+    };
     let token = portal.token();
     let mut o = Options::new();
     o.insert("handle_token", Value::from(token.as_str()));
@@ -638,18 +702,17 @@ fn watch_shortcuts(
     Ok(())
 }
 
+/// The CLI's wait for a portal still starting: someone is at the terminal,
+/// and the screen's sharing came up first.
+const CLI_TRIES: usize = 6;
+
 /// Bind the stop shortcut through the GlobalShortcuts portal and report its
 /// activations from a thread. Fails when the portal backend lacks it.
 pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
     let app_id = monitor::app_id(std::env::var("FALLINGFAST_APP_ID").ok());
-    let s = bind_shortcuts(
-        &app_id,
-        &[(
-            monitor::STOP_SHORTCUT_ID,
-            "Stop Falling Fast (everything it is doing)",
-            monitor::STOP_SHORTCUT_TRIGGER,
-        )],
-    )?;
+    let s = portal::when_ready(CLI_TRIES, None, &mut std::thread::sleep, || {
+        bind_shortcuts(&app_id, &monitor::STOP_SHORTCUTS)
+    })?;
     // Only a shortcut the compositor bound to real keys can stop the agent.
     monitor::bound_trigger(&s.bound).map_err(|err| s.unbound(err))?;
     watch_shortcuts(&s, "Activated", move |id, _| match monitor::shortcut_activated(id) {
@@ -661,27 +724,36 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
 /// The tray app's keys, push to talk and stop, in one GlobalShortcuts
 /// session (one dialog). Each key's presses and releases go to `tx`, with the
 /// compositor's activation token when it sends one. Returns the keys bound;
-/// fails when the portal lacks GlobalShortcuts or the user bound neither.
-pub fn start_tray_shortcuts(tx: Sender<monitor::ShortcutEvent>) -> Result<monitor::Bound, String> {
+/// fails when the portal lacks GlobalShortcuts, and without `late` also when
+/// the user bound neither.
+/// With `late`, a portal still starting is waited for (`portal::when_ready`,
+/// which blocks: call it off the GUI thread); without, one try is made.
+pub fn start_tray_shortcuts(
+    tx: Sender<monitor::ShortcutEvent>,
+    late: Option<&dyn Fn()>,
+) -> Result<monitor::Bound, String> {
     let app_id = monitor::tray_app_id(std::env::var("FALLINGFAST_APP_ID").ok());
-    let s = bind_shortcuts(
-        &app_id,
-        &[
-            (
-                monitor::TALK_SHORTCUT_ID,
-                "Falling Fast: tap to open, hold to talk",
-                monitor::TALK_SHORTCUT_TRIGGER,
-            ),
-            (
-                monitor::STOP_SHORTCUT_ID,
-                "Stop Falling Fast (everything it is doing)",
-                monitor::STOP_SHORTCUT_TRIGGER,
-            ),
-        ],
-    )?;
+    let wanted = [
+        (
+            monitor::TALK_SHORTCUT_ID,
+            "Falling Fast: tap to open, hold to talk",
+            monitor::TALK_SHORTCUT_TRIGGER,
+        ),
+        monitor::STOP_SHORTCUTS[0],
+        monitor::STOP_SHORTCUTS[1],
+    ];
+    let tries = if late.is_some() { portal::READY_TRIES } else { 1 };
+    let s = portal::when_ready(tries, late, &mut std::thread::sleep, || {
+        bind_shortcuts(&app_id, &wanted)
+    })?;
     let bound = monitor::bound_triggers(&s.bound);
     if bound.talk.is_none() && bound.stop.is_none() {
-        return Err(s.unbound("the compositor bound no keys to Falling Fast's shortcuts".into()));
+        let why = s.unbound("the compositor bound no keys to Falling Fast's shortcuts".into());
+        if late.is_none() {
+            return Err(why);
+        }
+        // KDE asks once: keys given later in its settings are heard here too.
+        eprintln!("fallingfast: {why}");
     }
     for (signal, pressed) in [("Activated", true), ("Deactivated", false)] {
         let tx = tx.clone();
