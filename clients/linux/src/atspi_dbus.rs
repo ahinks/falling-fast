@@ -5,7 +5,9 @@
 //! Never run on real Linux by its author: cross-checked from macOS; the Xvfb
 //! end-to-end test exercises it against at-spi2-core and a GTK app.
 
+use std::cell::Cell;
 use std::future::poll_fn;
+use std::io::ErrorKind;
 use std::pin::Pin;
 use std::task::Poll;
 use std::time::Duration;
@@ -44,6 +46,8 @@ pub struct DbusSource {
     coords: u32,
     /// The children of the element last asked about, which came along.
     kids: Option<(ObjRef, Vec<ObjRef>)>,
+    /// Questions that timed out (`Source::unanswered`).
+    unanswered: Cell<u32>,
 }
 
 /// What goes with a question.
@@ -56,9 +60,6 @@ enum Ask {
 }
 
 type Answer<'a> = Pin<Box<dyn Future<Output = zbus::Result<Message>> + 'a>>;
-
-/// Questions sent before the first answer is waited for.
-const AT_ONCE: usize = 32;
 
 /// Wait for all of them, in their order.
 async fn together(mut asked: Vec<Answer<'_>>) -> Vec<zbus::Result<Message>> {
@@ -153,6 +154,7 @@ impl DbusSource {
             conn,
             coords: COORD_SCREEN,
             kids: None,
+            unanswered: Cell::new(0),
         })
     }
 
@@ -161,12 +163,9 @@ impl DbusSource {
         B: Serialize + DynamicType,
         R: DeserializeOwned + Type,
     {
-        self.conn
-            .call_method(Some(dest), path, Some(iface), method, body)
-            .map_err(e)?
-            .body()
-            .deserialize::<R>()
-            .map_err(e)
+        let answer = self.conn.call_method(Some(dest), path, Some(iface), method, body);
+        self.count(std::slice::from_ref(&answer));
+        answer.map_err(e)?.body().deserialize::<R>().map_err(e)
     }
 
     fn send<'a>(&'a self, o: &'a ObjRef, iface: &'static str, method: &'static str, with: Ask) -> Answer<'a> {
@@ -183,15 +182,26 @@ impl DbusSource {
         })
     }
 
+    /// Questions asked at once and left unanswered count as one.
+    fn count(&self, answers: &[zbus::Result<Message>]) {
+        let late = |a: &zbus::Result<Message>| matches!(a, Err(zbus::Error::InputOutput(err)) if err.kind() == ErrorKind::TimedOut);
+        if answers.iter().any(late) {
+            self.unanswered.set(self.unanswered.get() + 1);
+        }
+    }
+
+    fn wait(&self, asked: Vec<Answer<'_>>) -> Vec<zbus::Result<Message>> {
+        let got = zbus::block_on(together(asked));
+        self.count(&got);
+        got
+    }
+
     fn ask(&self, o: &ObjRef, all: &[(&'static str, &'static str, Ask)]) -> Vec<Result<Message, String>> {
         let asked = all
             .iter()
             .map(|(iface, method, with)| self.send(o, iface, method, *with))
             .collect();
-        zbus::block_on(together(asked))
-            .into_iter()
-            .map(|a| a.map_err(e))
-            .collect()
+        self.wait(asked).into_iter().map(|a| a.map_err(e)).collect()
     }
 
     fn prop<T>(&self, dest: &str, path: &str, iface: &str, name: &str) -> Result<T, String>
@@ -290,16 +300,18 @@ impl Source for DbusSource {
         Ok(refs(self.call(&o.bus, &o.path, ACCESSIBLE, "GetChildren", &())?))
     }
 
+    fn unanswered(&self) -> u32 {
+        self.unanswered.get()
+    }
+
     fn shows(&mut self, all: &[ObjRef]) -> bool {
-        all.chunks(AT_ONCE).any(|some| {
-            let asked = some
-                .iter()
-                .map(|o| self.send(o, ACCESSIBLE, "GetState", Ask::Nothing))
-                .collect();
-            zbus::block_on(together(asked))
-                .into_iter()
-                .any(|s| read(s.map_err(e)).is_ok_and(|s: Vec<u32>| has_state(&s, state::SHOWING)))
-        })
+        let asked = all
+            .iter()
+            .map(|o| self.send(o, ACCESSIBLE, "GetState", Ask::Nothing))
+            .collect();
+        self.wait(asked)
+            .into_iter()
+            .any(|s| read(s.map_err(e)).is_ok_and(|s: Vec<u32>| has_state(&s, state::SHOWING)))
     }
 
     fn text(&mut self, o: &ObjRef, max: i32) -> Option<String> {

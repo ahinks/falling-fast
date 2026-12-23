@@ -12,6 +12,7 @@
 //! - Hidden subtrees (no SHOWING state) are skipped, and the walk is capped.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use fallingfast_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 
@@ -218,6 +219,10 @@ pub trait Source {
     /// with none of them is refused: action 0 could be anything.
     fn do_action(&mut self, obj: &ObjRef, preferred: &[&str]) -> Result<(), String>;
     fn grab_focus(&mut self, obj: &ObjRef) -> Result<(), String>;
+    /// Questions an app has left unanswered so far.
+    fn unanswered(&self) -> u32 {
+        0
+    }
     /// Whether any of these has the SHOWING state.
     fn shows(&mut self, all: &[ObjRef]) -> bool;
     /// Component.ScrollTo, else the focus where that is allowed: GTK 3
@@ -230,6 +235,13 @@ pub trait Source {
 pub const MAX_NODES: usize = 3000;
 pub const MAX_DEPTH: usize = 48;
 pub const MAX_TEXT: i32 = 500;
+/// The longest one walk goes on; what was read by then is what there is.
+/// `MAX_NODES` of an app that answers take about a second.
+pub const WALK_TIME: Duration = Duration::from_secs(5);
+/// Unanswered questions after which a walk ends: the app is frozen.
+const MAX_UNANSWERED: u32 = 3;
+/// Objects asked at once whether they show.
+const SHOWS_AT_ONCE: usize = 32;
 /// Actions tried in order for `press #N`.
 pub const PRESS_ACTIONS: [&str; 6] = ["click", "press", "activate", "toggle", "jump", "open"];
 
@@ -309,9 +321,20 @@ struct Walk<'a> {
     whole: bool,
     nodes: usize,
     listed: Vec<Listed>,
+    /// When the walk ends, and `Source::unanswered` as it began.
+    until: Instant,
+    unanswered: u32,
+    /// It ended before it had read everything.
+    cut: bool,
 }
 
 impl Walk<'_> {
+    /// Whether to ask no more: out of time, or the app no longer answers.
+    fn over(&mut self) -> bool {
+        self.cut |= Instant::now() >= self.until || self.src.unanswered() - self.unanswered >= MAX_UNANSWERED;
+        self.cut
+    }
+
     /// A child can live on another connection (an embedded plug, a
     /// misbehaving toolkit): it is walked only when that connection's pid
     /// is the target too.
@@ -337,7 +360,7 @@ impl Walk<'_> {
     }
 
     fn node(&mut self, obj: &ObjRef, depth: usize) -> Option<Accessible> {
-        if depth > MAX_DEPTH || self.nodes >= MAX_NODES {
+        if depth > MAX_DEPTH || self.nodes >= MAX_NODES || self.over() {
             return None;
         }
         self.nodes += 1;
@@ -349,7 +372,9 @@ impl Walk<'_> {
             // GTK 3 says so of the whole area around a list once that is
             // scrolled, but not of the rows in it that show.
             let kids = self.src.children(obj).unwrap_or_default();
-            hidden = !self.src.shows(&kids);
+            hidden = !kids
+                .chunks(SHOWS_AT_ONCE)
+                .any(|some| !self.over() && self.src.shows(some));
         }
         if hidden && !self.whole {
             return None;
@@ -423,9 +448,24 @@ pub fn read_tree(
     frame: [u32; 2],
     whole: bool,
 ) -> Result<(Vec<AxNode>, Vec<Listed>), String> {
+    read_tree_within(src, target, probe, region, frame, whole, WALK_TIME)
+}
+
+fn read_tree_within(
+    src: &mut dyn Source,
+    target: TargetBinding,
+    probe: &dyn ProcessProbe,
+    region: [f64; 4],
+    frame: [u32; 2],
+    whole: bool,
+    time: Duration,
+) -> Result<(Vec<AxNode>, Vec<Listed>), String> {
     let apps = target_apps(src, target, probe)?;
     let buses = apps.iter().map(|a| (a.bus.clone(), true)).collect();
     let mut w = Walk {
+        until: Instant::now() + time,
+        unanswered: src.unanswered(),
+        cut: false,
         src,
         target,
         probe,
@@ -437,10 +477,11 @@ pub fn read_tree(
         listed: Vec::new(),
     };
     let mut roots: Vec<Accessible> = apps.iter().filter_map(|app| w.node(app, 0)).collect();
-    let mut listed = w.listed;
+    let (mut listed, cut) = (w.listed, w.cut);
     // Window coordinates place an element only when the frame is that window:
-    // one window, the frame's size. Otherwise no element has a place.
-    if w.src.window_coords() && !fills(&roots, frame) {
+    // one window, the frame's size. Otherwise no element has a place, and after
+    // a walk that was cut short no one knows that there is no other window.
+    if w.src.window_coords() && (cut || !fills(&roots, frame)) {
         roots.iter_mut().for_each(unplace);
         listed.iter_mut().for_each(|l| l.rect = NOWHERE);
     }
@@ -483,7 +524,7 @@ pub fn find<'a>(
 pub mod tests {
     use super::*;
     use fallingfast_client_core::privacy::element_table;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     #[test]
     fn a_press_is_found_whatever_the_desktop_language() {
@@ -609,6 +650,9 @@ pub mod tests {
         pub text_reads: Vec<ObjRef>,
         pub info_reads: Vec<ObjRef>,
         pub acted: Vec<(String, ObjRef)>,
+        /// Objects that never answer, and the questions that timed out.
+        pub frozen: HashSet<ObjRef>,
+        pub unanswered: u32,
     }
 
     pub fn obj(bus: &str, path: &str) -> ObjRef {
@@ -801,6 +845,10 @@ pub mod tests {
         }
         fn info(&mut self, o: &ObjRef) -> Result<NodeInfo, String> {
             self.info_reads.push(o.clone());
+            if self.frozen.contains(o) {
+                self.unanswered += 1;
+                return Err("timed out".into());
+            }
             self.nodes.get(o).map(|n| n.0.clone()).ok_or("gone".into())
         }
         fn children(&mut self, o: &ObjRef) -> Result<Vec<ObjRef>, String> {
@@ -821,7 +869,14 @@ pub mod tests {
             self.acted.push(("focus".into(), o.clone()));
             Ok(())
         }
+        fn unanswered(&self) -> u32 {
+            self.unanswered
+        }
         fn shows(&mut self, all: &[ObjRef]) -> bool {
+            if all.iter().any(|o| self.frozen.contains(o)) {
+                self.unanswered += 1;
+                return false;
+            }
             all.iter().any(|o| {
                 self.nodes
                     .get(o)
@@ -836,6 +891,62 @@ pub mod tests {
             self.acted.push((format!("insert {text}"), o.clone()));
             Ok(())
         }
+    }
+
+    /// Pid 10's one window with `rows` buttons in it, all over the frame.
+    fn long_list(rows: usize) -> (FakeBus, Vec<ObjRef>) {
+        let mut b = FakeBus::default();
+        b.pids.insert(":1.5".into(), 10);
+        let root = obj(":1.5", "/org/a11y/atspi/accessible/root");
+        let (window, list): (ObjRef, Vec<ObjRef>) = (
+            obj(":1.5", "/w"),
+            (0..rows).map(|i| obj(":1.5", &format!("/{i}"))).collect(),
+        );
+        b.add(root, "application", 75, "app", [0, 0, 0, 0], vec![window.clone()], None);
+        b.add(window, "frame", 23, "Window", [0, 0, 400, 300], list.clone(), None);
+        for row in &list {
+            b.add(row.clone(), "push button", 43, "Row", [0, 0, 400, 20], vec![], None);
+        }
+        (b, list)
+    }
+
+    fn read_list(bus: &mut FakeBus, time: Duration) -> Vec<Listed> {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let region = [0.0, 0.0, 400.0, 300.0];
+        let read = read_tree_within(bus, target, &probe, region, [400, 300], false, time);
+        read.unwrap().1
+    }
+
+    #[test]
+    fn a_large_list_is_read_whole() {
+        let (mut bus, _) = long_list(MAX_NODES - 2);
+        assert_eq!(read_list(&mut bus, WALK_TIME).len(), MAX_NODES);
+    }
+
+    #[test]
+    fn a_frozen_app_ends_the_walk_with_what_was_read() {
+        let (mut bus, rows) = long_list(200);
+        bus.frozen.extend(rows[5..].iter().cloned());
+        bus.unanswered = 40; // from earlier walks
+        let listed = read_list(&mut bus, WALK_TIME);
+        assert_eq!(listed.len(), 2 + 5);
+        assert_eq!(bus.info_reads.len(), listed.len() + MAX_UNANSWERED as usize);
+        // Where places count from the window, a part of a tree has none.
+        bus.window = true;
+        assert!(read_list(&mut bus, WALK_TIME).iter().all(|l| l.rect == NOWHERE));
+        // And the walk has one deadline for everything.
+        assert_eq!(read_list(&mut bus, Duration::ZERO), []);
+    }
+
+    #[test]
+    fn asking_what_shows_ends_with_a_frozen_app_too() {
+        let (mut bus, rows) = long_list(1000);
+        bus.frozen.extend(rows.iter().cloned());
+        let window = bus.nodes.get_mut(&obj(":1.5", "/w")).unwrap();
+        window.0.states = vec![1 << state::VISIBLE, 0];
+        read_list(&mut bus, WALK_TIME);
+        assert_eq!(bus.unanswered, MAX_UNANSWERED);
     }
 
     pub struct Alive(pub HashMap<u32, u64>);

@@ -11,13 +11,16 @@
 //! - Pictures come from `org.kde.KWin.ScreenShot2`, input from
 //!   [`FakeInput`](crate::kwin_input), windows from a KWin script
 //!   (`kwin_desk.js`), and elements' places from those windows: a Wayland app
-//!   does not know where it is.
+//!   does not know where it is. What is in a popup counts from the popup, and
+//!   has a place only when it is certain which popup that is.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
+use std::ops::Range;
 use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,7 +33,7 @@ use fallingfast_client_core::protocol::DisplayInfo;
 use zbus::blocking::Connection;
 use zbus::zvariant::{Fd, OwnedValue, Value};
 
-use crate::atspi::{NodeInfo, ObjRef, Source};
+use crate::atspi::{NodeInfo, ObjRef, ROLE_ALERT, ROLE_DIALOG, ROLE_FILE_CHOOSER, Source};
 use crate::desk::{Desk, Folder, Group, SIZE, tied};
 use crate::kwin_input::FakeInput;
 use crate::pixels::{self, Canvas, PixelFormat};
@@ -80,6 +83,8 @@ pub struct Window {
     /// The names it can be known by: class, name, desktop file.
     pub classes: Vec<String>,
     pub caption: String,
+    /// A menu or another popup, not a window an app can be brought to.
+    pub popup: bool,
 }
 
 type Windows = Arc<Mutex<Option<Vec<Window>>>>;
@@ -109,6 +114,7 @@ fn parse(report: &str) -> Vec<Window> {
             sy,
             sw,
             sh,
+            popup,
         ] = f[..]
         else {
             return None;
@@ -127,6 +133,7 @@ fn parse(report: &str) -> Vec<Window> {
                 .map(String::from)
                 .collect(),
             caption: caption.into(),
+            popup: popup == "1",
         })
     };
     report.lines().filter_map(line).collect()
@@ -142,8 +149,10 @@ impl Reports {
     }
 }
 
-/// The number and listening socket of an X server, claimed as X servers do:
-/// a lock file, then the socket. Both go when dropped.
+/// The number and listening sockets of an X server, claimed as X servers do:
+/// a lock file, then the socket by its abstract name and by its path. Clients
+/// try the abstract one first, which anyone may take who is there before us.
+/// The lock file and the path go when dropped.
 pub struct XSocket {
     pub display: u32,
 }
@@ -151,15 +160,14 @@ pub struct XSocket {
 impl XSocket {
     const FOLDER: &str = "/tmp/.X11-unix";
 
-    fn claim() -> Result<(XSocket, UnixListener), String> {
+    fn claim(numbers: Range<u32>) -> Result<(XSocket, [UnixListener; 2]), String> {
         if !Path::new(Self::FOLDER).exists() {
             use std::os::unix::fs::PermissionsExt;
             fs::create_dir(Self::FOLDER)
                 .and_then(|()| fs::set_permissions(Self::FOLDER, fs::Permissions::from_mode(0o1777)))
                 .map_err(|err| format!("{}: {err}", Self::FOLDER))?;
         }
-        // Far from the numbers desktops and Xvfb start at.
-        for display in 60..200 {
+        for display in numbers {
             let lock = format!("/tmp/.X{display}-lock");
             let socket = format!("{}/X{display}", Self::FOLDER);
             // Left by one of ours that was killed: its number is free again.
@@ -171,8 +179,9 @@ impl XSocket {
                 continue;
             };
             let _ = writeln!(file, "{:>10}", std::process::id());
-            match UnixListener::bind(&socket) {
-                Ok(listener) => return Ok((XSocket { display }, listener)),
+            let abstracted = SocketAddr::from_abstract_name(&socket).and_then(|a| UnixListener::bind_addr(&a));
+            match abstracted.and_then(|a| Ok([a, UnixListener::bind(&socket)?])) {
+                Ok(listeners) => return Ok((XSocket { display }, listeners)),
                 Err(_) => {
                     let _ = fs::remove_file(&lock);
                 }
@@ -233,6 +242,11 @@ impl Seat {
     }
 
     pub fn windows(&self) -> Vec<Window> {
+        self.all().into_iter().filter(|w| !w.popup).collect()
+    }
+
+    /// The windows and the popups.
+    fn all(&self) -> Vec<Window> {
         lock(&self.windows).clone().unwrap_or_default()
     }
 
@@ -367,18 +381,49 @@ impl Capture for KwinCapture {
     }
 }
 
-/// The window an AT-SPI top level is: its app's window of that name, its
-/// only one, or else one of its size.
-fn matching<'a>(windows: &'a [Window], pid: u32, name: &str, size: Option<[i32; 2]>) -> Option<&'a Window> {
-    let mine: Vec<&Window> = windows.iter().filter(|w| w.pid == pid).collect();
-    let sized = |w: &&&Window| size.is_some_and(|s| s == [w.rect[2], w.rect[3]]);
-    let named: Vec<&&Window> = mine.iter().filter(|w| w.caption == name).collect();
+/// The window an AT-SPI top level is: its app's window of that name. A
+/// `framed` one (a frame or a dialog) may else be its app's only window, or one
+/// of its size. Anything else may be a popup, so only its exact size tells, and
+/// only when nothing else of the app has it.
+fn matching<'a>(
+    windows: &'a [Window],
+    pid: u32,
+    name: &str,
+    size: Option<[i32; 2]>,
+    framed: bool,
+) -> Option<&'a Window> {
+    let theirs = || windows.iter().filter(move |w| w.pid == pid);
+    let mine: Vec<&Window> = theirs().filter(|w| !w.popup).collect();
+    let sized = |w: &Window| size.is_some_and(|s| [w.rect, w.surface].iter().any(|r| s == [r[2], r[3]]));
+    let named: Vec<&&Window> = mine
+        .iter()
+        .filter(|w| w.caption == name && (framed || !name.is_empty()))
+        .collect();
     match (named.as_slice(), mine.as_slice()) {
         ([one], _) => Some(one),
-        ([], [one]) => Some(one),
-        ([], _) => mine.iter().find(sized).copied(),
+        ([], [one]) if framed => Some(one),
+        ([], _) if framed => mine.iter().find(|w| sized(w)).copied(),
+        ([], _) => only(theirs().filter(|w| sized(w))),
         _ => named.iter().find(|w| sized(w)).or(named.last()).map(|w| **w),
     }
+}
+
+/// The one of them, when there is exactly one.
+fn only<T>(mut all: impl Iterator<Item = T>) -> Option<T> {
+    let one = all.next()?;
+    all.next().is_none().then_some(one)
+}
+
+/// The corner of the popup that an element of a menu is in: what it says
+/// counts from the popup's own corner, and it spans the popup's width inside
+/// the shadow. None when no popup of the app fits, or several do.
+fn popup_corner(windows: &[Window], pid: u32, own: Option<[i32; 4]>) -> Option<[i32; 2]> {
+    let [x, y, w, h] = own?;
+    let fits = |p: &&Window| {
+        let [left, top] = [p.rect[0] - p.surface[0], p.rect[1] - p.surface[1]];
+        p.popup && p.pid == pid && x == left && w == p.rect[2] && y >= top && y.saturating_add(h) <= top + p.rect[3]
+    };
+    only(windows.iter().filter(fits)).map(|p| [p.surface[0], p.surface[1]])
 }
 
 /// Where the corner is that a window's elements are counted from, `own` being
@@ -391,16 +436,38 @@ fn corner(window: &Window, own: Option<[i32; 4]>) -> [i32; 2] {
     [from[0] - x, from[1] - y]
 }
 
-/// AT-SPI's role number of an application's root.
+/// AT-SPI's role numbers used here.
 const ROLE_APPLICATION: u32 = 75;
+const ROLE_FRAME: u32 = 23;
+const ROLE_COMBO_BOX: u32 = 11;
+const ROLE_LIST: u32 = 31;
+const ROLE_MENU: u32 = 33;
+const ROLE_MENU_ITEM: u32 = 35;
+const ROLE_POPUP_MENU: u32 = 41;
+const ROLE_DOCUMENT_WEB: u32 = 95;
+
+/// What an element's extents count from.
+#[derive(Debug, Clone, Copy)]
+enum From {
+    /// This corner on the screen (None: not known).
+    Corner(Option<[i32; 2]>),
+    /// A web page with this corner: its menus are drawn in it, no popups.
+    Page(Option<[i32; 2]>),
+    /// A popup of its own: what a menu or a menu item opens.
+    Popup,
+    /// A combo box with this corner: its list is a popup, the rest is not.
+    Combo(Option<[i32; 2]>),
+}
 
 /// Elements' places on the screen: what an app says counts from the corner of
 /// its own window, and KWin says where that window is.
 pub struct Placed<S> {
     inner: S,
     seat: Seat,
-    /// Where each object's window is from the corner; None: not found.
-    offsets: HashMap<ObjRef, Option<[i32; 2]>>,
+    /// What each object's extents count from, as its parent says.
+    from: HashMap<ObjRef, From>,
+    /// The same for the children of each object read.
+    below: HashMap<ObjRef, From>,
 }
 
 impl<S: Source> Placed<S> {
@@ -408,7 +475,8 @@ impl<S: Source> Placed<S> {
         Placed {
             inner,
             seat,
-            offsets: HashMap::new(),
+            from: HashMap::new(),
+            below: HashMap::new(),
         }
     }
 }
@@ -422,7 +490,8 @@ fn place(own: Option<[i32; 4]>, offset: Option<[i32; 2]>) -> Option<[i32; 4]> {
 
 impl<S: Source> Source for Placed<S> {
     fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
-        self.offsets.clear();
+        self.from.clear();
+        self.below.clear();
         self.inner.apps()
     }
 
@@ -435,28 +504,42 @@ impl<S: Source> Source for Placed<S> {
         if info.role == ROLE_APPLICATION {
             return Ok(info);
         }
-        let offset = match self.offsets.get(obj) {
-            Some(known) => *known,
-            // Met without a parent that has one: a window.
+        let from = self.from.get(obj).copied();
+        let own = info.extents;
+        let windows = self.seat.all();
+        let offset = match from {
+            Some(From::Corner(known) | From::Page(known)) => known,
+            Some(From::Combo(known)) if ![ROLE_MENU, ROLE_POPUP_MENU, ROLE_LIST].contains(&info.role) => known,
+            Some(From::Popup | From::Combo(_)) => self
+                .inner
+                .pid(&obj.bus)
+                .and_then(|pid| popup_corner(&windows, pid, own)),
+            // Met without a parent: a window, or a popup an app lists as one.
             None => {
-                let own = info.extents;
-                let windows = self.seat.windows();
+                let framed = matches!(info.role, ROLE_FRAME | ROLE_DIALOG | ROLE_ALERT | ROLE_FILE_CHOOSER);
                 self.inner
                     .pid(&obj.bus)
-                    .and_then(|pid| matching(&windows, pid, &info.name, own.map(|e| [e[2], e[3]])))
+                    .and_then(|pid| matching(&windows, pid, &info.name, own.map(|e| [e[2], e[3]]), framed))
                     .filter(|w| w.settled)
                     .map(|w| corner(w, own))
             }
         };
-        self.offsets.insert(obj.clone(), offset);
-        info.extents = place(info.extents, offset);
+        let below = match info.role {
+            _ if matches!(from, Some(From::Page(_))) => From::Page(offset),
+            ROLE_DOCUMENT_WEB => From::Page(offset),
+            ROLE_MENU | ROLE_MENU_ITEM => From::Popup,
+            ROLE_COMBO_BOX => From::Combo(offset),
+            _ => From::Corner(offset),
+        };
+        self.below.insert(obj.clone(), below);
+        info.extents = place(own, offset);
         Ok(info)
     }
 
     fn children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, String> {
         let children = self.inner.children(obj)?;
-        if let Some(offset) = self.offsets.get(obj).copied() {
-            self.offsets.extend(children.iter().map(|c| (c.clone(), offset)));
+        if let Some(below) = self.below.get(obj).copied() {
+            self.from.extend(children.iter().map(|c| (c.clone(), below)));
         }
         Ok(children)
     }
@@ -481,6 +564,10 @@ impl<S: Source> Source for Placed<S> {
         self.inner.grab_focus(obj)
     }
 
+    fn unanswered(&self) -> u32 {
+        self.inner.unanswered()
+    }
+
     fn shows(&mut self, all: &[ObjRef]) -> bool {
         self.inner.shows(all)
     }
@@ -494,9 +581,9 @@ impl<S: Source> Source for Placed<S> {
     }
 }
 
-/// KWin itself, with a settings folder of its own and `listener` for its
+/// KWin itself, with a settings folder of its own and `listeners` for its
 /// Xwayland. It ends with the thread that starts it.
-fn command(folder: &Folder, x: &XSocket, listener: UnixListener, bus: &str) -> Result<Command, String> {
+fn command(folder: &Folder, x: &XSocket, listeners: [UnixListener; 2], bus: &str) -> Result<Command, String> {
     let dir = folder.path();
     for part in ["config", "state", "data"] {
         fs::create_dir(dir.join(part)).map_err(|err| err.to_string())?;
@@ -505,19 +592,21 @@ fn command(folder: &Folder, x: &XSocket, listener: UnixListener, bus: &str) -> R
     folder.write("config/kwinrc", KWINRC.as_bytes())?;
     // Without new privileges: KWin's file capability (realtime priority)
     // would else clear the signal it is to get when its owner dies. The shell
-    // moves the socket from stdin to where QProcess leaves it alone.
+    // moves the sockets from stdin and stdout to where QProcess leaves them
+    // alone.
     let mut kwin = Command::new("setpriv");
     kwin.args([
         "--no-new-privs",
         "--",
         "sh",
         "-c",
-        "exec 3<&0 </dev/null; exec \"$@\"",
+        "exec 3<&0 4<&1 </dev/null >/dev/null; exec \"$@\"",
         "sh",
     ])
     .args(["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts"])
     .args(["--width", &SIZE[0].to_string(), "--height", &SIZE[1].to_string()])
-    .args(["--socket", SOCKET, "--xwayland", "--xwayland-fd", "3"])
+    .args(["--socket", SOCKET, "--xwayland"])
+    .args(["--xwayland-fd", "3", "--xwayland-fd", "4"])
     .args(["--xwayland-display", &format!(":{}", x.display)])
     .arg("--xwayland-xauthority")
     .arg(dir.join("Xauthority"));
@@ -538,7 +627,8 @@ fn command(folder: &Folder, x: &XSocket, listener: UnixListener, bus: &str) -> R
         .env("KWIN_WAYLAND_NO_PERMISSION_CHECKS", "1")
         .env("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1");
     let mut kwin = tied(&kwin);
-    kwin.stdin(Stdio::from(OwnedFd::from(listener)));
+    let [first, second] = listeners.map(|l| Stdio::from(OwnedFd::from(l)));
+    kwin.stdin(first).stdout(second);
     Ok(kwin)
 }
 
@@ -549,7 +639,7 @@ fn command(folder: &Folder, x: &XSocket, listener: UnixListener, bus: &str) -> R
 pub(crate) fn start(
     folder: &Folder,
     x: &XSocket,
-    listener: UnixListener,
+    listeners: [UnixListener; 2],
     bus: &str,
     deadline: Instant,
 ) -> Result<(Seat, Group, FakeInput), String> {
@@ -564,7 +654,7 @@ pub(crate) fn start(
             Err(_) => thread::sleep(POLL),
         }
     };
-    let mut kwin = command(folder, x, listener, bus)?;
+    let mut kwin = command(folder, x, listeners, bus)?;
     let mut group = Group::start(&mut kwin, "kwin_wayland")?;
     let seat = Seat {
         folder: folder.path().to_path_buf(),
@@ -591,8 +681,9 @@ pub(crate) fn start(
 }
 
 /// Claim what has to be there before anything is started on it.
-pub(crate) fn claim() -> Result<(XSocket, UnixListener), String> {
-    XSocket::claim()
+pub(crate) fn claim() -> Result<(XSocket, [UnixListener; 2]), String> {
+    // Far from the numbers desktops and Xvfb start at.
+    XSocket::claim(60..200)
 }
 
 #[cfg(test)]
@@ -610,7 +701,7 @@ mod tests {
 
     #[test]
     fn a_report_is_read_line_by_line() {
-        let got = parse("{a}\t12\t0\t0\t1280\t800\t1\t0\torg.ff.A\ta\t\tOne two\t0\t0\t1280\t800\nbroken\t1\n");
+        let got = parse("{a}\t12\t0\t0\t1280\t800\t1\t0\torg.ff.A\ta\t\tOne two\t0\t0\t1280\t800\t0\nbroken\t1\n");
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].rect, [0, 0, 1280, 800]);
         assert!(got[0].active && !got[0].settled);
@@ -626,12 +717,95 @@ mod tests {
             window(1, "Save", [400, 200, 480, 300]),
             window(2, "Main", [5, 5, 10, 10]),
         ];
-        let found = |pid, name, size| matching(&windows, pid, name, size).map(|w| w.rect[0]);
+        let found = |pid, name, size| matching(&windows, pid, name, size, true).map(|w| w.rect[0]);
         assert_eq!(found(1, "Save", None), Some(400));
         assert_eq!(found(1, "Other", Some([480, 300])), Some(400));
         assert_eq!(found(2, "Other", None), Some(5), "its only window");
         assert_eq!(found(1, "Other", None), None, "no places rather than wrong ones");
         assert_eq!(found(3, "Main", None), None);
+    }
+
+    /// A popup with GTK's shadow around it, its content at `rect`.
+    fn popup(rect: [i32; 4]) -> Window {
+        let [x, y, w, h] = rect;
+        Window {
+            popup: true,
+            surface: [x - 6, y - 5, w + 12, h + 12],
+            ..window(1, "", rect)
+        }
+    }
+
+    fn main_window() -> Window {
+        Window {
+            surface: [0, 0, 1280, 800],
+            settled: true,
+            ..window(1, "Main", [0, 0, 1280, 800])
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_frame_is_matched_by_its_exact_size() {
+        let windows = [main_window(), popup([0, 63, 128, 78])];
+        let found = |name, size| matching(&windows, 1, name, size, false).map(|w| w.rect[1]);
+        assert_eq!(found("", Some([140, 90])), Some(63), "a popup an app lists as a window");
+        assert_eq!(found("", Some([142, 64])), None, "not the app's only window");
+        assert_eq!(found("", None), None);
+        assert_eq!(found("Main", None), Some(0));
+    }
+
+    #[test]
+    fn a_menu_item_is_in_the_popup_whose_width_it_spans() {
+        let windows = [main_window(), popup([0, 63, 128, 78]), popup([126, 115, 132, 26])];
+        let at = |own| popup_corner(&windows, 1, Some(own));
+        assert_eq!(at([6, 31, 128, 26]), Some([-6, 58]));
+        assert_eq!(at([6, 5, 132, 26]), Some([120, 110]));
+        assert_eq!(at([6, 5, 90, 26]), None, "spans no popup");
+        assert_eq!(at([6, 200, 128, 26]), None, "below it");
+        assert_eq!(at([i32::MIN, i32::MIN, 1, 1]), None);
+        let twins = [popup([0, 63, 128, 78]), popup([126, 115, 128, 78])];
+        assert_eq!(popup_corner(&twins, 1, Some([6, 5, 128, 26])), None, "which one?");
+    }
+
+    #[test]
+    fn only_what_is_certain_has_a_place_in_a_menu() {
+        use crate::atspi::tests::{FakeBus, obj};
+
+        let mut bus = FakeBus::default();
+        bus.pids.insert(":1".into(), 1);
+        let mut add = |path: &str, role: u32, at: [i32; 4], kids: &[&str]| {
+            let kids = kids.iter().map(|k| obj(":1", k)).collect();
+            bus.add(obj(":1", path), "any", role, "Main", at, kids, None);
+        };
+        add("/w", ROLE_FRAME, [0, 0, 1280, 800], &["/file", "/combo", "/page"]);
+        add("/file", ROLE_MENU, [0, 37, 40, 26], &["/new", "/odd"]);
+        add("/new", ROLE_MENU_ITEM, [6, 5, 128, 26], &[]);
+        add("/odd", ROLE_MENU_ITEM, [6, 31, 90, 26], &[]);
+        add("/combo", ROLE_COMBO_BOX, [0, 100, 200, 34], &["/entry", "/list"]);
+        add("/entry", 79, [0, 100, 170, 34], &[]);
+        add("/list", ROLE_MENU, [6, 5, 200, 98], &[]);
+        add("/page", ROLE_DOCUMENT_WEB, [0, 200, 1280, 600], &["/webmenu"]);
+        add("/webmenu", ROLE_MENU, [10, 240, 90, 200], &["/webitem"]);
+        add("/webitem", ROLE_MENU_ITEM, [10, 245, 90, 20], &[]);
+
+        let seat = Seat::coming(0);
+        *lock(&seat.windows) = Some(vec![main_window(), popup([0, 63, 128, 78])]);
+        assert_eq!(seat.windows().len(), 1, "a popup is no window to open or bring forward");
+        let mut placed = Placed::new(bus, seat);
+        let mut read = |path: &str| {
+            let at = placed.info(&obj(":1", path)).unwrap().extents;
+            placed.children(&obj(":1", path)).unwrap();
+            at
+        };
+        assert_eq!(read("/w"), Some([0, 0, 1280, 800]));
+        assert_eq!(read("/file"), Some([0, 37, 40, 26]), "the menu bar is in the window");
+        assert_eq!(read("/new"), Some([0, 63, 128, 26]), "what it opens is in the popup");
+        assert_eq!(read("/odd"), None);
+        assert_eq!(read("/combo"), Some([0, 100, 200, 34]));
+        assert_eq!(read("/entry"), Some([0, 100, 170, 34]));
+        assert_eq!(read("/list"), None, "no popup of that width is reported");
+        read("/page");
+        read("/webmenu");
+        assert_eq!(read("/webitem"), Some([10, 245, 90, 20]), "a page draws its own menus");
     }
 
     #[test]
@@ -654,6 +828,22 @@ mod tests {
         );
         assert_eq!(place(Some([10, 20, 30, 40]), None), None);
         assert_eq!(place(None, Some([1, 1])), None);
+    }
+
+    #[test]
+    fn a_number_whose_abstract_name_is_taken_is_not_claimed() {
+        // Numbers of this test's own, far from any server's.
+        let first = 10_000 + std::process::id() % 40_000;
+        let taken = SocketAddr::from_abstract_name(format!("{}/X{first}", XSocket::FOLDER)).unwrap();
+        let _squatter = UnixListener::bind_addr(&taken).unwrap();
+        let (x, listeners) = XSocket::claim(first..first + 2).unwrap();
+        assert_eq!(x.display, first + 1);
+        assert!(!Path::new(&format!("/tmp/.X{first}-lock")).exists());
+        assert!(!Path::new(&format!("{}/X{first}", XSocket::FOLDER)).exists());
+        let ours = SocketAddr::from_abstract_name(format!("{}/X{}", XSocket::FOLDER, x.display)).unwrap();
+        UnixStream::connect_addr(&ours).unwrap();
+        drop(listeners);
+        assert!(XSocket::claim(first..first + 1).is_err());
     }
 
     #[test]

@@ -7,7 +7,8 @@ prefilled with a secret, a "Press me" button, a
 ticked "Remember me" box and a counter label. Every
 change is written to STATUS_FILE as JSON, so the test can check what the
 client did without reading the screen. The password is never written out.
-With --ask, an "Ask me" button opens a small dialog with a "Yes" button.
+With --ask, an "Ask me" button opens a small dialog with a "Yes" button and a
+"Menu" button opens a popup menu with a "Pick me" item.
 """
 
 import argparse
@@ -103,6 +104,20 @@ def main():
         asker = Gtk.Button(label="Ask me")
         asker.connect("clicked", ask)
         box.pack_start(asker, False, False, 0)
+
+        menu = Gtk.Menu()
+        pick = Gtk.MenuItem(label="Pick me")
+
+        def picked(_):
+            state["picked"] = True
+            save()
+
+        pick.connect("activate", picked)
+        menu.append(pick)
+        menu.show_all()
+        opener = Gtk.Button(label="Menu")
+        opener.connect("clicked", lambda w: menu.popup_at_widget(w, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None))
+        box.pack_start(opener, False, False, 0)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
     save()

@@ -6,7 +6,8 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -86,9 +87,7 @@ fn on_desktop(folder: &Path) -> Vec<(u64, String, u64, u64)> {
 }
 
 /// What the X server answers one who shows `cookie`: 1 lets them in.
-fn knock(display: &str, cookie: &[u8]) -> u8 {
-    let n = display.trim_start_matches(':');
-    let mut socket = UnixStream::connect(format!("/tmp/.X11-unix/X{n}")).unwrap();
+fn knock(mut socket: UnixStream, cookie: &[u8]) -> u8 {
     socket.set_read_timeout(Some(Duration::from_secs(40))).unwrap();
     let name: &[u8] = if cookie.is_empty() { b"" } else { b"MIT-MAGIC-COOKIE-1" };
     let mut hello = vec![b'l', 0, 11, 0, 0, 0];
@@ -239,6 +238,19 @@ fn an_app_runs_on_a_hidden_kwin() {
     post(&mut input, &click(&yes));
     wait_for("the dialog's answer", || state(&status)["answered"] == true);
 
+    // A popup menu too: its item counts from the popup, not from the window.
+    let (_, table) = elements(&mut ax, "Menu");
+    let opener = el(&table, "Menu");
+    post(&mut input, &click(&opener));
+    let (_, table) = elements(&mut ax, "Pick me");
+    let pick = el(&table, "Pick me");
+    assert!(
+        pick.y >= opener.y + opener.h - 2,
+        "not below its button: {pick:?} {opener:?}"
+    );
+    post(&mut input, &click(&pick));
+    wait_for("the menu's item", || state(&status)["picked"] == true);
+
     // Open again: the same window, not a second copy.
     assert_eq!(input.open("Desk Fixture").as_deref(), Ok("Desk Fixture"));
     assert_eq!(state(&status)["pid"], pid);
@@ -258,9 +270,18 @@ fn an_app_runs_on_a_hidden_kwin() {
     assert!(input.post(&accented, Mode::Background, None).is_err());
     // Its X server lets in only who has the cookie of this desktop.
     let cookie = std::fs::read(folder.join("Xauthority")).unwrap();
-    assert_eq!(knock(&display, &[]), 0);
-    assert_eq!(knock(&display, &[7; 16]), 0);
-    assert_eq!(knock(&display, &cookie[cookie.len() - 16..]), 1);
+    // By its path and by its abstract name, which clients try first.
+    let path = format!("/tmp/.X11-unix/X{}", display.trim_start_matches(':'));
+    let abstracted = SocketAddr::from_abstract_name(&path).unwrap();
+    for door in [false, true] {
+        let open = || match door {
+            true => UnixStream::connect_addr(&abstracted).unwrap(),
+            false => UnixStream::connect(&path).unwrap(),
+        };
+        assert_eq!(knock(open(), &[]), 0);
+        assert_eq!(knock(open(), &[7; 16]), 0);
+        assert_eq!(knock(open(), &cookie[cookie.len() - 16..]), 1);
+    }
 
     // KWin kept its settings to itself.
     let users = PathBuf::from(std::env::var("XDG_CONFIG_HOME").unwrap());

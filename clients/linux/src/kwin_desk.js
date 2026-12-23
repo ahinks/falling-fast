@@ -1,6 +1,7 @@
 // Falling Fast: what the client needs to know of the windows on its own
 // hidden KWin, never loaded anywhere else. It gives each app's window the
-// whole screen (dialogs float) and reports all of them when they change.
+// whole screen (dialogs float) and reports all of them, menus and other popups
+// too, when they change.
 "use strict";
 
 const OWNER = "@OWNER@";
@@ -20,7 +21,7 @@ function settled(w) {
 function report() {
     const lines = [];
     for (const w of workspace.stackingOrder) {
-        if (!(w.normalWindow || w.dialog || w.utility)) {
+        if (!(w.normalWindow || w.dialog || w.utility || w.popupWindow)) {
             continue;
         }
         const g = w.clientGeometry;
@@ -28,7 +29,7 @@ function report() {
         lines.push([w.internalId, w.pid, Math.round(g.x), Math.round(g.y), Math.round(g.width),
             Math.round(g.height), w === workspace.activeWindow ? 1 : 0, settled(w) ? 1 : 0, w.resourceClass, w.resourceName,
             w.desktopFileName, w.caption, Math.round(b.x), Math.round(b.y), Math.round(b.width),
-            Math.round(b.height)].map(clean).join("\t"));
+            Math.round(b.height), w.popupWindow ? 1 : 0].map(clean).join("\t"));
     }
     callDBus(OWNER, "/org/fallingfast/Desk", "org.fallingfast.Desk", "Report", lines.join("\n"));
 }

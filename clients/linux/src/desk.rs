@@ -803,11 +803,11 @@ fn bus_daemon(bus: &str, dressing: impl FnOnce(&mut Command)) -> Result<Group, S
 }
 
 fn kwin_base(folder: &Folder, id: [u8; 16], deadline: Instant) -> Result<Base, String> {
-    let (socket, listener) = kwin_desk::claim()?;
+    let (socket, listeners) = kwin_desk::claim()?;
     let (_, bus) = bus_address(folder);
     let display = socket.display;
     let daemon = bus_daemon(&bus, |d| dress(d, &Seat::Kwin(kwin_desk::Seat::coming(display)), &bus))?;
-    let (seat, kwin, input) = kwin_desk::start(folder, &socket, listener, &bus, deadline)?;
+    let (seat, kwin, input) = kwin_desk::start(folder, &socket, listeners, &bus, deadline)?;
     Ok(Base {
         seat: Seat::Kwin(seat),
         id,
