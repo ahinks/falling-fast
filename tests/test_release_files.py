@@ -99,3 +99,15 @@ def test_release_yml_releases_dist_only_after_the_check():
     for use in ("subject-path: dist/*", 'gh release upload "$TAG" dist/*', 'gh release create "$TAG" dist/*'):
         assert check < job.index(use), use
     assert "path: dist" in job
+
+
+def test_release_yml_drafts_by_hand_without_a_public_tag():
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    assert "workflow_dispatch:" in text and "!= refs/heads/main" in text
+    # The build must take the version from the version job: by hand, the ref is main.
+    assert "TAG: ${{ github.ref_name }}" not in text
+    create = next(line for line in text.splitlines() if "gh release create" in line)
+    assert "--draft" in create and "--verify-tag" not in create and '--target "$GITHUB_SHA"' in create
+    assert "--draft=false" not in text
+    # Publishing makes the tag, which starts this again: no job may build then.
+    assert text.count("needs.version.outputs.build == 'true'") == 3
