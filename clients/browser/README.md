@@ -16,7 +16,7 @@ You need Falling Fast [on this computer](../../README.md#install), with a model 
 fallingfast browser install
 ```
 
-It prints a folder for each browser it found.
+It prints a folder for each browser it found. With the AppImage, the command is `./FallingFast.AppImage browser install` (use the name of your file).
 
 **3. Add the extension:**
 
