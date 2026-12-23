@@ -80,11 +80,11 @@ The engine is [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with its 3.3M
 
 `fallingfast browser install` tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast. `fallingfast browser remove` undoes it. Then add the extension: [clients/browser](../clients/browser/README.md).
 
-## A desktop of its own (Linux)
+## A desktop of its own
 
 In the tray, pick **Background** and turn on **Own desktop**. The assistant then opens apps on a separate desktop that you do not see. Your pointer, your focus and your windows are not touched, and nothing of your screen is captured. The popover shows a small live picture of it; click the picture for a large one.
 
-It needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed xorg-server-xvfb openbox`). Up to three assistants can work at once, each on its own desktop.
+Linux needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed xorg-server-xvfb openbox`). Windows needs nothing installed. Up to three assistants can work at once, each on its own desktop.
 
 | Good to know | |
 |---|---|
@@ -92,6 +92,15 @@ It needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed xor
 | **Turning it off closes its apps** | Work that was not saved there is lost. Closing the assistant or quitting Falling Fast does the same |
 | **Some apps allow one copy** | A browser, an Electron app or LibreOffice that is open on your desktop cannot open there too. It says so. For websites use **Browser** |
 | **Not yet** | Hardware graphics |
+
+On Windows it can do less:
+
+| On Windows | |
+|---|---|
+| **Some apps do not run there** | Store apps (the new Notepad, Calculator, Paint), File Explorer, terminals and programs that ask for administrator rights. It says so |
+| **No keyboard shortcuts, no dragging** | It uses the app's own buttons, menus and fields, plain typing and clicks |
+| **The live picture can be black** | In apps that draw with the graphics card. Their buttons and fields may still work |
+| **The clipboard is shared** | A Copy in an app there replaces what you copied |
 
 How it works: [own-desktop.md](design/own-desktop.md).
 

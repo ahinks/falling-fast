@@ -50,9 +50,9 @@ no folder.
 
 ## Windows
 
-Not run on a real Windows yet. It type-checks for Windows and its pure parts
-are tested; `clients/windows/tests/own_desktop_e2e.rs` is what has to show the
-rest.
+`clients/windows/tests/own_desktop_e2e.rs` shows it on a real Windows (GitHub's
+Windows Server machine) in every CI run. Everyday apps on a real Windows 11 are
+still to be tried by hand.
 
 A Win32 desktop object (`CreateDesktopExW`) in the user's window station and
 session, never switched to. It needs no administrator rights and no Pro
@@ -104,15 +104,22 @@ What the documentation says:
 - **The clipboard is shared** with the person, so Copy in an app there
   replaces theirs.
 
-### Not yet shown
+### What the test showed
 
-The end to end test has to answer these on a real Windows:
+The documentation leaves these open. On the CI machine all of them hold:
 
 - UI Automation reads and acts across to that desktop from a thread in a
-  process that lives on another. If its own helper threads stay behind, a
-  helper process started on the desktop is the other way to do it.
+  process that lives on another, so no helper process is needed.
 - `PrintWindow` draws windows that are never on screen.
 - Posted clicks press buttons in windows that were never active.
-- The window list is topmost first there.
+- The window in front and the pointer of the person's desktop do not change.
+
+| Step | Time there |
+|---|---:|
+| Start the desktop and open the test app | 55 ms |
+| Open Notepad by name | 295 ms |
+| Read the elements | 46 ms |
+| Picture | 120 ms |
+| Click | 51 ms |
 
 Ideas from Hush (MIT) and opendyv (Apache 2.0). No code of theirs is in here.

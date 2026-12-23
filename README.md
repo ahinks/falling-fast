@@ -181,14 +181,14 @@ The picture below shows the real panel with example pages and a scripted model. 
   <img src="assets/falling-fast-browser.png" alt="Someone writes in their own tab while the Falling Fast side panel shows two tasks, and a live picture of another tab where it compared prices." width="860">
 </p>
 
-**Works in other apps on a desktop of its own (Linux)**
+**Works in other apps on a desktop of its own (Linux and Windows)**
 - **Your screen stays yours.** Pick **Background**, turn on **Own desktop**, and it opens apps on a separate desktop that you do not see. Your mouse, your focus and your windows are left alone.
 - **Watch it when you want.** The popover shows a small live picture. Click it for a large one.
 - **It jumps to what it needs.** In a long list it goes straight to "Invoice 2087" instead of scrolling and paying for another look each time. About a second in a list of 200, tested with GTK and Qt lists on Linux.
 - **Several at once.** Each assistant gets its own desktop, so nobody waits for the mouse.
 - **What it is not.** It is not a sandbox: apps there use your files. Turning it off closes its apps, saved or not. An app that allows one copy, like your open browser, cannot open there too.
 
-It is new and off until you turn it on. We tested it with a small test app, not yet with everyday apps on a real computer. It needs two small packages. [How to turn it on](docs/manual.md#a-desktop-of-its-own-linux)
+It is new and off until you turn it on. We tested it with small test apps on Linux and Windows, and classic Notepad on Windows, not yet with everyday apps on a real computer. Linux needs two small packages, Windows nothing. Windows has [more limits](docs/manual.md#a-desktop-of-its-own): no Store apps, no shortcuts, no dragging.
 
 <p align="center">
   <picture>
@@ -399,7 +399,8 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 - [ ] Browser extension: store packages
 - [ ] Measure how often a local model needs the stronger one, on real tasks
 - [ ] Run a public set of tasks with real models and publish how many succeed
-- [ ] Own desktop: try everyday apps on a real computer, then a Windows version
+- [x] Own desktop on Windows
+- [ ] Own desktop: try everyday apps on a real computer
 - [x] Own desktop: requests it learned open the app again and repeat the rest without a model
 - [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
 - [x] Start by voice without a key ("hey falling fast"), off by default. Still to be tried with real voices in real rooms
