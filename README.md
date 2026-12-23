@@ -49,7 +49,7 @@ cd falling-fast/clients/linux/packaging/arch
 makepkg -si
 ```
 
-It installs about 325 MB, most of it its own copy of Python. [Package details](clients/linux/packaging/arch/README.md).
+It installs about 180 MB, most of it its own copy of Python. [Package details](clients/linux/packaging/arch/README.md).
 
 ## First five minutes
 
@@ -59,7 +59,7 @@ It installs about 325 MB, most of it its own copy of Python. [Package details](c
 4. Hold **Ctrl+Space** and say something harder, like "find the invoice from March and open it".
 5. When you trust it, switch to **Background**.
 
-To stop everything at any time, press **Super+Esc** (Win+Esc on Windows).
+To stop everything at any time, press **Super+Esc** (Win+Esc on Windows). KDE Plasma keeps Super+Esc for System Monitor, so there the stop key is **Super+Alt+Esc** unless you change it in System Settings.
 
 <p align="center">
   <picture>
@@ -338,7 +338,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 - **It asks before what you cannot undo:** sending, deleting, paying, entering passwords. If you do not answer, that means no.
 - **You can turn that off** in Settings, under Safety. Then it does those things without asking. Quitting an app, closing a window and requests from other AIs still ask.
 - **It refuses commands that can wipe or break your computer.** You can turn that off in the same place. Then it asks first, unless you turned asking off too.
-- **Super+Esc stops everything.** This one has no off switch.
+- **Super+Esc stops everything** (Super+Alt+Esc on KDE Plasma). This one has no off switch.
 - **Private** limits it to one app: it sees only that app's windows.
 - **Apps you never want the model to see** (password managers to start with) are painted black in pictures of your screen, on Windows and X11. KDE Plasma 6.6 or later on Wayland leaves them out instead. Other Wayland desktops cannot, and Settings says so. [What it does not cover](docs/manual.md#apps-the-model-never-sees).
 - **Your keys** stay in KWallet, GNOME Keyring or Windows Credential Manager, never in a file.
