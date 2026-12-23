@@ -108,6 +108,10 @@ impl SharedCapture {
 struct Handle(Arc<SharedCapture>);
 
 impl Capture for Handle {
+    fn refresh(&mut self) {
+        self.0.state().source.refresh();
+    }
+
     fn displays(&self) -> Vec<DisplayInfo> {
         self.0.state().source.displays()
     }
@@ -227,6 +231,8 @@ pub const IDLE_CLOSE: Duration = Duration::from_secs(60);
 pub const NEW_TASK_GAP: Duration = Duration::from_secs(3);
 
 enum Ask {
+    /// Nothing to answer: what is asked next is answered from the new layout.
+    Refresh,
     Ready(Sender<Result<(), String>>),
     Displays(Sender<Vec<DisplayInfo>>),
     Bounds(u32, Sender<Option<[f64; 4]>>),
@@ -292,6 +298,13 @@ pub fn on_own_thread_timed(
                 let _ = reply.send(known.lock().unwrap_or_else(PoisonError::into_inner).clone());
                 continue;
             }
+            if matches!(ask, Ask::Refresh) {
+                // One not open reads the layout when it opens.
+                if let Some(Ok(s)) = &mut source {
+                    s.refresh();
+                }
+                continue;
+            }
             let grab = matches!(ask, Ask::Grab(..));
             let frame = grab || matches!(ask, Ask::Ready(_)); // for a task's frame
             if frame && grabbed.elapsed() >= new_task {
@@ -314,6 +327,7 @@ pub fn on_own_thread_timed(
             // A closed reply channel is an asker that gave up: nothing to do.
             let mut dead = false;
             match (current, ask) {
+                (_, Ask::Refresh) => {} // done above
                 (Ok(s), Ask::Ready(reply)) => drop(reply.send(s.ready())),
                 (Err(e), Ask::Ready(reply)) => drop(reply.send(Err(e.clone()))),
                 (Ok(s), Ask::Displays(reply)) => drop(reply.send(s.displays())),
@@ -362,6 +376,9 @@ impl Threaded {
 }
 
 impl Capture for Threaded {
+    fn refresh(&mut self) {
+        let _ = self.tx.send(Ask::Refresh);
+    }
     fn ready(&mut self) -> Result<(), String> {
         if let Some(e) = &self.failed {
             return Err(e.clone());
@@ -630,6 +647,42 @@ mod tests {
                 Err("the user said no".to_string())
             );
         }
+    }
+
+    /// A monitor that is plugged in counts from the next picture on.
+    #[test]
+    fn a_new_layout_reaches_the_assistants() {
+        /// As on Windows: it answers from the layout it last read.
+        struct Layout(Arc<AtomicUsize>, usize);
+        impl Capture for Layout {
+            fn refresh(&mut self) {
+                self.1 = self.0.load(Ordering::SeqCst);
+            }
+            fn displays(&self) -> Vec<DisplayInfo> {
+                Vec::new()
+            }
+            fn display_bounds(&self, _display: u32) -> Option<[f64; 4]> {
+                Some([0.0, 0.0, self.1 as f64, 800.0])
+            }
+            fn windows(&self) -> Vec<WindowInfo> {
+                Vec::new()
+            }
+            fn grab(&mut self, _display: u32, _plan: &CapturePlan) -> Result<Frame, String> {
+                Err("not asked".into())
+            }
+        }
+        let width = Arc::new(AtomicUsize::new(1280));
+        let live = width.clone();
+        let open: OpenSource = Box::new(move || {
+            let now = live.load(Ordering::SeqCst);
+            Ok(Box::new(Layout(live.clone(), now)) as Box<dyn Capture>)
+        });
+        let mut handle = SharedCapture::full_screen(on_own_thread(open, known())).handle();
+        handle.refresh(); // not open yet
+        assert_eq!(handle.display_bounds(1), Some([0.0, 0.0, 1280.0, 800.0]));
+        width.store(1920, Ordering::SeqCst);
+        handle.refresh();
+        assert_eq!(handle.display_bounds(1), Some([0.0, 0.0, 1920.0, 800.0]));
     }
 
     /// A source that counts how many are open.
