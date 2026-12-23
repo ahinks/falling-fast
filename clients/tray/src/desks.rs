@@ -1,4 +1,5 @@
-//! Each assistant's own desktop (Linux, `fallingfast_linux::desk`): where
+//! Each assistant's own desktop (`fallingfast_linux::desk`,
+//! `fallingfast_windows::desk`, of the same shape): where
 //! Background opens apps when the person turned that on, so their pointer,
 //! focus and screen stay theirs. A desktop goes on between requests and
 //! modes; it closes with its assistant, with the switch, or with the app.
@@ -13,20 +14,25 @@ use crate::capture::{self, SharedCapture};
 use crate::coordinator::AssistantId;
 
 #[cfg(target_os = "linux")]
-use fallingfast_linux::desk::Desk;
+use fallingfast_linux::{desk, tray as backends};
+#[cfg(windows)]
+use fallingfast_windows::{desk, win::tray as backends};
+
+#[cfg(any(target_os = "linux", windows))]
+use desk::Desk;
 
 /// There is none on this system.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 struct Desk;
 
 /// What the switch shows: "" where there is no such thing (no switch),
 /// "ready", or what is missing.
 pub fn offer() -> String {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
-        fallingfast_linux::desk::available().map_or_else(|why| why, |()| "ready".into())
+        desk::available().map_or_else(|why| why, |()| "ready".into())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         String::new()
     }
@@ -43,11 +49,11 @@ impl Desks {
     /// The backends of a session on `id`'s desktop, which starts when the
     /// first task needs it. No input lease: what posts here can reach no
     /// other desktop, and no other assistant posts here.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn session(&self, id: AssistantId) -> Result<(Arc<SharedCapture>, MakeBackends), String> {
-        use fallingfast_linux::desk::{DeskAx, DeskInput};
+        use desk::{DeskAx, DeskInput};
 
-        fallingfast_linux::desk::available()?;
+        desk::available()?;
         let desk = self.map().entry(id).or_default().clone();
         let shown = desk.clone();
         let source = capture::on_own_thread(
@@ -60,12 +66,12 @@ impl Desks {
             capture: picture.handle(),
             ax: Box::new(DeskAx::new(desk.clone())),
             input: Box::new(DeskInput::new(desk.clone())),
-            probe: fallingfast_linux::tray::process_probe(),
+            probe: backends::process_probe(),
         });
         Ok((stream, make))
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     pub fn session(&self, _id: AssistantId) -> Result<(Arc<SharedCapture>, MakeBackends), String> {
         Err("There is no desktop of its own on this system.".into())
     }
@@ -73,17 +79,17 @@ impl Desks {
     /// Close `id`'s desktop with every app on it. The entry stays: a session
     /// may still hold it and start it again, and that one must be found here.
     pub fn close(&self, id: AssistantId) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(desk) = self.map().get(&id) {
             desk.close();
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let _ = id;
     }
 
     /// Close them all and wait for it (the app is quitting).
     pub fn quit(&self) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         for (_, desk) in self.map().drain() {
             desk.close_and_wait();
         }
@@ -92,13 +98,13 @@ impl Desks {
     /// What `id`'s desktop shows now, for an `Image`; "" while none runs.
     /// It takes some milliseconds: not on the GUI thread.
     pub fn view(&self, id: AssistantId) -> String {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let desk = self.map().get(&id).cloned();
             desk.and_then(|d| d.picture())
                 .map_or_else(String::new, |jpeg| format!("data:image/jpeg;base64,{}", base64(&jpeg)))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = id;
             String::new()
@@ -107,7 +113,7 @@ impl Desks {
 }
 
 /// Standard base64, for a data URL.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 fn base64(data: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -145,7 +151,7 @@ mod tests {
         assert_eq!(base64(&[0xff, 0xef, 0xbe]), "/+++");
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn a_closed_desktop_stays_the_one_its_sessions_use() {
         let desks = Desks::default();

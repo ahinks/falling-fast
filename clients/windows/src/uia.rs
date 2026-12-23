@@ -194,6 +194,8 @@ pub fn to_ax(e: &UiaElement, start_time: &dyn Fn(u32) -> Option<u64>) -> AxNode 
             start_time,
         }),
         rect: e.rect,
+        // Rows scrolled away may come without a size.
+        hidden: e.rect[2] <= 0 || e.rect[3] <= 0,
         dialog: !e.is_password && is_dialog(e),
         single_line: false, // UI Automation does not say: the brain checks these the normal way
         children: if e.is_password {

@@ -14,7 +14,7 @@
 //! password field.
 
 use fallingfast_client_core::backend::{Accessibility, AxAction};
-use fallingfast_client_core::privacy::{AxNode, TargetBinding};
+use fallingfast_client_core::privacy::{AxNode, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::{VARIANT, VT_UNKNOWN};
@@ -269,11 +269,16 @@ fn scroll_to(uia: &IUIAutomation, mut e: IUIAutomationElement) -> Result<(), Str
     Err("cannot_scroll_to".into())
 }
 
-/// How long a Chromium window gets to build its tree after the first read.
-const BUILD_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
-
-impl Accessibility for WinAx {
-    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+impl WinAx {
+    /// [`Accessibility::tree`] from these windows, topmost first: the screen's,
+    /// or those of a desktop of the assistant's own.
+    pub fn tree_of(
+        &mut self,
+        windows: &[(isize, WindowInfo)],
+        target: TargetBinding,
+        region: [f64; 4],
+        frame: [u32; 2],
+    ) -> Result<Vec<AxNode>, String> {
         self.store.clear();
         self.last.clear();
         if probe::start_time(target.pid) != Some(target.start_time) {
@@ -281,8 +286,7 @@ impl Accessibility for WinAx {
         }
         // Only the target's own top-level windows: no other process is read.
         // File Explorer's desktop and taskbars are left out (winlist::ax_windows).
-        let windows = probe::windows();
-        let classes: Vec<(isize, String)> = winlist::paint_order(&windows, target)
+        let classes: Vec<(isize, String)> = winlist::paint_order(windows, target)
             .into_iter()
             .rev()
             .map(|(hwnd, _)| (hwnd, probe::class_name(probe::hwnd(hwnd))))
@@ -303,6 +307,24 @@ impl Accessibility for WinAx {
         }
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())
+    }
+
+    /// The window of its own an element of the last read has, when it has one.
+    pub fn window_of(&self, target: TargetBinding, element: &AxElement) -> Option<isize> {
+        let start = probe::memo_start_time();
+        let found = uia::locate(&self.last, element, &start, target)?;
+        // SAFETY: a property read on a live element of the target.
+        let h = unsafe { self.store.get(found.handle)?.CurrentNativeWindowHandle() }.ok()?;
+        (!h.0.is_null()).then_some(h.0 as isize)
+    }
+}
+
+/// How long a Chromium window gets to build its tree after the first read.
+const BUILD_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+impl Accessibility for WinAx {
+    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.tree_of(&probe::windows(), target, region, frame)
     }
 
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {

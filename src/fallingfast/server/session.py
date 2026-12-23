@@ -1843,6 +1843,7 @@ class Session:
         "open_not_found": "no app or folder by that name",
         "open_in_use": "it is open on your own desktop, and one copy is all it allows. Close it there first",
         "open_no_window": "it ended without showing a window",
+        "open_not_here": "it cannot run on a desktop of its own. Turn Own desktop off to open it",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
