@@ -24,9 +24,11 @@ function report() {
             continue;
         }
         const g = w.clientGeometry;
+        const b = w.bufferGeometry;
         lines.push([w.internalId, w.pid, Math.round(g.x), Math.round(g.y), Math.round(g.width),
             Math.round(g.height), w === workspace.activeWindow ? 1 : 0, settled(w) ? 1 : 0, w.resourceClass, w.resourceName,
-            w.desktopFileName, w.caption].map(clean).join("\t"));
+            w.desktopFileName, w.caption, Math.round(b.x), Math.round(b.y), Math.round(b.width),
+            Math.round(b.height)].map(clean).join("\t"));
     }
     callDBus(OWNER, "/org/fallingfast/Desk", "org.fallingfast.Desk", "Report", lines.join("\n"));
 }

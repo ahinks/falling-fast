@@ -10,7 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, AxAction, Capture, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
 use fallingfast_client_core::plan::PlannedEvent;
 use fallingfast_client_core::privacy::{CaptureScope, TargetBinding, element_table, plan_capture};
 use fallingfast_client_core::protocol::{AxElement, Mode};

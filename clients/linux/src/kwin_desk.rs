@@ -72,6 +72,8 @@ pub struct Window {
     pub pid: u32,
     /// Where its content is on the screen: `[x, y, w, h]`.
     pub rect: [i32; 4],
+    /// The same with the shadow a window draws around itself.
+    pub surface: [i32; 4],
     pub active: bool,
     /// It has the size it is to have, so its place is right.
     pub settled: bool,
@@ -90,7 +92,25 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn parse(report: &str) -> Vec<Window> {
     let line = |l: &str| {
         let f: Vec<&str> = l.split('\t').collect();
-        let [id, pid, x, y, w, h, active, settled, class, name, file, caption] = f[..] else {
+        let [
+            id,
+            pid,
+            x,
+            y,
+            w,
+            h,
+            active,
+            settled,
+            class,
+            name,
+            file,
+            caption,
+            sx,
+            sy,
+            sw,
+            sh,
+        ] = f[..]
+        else {
             return None;
         };
         let n = |s: &str| s.parse::<i32>().ok();
@@ -98,6 +118,7 @@ fn parse(report: &str) -> Vec<Window> {
             id: id.into(),
             pid: pid.parse().ok()?,
             rect: [n(x)?, n(y)?, n(w)?, n(h)?],
+            surface: [n(sx)?, n(sy)?, n(sw)?, n(sh)?],
             active: active == "1",
             settled: settled == "1",
             classes: [class, name, file]
@@ -345,6 +366,16 @@ fn matching<'a>(windows: &'a [Window], pid: u32, name: &str, size: Option<[i32; 
     }
 }
 
+/// Where the corner is that a window's elements are counted from, `own` being
+/// what it says of itself. GTK counts its shadow in: then its size is the
+/// surface's. Others count from the window itself.
+fn corner(window: &Window, own: Option<[i32; 4]>) -> [i32; 2] {
+    let [x, y, w, h] = own.unwrap_or_default();
+    let shadowed = [w, h] == [window.surface[2], window.surface[3]] && [w, h] != [window.rect[2], window.rect[3]];
+    let from = if shadowed { window.surface } else { window.rect };
+    [from[0] - x, from[1] - y]
+}
+
 /// AT-SPI's role number of an application's root.
 const ROLE_APPLICATION: u32 = 75;
 
@@ -399,11 +430,7 @@ impl<S: Source> Source for Placed<S> {
                     .pid(&obj.bus)
                     .and_then(|pid| matching(&windows, pid, &info.name, own.map(|e| [e[2], e[3]])))
                     .filter(|w| w.settled)
-                    // A toolkit that counts its shadow says so in the window's own corner.
-                    .map(|w| {
-                        let [x, y] = own.map_or([0, 0], |e| [e[0], e[1]]);
-                        [w.rect[0] - x, w.rect[1] - y]
-                    })
+                    .map(|w| corner(w, own))
             }
         };
         self.offsets.insert(obj.clone(), offset);
@@ -560,7 +587,7 @@ mod tests {
 
     #[test]
     fn a_report_is_read_line_by_line() {
-        let got = parse("{a}\t12\t0\t0\t1280\t800\t1\t0\torg.ff.A\ta\t\tOne two\nbroken\t1\n");
+        let got = parse("{a}\t12\t0\t0\t1280\t800\t1\t0\torg.ff.A\ta\t\tOne two\t0\t0\t1280\t800\nbroken\t1\n");
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].rect, [0, 0, 1280, 800]);
         assert!(got[0].active && !got[0].settled);
@@ -582,6 +609,18 @@ mod tests {
         assert_eq!(found(2, "Other", None), Some(5), "its only window");
         assert_eq!(found(1, "Other", None), None, "no places rather than wrong ones");
         assert_eq!(found(3, "Main", None), None);
+    }
+
+    #[test]
+    fn a_shadow_counted_in_is_taken_off() {
+        let dialog = Window {
+            rect: [579, 363, 122, 75],
+            surface: [553, 340, 174, 127],
+            ..Default::default()
+        };
+        assert_eq!(corner(&dialog, Some([0, 0, 174, 127])), [553, 340]);
+        assert_eq!(corner(&dialog, Some([0, 0, 122, 75])), [579, 363]);
+        assert_eq!(corner(&dialog, None), [579, 363]);
     }
 
     #[test]
