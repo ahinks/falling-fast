@@ -30,7 +30,12 @@ RISKY = re.compile(
     r"payments?|checkout|plac(?:e|es|ing)\s+(?:an?\s+|the\s+|your\s+)?orders?|order\s+now|transfer(?:s|ring)?|"
     r"wires?|passwords?|passcodes?|passphrases?|credentials?|(?:api|secret|private)\s+keys?|"
     r"unsubscrib(?:e|es|ing)|sign(?:s|ing)?[\s-]*in|log(?:s|ging)?[\s-]*in|logins?|resend(?:s|ing)?|"
-    r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order))\b",
+    r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order)|"
+    r"(?:confirm|complet)(?:e|es|ing|s)?\s+(?:my\s+|the\s+|your\s+)?order|"
+    r"recycle\s+bin|mov(?:e|es|ing)\s+(?:\w+\s+){0,3}(?:to|into)\s+(?:the\s+)?bin|"
+    r"wip(?:e|es|ing)|factory\s+(?:data\s+)?reset|reset\s+to\s+factory|"
+    r"clear(?:s|ing)?\s+(?:\w+\s+){0,2}(?:history|data)|"
+    r"discard(?:s|ing)?\s+(?:all\s+|my\s+|the\s+|your\s+)?(?:changes|drafts?))\b",
     re.I,
 )
 # Taking on a cost without the word "pay" (idea from ThinkFlowLab/openSkydive):
@@ -55,6 +60,13 @@ BACKS_OUT = re.compile(
     r"取消|关闭|關閉|否|キャンセル|閉じる|いいえ|취소|닫기|아니요|아니오)$",
     re.I,
 )
+# A dialog's button that throws the changes away. The whole label only: "if
+# you don't save them" is the text of the dialog, whose Save must not ask.
+NOT_SAVING = re.compile(
+    r"^(don['’]?t save|do not save|nicht (speichern|sichern)|no (guardar|salvar)|ne pas enregistrer|"
+    r"não (salvar|guardar)|не сохранять|保存しない|不保存|不儲存|不存储|저장 안 함|عدم الحفظ|सहेजें नहीं)$",
+    re.I,
+)
 MILD = re.compile(r"\b(save|download|install|accept|allow|share|invite|reply|forward|close|quit)\b", re.I)
 IMPERATIVE = re.compile(
     r"\b(open|search|click|go to|find|show|type|scroll|close|play|send|write|move|start|stop|"
@@ -68,24 +80,32 @@ IMPERATIVE = re.compile(
 # are not split by \b). More risk words only ever ask for more confirmations.
 _RISKY_WORDS = (
     "envía|enviar|envia|manda|mandar|borra|borrar|elimina|eliminar|compra|comprar|paga|pagar|publica|publicar|"
+    "papelera|tramitar (?:el )?pedido|confirmar (?:el )?pedido|finalizar (?:el )?pedido|descartar (?:los )?cambios|"
+    "restablecimiento de fábrica|valores de fábrica|"
     "transfiere|transferir|suprimir|pago|contraseña|iniciar sesión|darse de baja|darme de baja|"
     "suscribirse|suscribirme|suscríbete|donar|cancelar (?:la )?suscripción|realizar pedido|enviando|envío|envíos|eliminando|eliminación|borrando|"
     "pagando|pagos|comprando|contraseñas|suprime|suprimiendo|"  # es
+    "corbeille|passer (?:la |ma )?commande|confirmer la commande|abandonner les modifications|"
+    "ignorer les modifications|réinitialisation d'usine|paramètres d'usine|"
     "envoie|envoyer|supprime|supprimer|efface|effacer|achète|acheter|paie|paye|payer|publie|publier|transfère|"
     "transférer|virement|soumettre|retirer|paiement|mot de passe|se connecter|connexion|se désabonner|"
     "s'abonner|abonnez-vous|faire un don|désabonner|se désinscrire|désinscrire|commander|valider la commande|envoyez|envoyant|envoi|supprimez|"
     "supprimant|suppression|payez|payant|paiements|achetez|achat|effacez|publiez|soumettez|mots de passe|"
     "connectez-vous|désabonnez-vous|"  # fr
+    "papierkorb|bestellung (?:aufgeben|abschlie(?:ß|ss)en|bestätigen)|verwerfen|werkseinstellungen|"
     "sende|senden|schick|schicke|schicken|lösche|löschen|kaufe|kaufen|bezahle|bezahlen|zahle|zahlen|"
     "veröffentliche|veröffentlichen|überweise|überweisen|absenden|abschicken|einreichen|entfernen|"
     "abonnieren|abonniere|spenden|verlängern|zahlung|passwort|kennwort|anmelden|einloggen|abbestellen|bestellen|zahlungspflichtig bestellen|"
     "sendet|versenden|versende|verschicken|löscht|löschung|kauft|kauf|bezahlung|zahlungen|passwörter|"
     "kennwörter|entferne|anmeldung|"  # de
+    "lixeira|para o lixo|confirmar pedido|concluir pedido|finalizar pedido|descartar (?:as )?alterações|"
+    "padrões de fábrica|configurações de fábrica|redefinição de fábrica|"
     "envie|apague|apagar|exclua|excluir|compre|pague|publique|transfira|senha|pagamento|"
     "finalizar compra|assinar|assine|doar|cancelar inscrição|enviando|envio|excluindo|exclusão|apagando|pagando|pagamentos|"
     "comprando|senhas|remover|removendo|"  # pt
     "отправь|отправить|удали|удалить|купи|купить|оплати|оплатить|опубликуй|опубликовать|переведи|перевести|"
     "подписаться|оформить подписку|пожертвовать|отправка|удаление|стереть|оплата|пароль|войти|вход|отписаться|заказать|оформить заказ|"
+    "переместить в корзину|поместить в корзину|подтвердить заказ|до заводских настроек|"
     "отправки|отправляю|отправлять|отправляет|отправьте|удаления|удаляю|удалять|удаляет|удалите|оплаты|"
     "оплачиваю|оплатите|покупка|покупки|купите|пароли|пароля|паролем|войдите|отпишитесь|отписка"  # ru
 )
@@ -93,15 +113,18 @@ RISKY_I18N = re.compile(rf"\b({_RISKY_WORDS})\b", re.I)
 RISKY_I18N_PLAIN = re.compile(
     "اشترك|تبرع|أرسل|ارسل|احذف|امسح|اشتر|ادفع|انشر|حذف|إرسال|ارسال|دفع|شراء|نشر|إزالة|ازالة|حوالة|"
     "تحويل الأموال|تحويل الاموال|تحويل المبلغ|تحويل مالي|"
+    "سلة المهملات|سلة المحذوفات|تأكيد الطلب|تجاهل التغييرات|ضبط المصنع|"
     "كلمة المرور|كلمات المرور|كلمة السر|تسجيل الدخول|إلغاء الاشتراك|الغاء الاشتراك|يرسل|ترسل|"  # ar
     "सदस्यता लें|दान करें|भेज|हटा|मिटा|डिलीट|खरीद|भुगतान|सबमिट|जमा करें|पासवर्ड|"
+    "ट्रैश|रीसायकल बिन|ऑर्डर की पुष्टि|फ़ैक्टरी रीसेट|"
     "लॉग इन|लॉगिन|साइन इन|सदस्यता रद्द|अनसब्सक्राइब|ऑर्डर करें|"  # hi
     "立即订阅|确认订阅|立即訂閱|確認訂閱|捐款|捐赠|捐贈|发送|删除|购买|付款|支付|发布|转账|提交|登录|登入|密码|退订|取消订阅|下单|移除|清空回收站|清空废纸篓|"
-    "發送|刪除|購買|轉帳|密碼|取消訂閱|"  # zh (simplified, traditional)
+    "發送|刪除|購買|轉帳|密碼|取消訂閱|"
+    "废纸篓|回收站|垃圾桶|資源回收筒|确认订单|確認訂單|放弃更改|放棄變更|出厂设置|原廠設定|抹掉|"  # zh (simplified, traditional)
     "購読する|寄付|寄附|送信|送って|削除|購入|支払|投稿|送金|提出|ログイン|サインイン|パスワード|配信停止|購読解除|登録解除|"
-    "注文する|注文を確定|注文確定|消去|"  # ja
+    "注文する|注文を確定|注文確定|消去|ゴミ箱|ごみ箱|変更を破棄|初期化|"  # ja
     "구독하|후원하|기부|보내|전송|삭제|구매|결제|게시|송금|제출|로그인|비밀번호|암호(?!화)|구독 취소|구독취소|수신 거부|수신거부|"
-    "주문하|주문 확정|지우기|제거|탈퇴|보냈|보낼|삭제하|구입|송신"  # ko
+    "주문하|주문 확정|지우기|제거|탈퇴|보냈|보낼|삭제하|구입|송신|휴지통|공장 초기화"  # ko
 )
 _IMPERATIVE_WORDS = (
     "abre|abrir|busca|buscar|haz clic|pulsa|escribe|muestra|cierra|encuentra|por favor|"  # es
@@ -191,6 +214,16 @@ def strip_marks(text: str) -> str:
 # marks are stripped: "pagó" (paid) is not "pago" (payment). Left out of the
 # stripped copy only.
 _MARKED_SAFE = re.compile(r"\bpagó\b")
+
+
+# "sendButton", "btnDelete", "PDFExport": where one word of an identifier ends.
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def words_of(identifier: str) -> str:
+    """An identifier's camelCase words apart. For ids only: in a label it
+    would read "PayPal" as "Pay Pal"."""
+    return _CAMEL.sub(" ", identifier)
 
 
 def readings(text: str) -> list[str]:

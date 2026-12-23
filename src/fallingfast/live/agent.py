@@ -577,7 +577,12 @@ class LiveAgent:
             "draw": self.tool_draw,
         }.get(ev.name)
         try:
-            result = await handler(**ev.args) if handler else {"ok": False, "error": f"unknown tool {ev.name}"}
+            # These call a model: with no task running, the daily limit is asked here.
+            budget = getattr(self.s, "outside_budget", None)  # a session that keeps a ledger
+            if budget and ev.name in ("act", "find", "check", "draw") and (why := await budget()):
+                result = {"ok": False, "error": why}
+            else:
+                result = await handler(**ev.args) if handler else {"ok": False, "error": f"unknown tool {ev.name}"}
         except asyncio.CancelledError:
             if ev.call_id in self._cancelled_calls:
                 self._cancelled_calls.discard(ev.call_id)
@@ -751,8 +756,8 @@ class LiveAgent:
         return {"ok": not failed, "done": out}
 
     def _task_usage(self):
-        """The running task's UsageSink, or None (nothing runs: not counted)."""
-        return self.s.current_usage()
+        """The running task's UsageSink, else one that counts for the day only."""
+        return self.s.paid_usage()
 
     async def tool_check(self, question: str = "") -> dict:
         if self.last_act_t is not None:

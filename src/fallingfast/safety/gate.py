@@ -75,7 +75,7 @@ from ..commands import (
 )
 from ..decide import base as q
 from ..decide.base import Answer, Decider, MalformedDecision
-from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
+from ..decide.local import BACKS_OUT, NOT_SAVING, LocalDecider, normalize, readings, risky, words_of
 from ..platforms import resolve_platform
 from ..types import Frame
 from ..usage import usage_kw
@@ -1422,6 +1422,45 @@ def normalize_for_deny_v1(text: str) -> str:
     return re.sub(r"\\(?=[A-Za-z0-9])", "", out)
 
 
+# What DENY_TEXT means to catch, with the words in another order or apart:
+# `rm -r -f`, `rm --force --recursive`, `dd bs=4M of=/dev/disk2`, the other
+# `diskutil` verbs that wipe a disk, `doas` for `sudo`, and on Windows
+# `cipher /w:C`. Read word by word, so it stays linear. Python only: the
+# patterns above are shared with the Rust gate, this is not yet.
+_WIPES = re.compile(r"(?i)^(erase\w*|reformat|zerodisk|randomdisk|secureerase|partitiondisk|delete(container|volume))$")
+_SHELL_BREAK = re.compile(rf"[;&|{_BREAKS}]")
+
+
+def _has_flag(words: list[str], letter: str, long: str) -> bool:
+    return any(w == long or (w[:1] == "-" and w[1:].isalpha() and letter in w[1:].lower()) for w in words)
+
+
+def denied_apart(text: str, windows: bool = False) -> bool:
+    for part in _SHELL_BREAK.split(text):
+        words = part.split()
+        names = [w.rsplit("/", 1)[-1] for w in words]
+        for first, name in (("rm", "rm"), ("dd", "dd"), ("diskutil", "diskutil")):
+            if first not in names:
+                continue
+            after = words[names.index(name) + 1 :]
+            if name == "rm" and _has_flag(after, "r", "--recursive") and _has_flag(after, "f", "--force"):
+                return True
+            if name == "dd" and any(w.startswith("of=/dev/") and w != "of=/dev/null" for w in after):
+                return True
+            if name == "diskutil" and any(_WIPES.match(w) for w in after):
+                return True
+        if names[:1] == ["doas"]:
+            return True
+        low = [w.lower() for w in words]
+        if windows and {"cipher", "cipher.exe"} & set(low) and any(w.startswith("/w:") for w in low):
+            return True
+    return False
+
+
+# Windows writes the fetch as curl.exe: read it as curl.
+_FETCH_EXE = re.compile(r"(?i)\b(curl|wget)\.exe\b")
+
+
 # Move to Trash, Empty Trash, delete immediately: deleting files.
 CONFIRM_COMBOS = [
     {"cmd", "delete"},
@@ -1695,6 +1734,9 @@ WINDOWS_SAFE_COMBOS = [{"control", key} for key in ("l", "t", "f", "c", "a", "z"
     {"control", "shift", "tab"},
     {"control", "shift", "t"},
 ]
+# The Dock's Trash where its name is also a word for something else (a
+# folder "bin", a shop's cart): only the Dock item itself counts.
+DOCK_BINS = {"bin", "корзина"}
 CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type", "open"}
 # Element commands are gated like the pixel commands they replace: `press #N`
 # like a click (always risk-checked, with the element's role and name in the
@@ -1977,10 +2019,13 @@ class SafetyGate:
         # The Windows check reads the raw text: normalize_for_deny drops
         # backslashes, which are path separators on Windows.
         joined = join_continuations(text)
+        windows = self.platform == "windows"
+        read = normalize_for_deny(joined)
         if (
             DENY_TEXT.search(normalize_for_deny(text))
-            or (joined != text and DENY_TEXT.search(normalize_for_deny(joined)))
-            or (self.platform == "windows" and windows_deny(text))
+            or (joined != text and DENY_TEXT.search(read))
+            or denied_apart(read, windows)
+            or (windows and (windows_deny(text) or DENY_TEXT.search(_FETCH_EXE.sub(r"\1", read))))
         ):
             return Verdict(block, "dangerous shell text")
         agent = starts_fallingfast_agent(text)
@@ -2072,9 +2117,14 @@ class SafetyGate:
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
             names = element_names(el)
-            if any(risky(n) for n in names):
-                return f"target is {element_describe(el)}"
+            if isinstance(ident := el.get("id"), str):
+                names.append(words_of(ident))
+            dock_bin = el.get("role") == "AXDockItem" and normalize(element_name(el)) in DOCK_BINS
             dialog = element_dialog(el)
+            # "Don't Save" throws the changes away; under a question about deleting it backs out.
+            discards = NOT_SAVING.match(normalize(element_name(el))) and not risky(dialog)
+            if dock_bin or discards or any(risky(n) for n in names):
+                return f"target is {element_describe(el)}"
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
         return ""

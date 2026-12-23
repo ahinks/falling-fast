@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import multiprocessing
 from datetime import date
 
 import pytest
@@ -9,9 +10,13 @@ import pytest
 import test_task_usage as tu
 from fallingfast import spend
 from fallingfast.config import ConfigError, load_config
+from fallingfast.decide.base import Answer
+from fallingfast.server import session as server_session
+from fallingfast.server.session import LiveStartError
 from fallingfast.usage import UsageSink
 from test_instant import send
 from test_task_usage import ReportingFake
+from test_workflows import client
 
 
 def ledger(tmp_path, day=(date(2026, 1, 1),)):
@@ -124,3 +129,119 @@ def test_no_limit_keeps_no_costs(monkeypatch, tmp_path):
 def test_a_model_that_names_no_price_never_asks_and_is_told_apart(monkeypatch, tmp_path):
     asked, _, _ = run_tasks(monkeypatch, tmp_path, [], cost=None)
     assert not asked and spend.Ledger.in_data_dir(tmp_path).today() == spend.Day(0.0, 2)
+
+
+class PaidDecider:
+    name, text_only = "paid", False
+
+    def __init__(self):
+        self.calls = 0
+
+    async def decide(self, questions, *, usage=None, **kwargs):
+        self.calls += 1
+        if usage is not None:
+            usage.record("decider", input_tokens=1, output_tokens=1, cost_usd=0.5)
+        return [Answer(q.name, q.kind, score=0) for q in questions]
+
+
+@pytest.mark.parametrize("op", ["act", "live_act", "insert", "decide"])
+def test_a_paid_call_outside_a_task_counts_and_stops_at_the_limit(monkeypatch, tmp_path, op):
+    decider = PaidDecider()
+    monkeypatch.setattr(server_session, "get_decider", lambda *a, **k: decider)
+
+    async def go():
+        async with client(tmp_path, mode="background") as (fake, s):
+            s.spend_cap = 1.0
+            s.ledger = spend.Ledger.in_data_dir(tmp_path)
+            s.spent = s.ledger.record
+            asked, errors = [], []
+
+            async def app():
+                async for raw in fake.ws:
+                    ev = json.loads(raw)
+                    d = ev["data"]
+                    if ev["type"] == "confirm.request":
+                        asked.append(d["summary"])
+                        s.resolve(d["confirm_id"], False)
+                    elif ev["type"] == "computer.commands":
+                        for c in d["cmds"]:
+                            s.resolve(c["cmd_id"], dict(cmd_id=c["cmd_id"], at=1, ok=True))
+                    elif ev["type"] == "error":
+                        errors.append(d["message"])
+
+            fake.task.cancel()
+            reader = asyncio.create_task(app())
+
+            async def once():
+                if op == "act":
+                    return await s.call("act", lines=["click 10 10"])
+                if op == "live_act":
+                    return await s.live_act(["click 10 10"])
+                if op == "insert":
+                    await s.insert_answer("hello")
+                    await s.job
+                    return []
+                return await s.call("decide", questions=[dict(name="q", kind="predicate", instructions="?")])
+
+            for _ in range(2):
+                await once()
+            assert decider.calls == 2 and s.ledger.today().usd == 1.0 and not asked
+            refused = "your daily limit of $1.00 is reached"
+            if op in ("act", "decide"):
+                with pytest.raises(ValueError, match="daily limit of"):
+                    await once()
+            elif op == "live_act":
+                assert await once() == ["denied: " + refused]
+            else:
+                await once()
+                await asyncio.sleep(0.05)
+                assert refused in errors
+            assert decider.calls == 2 and len(asked) == 1 and "limit is $1.00" in asked[0]
+            assert s.ledger.today().usd == 1.0
+            reader.cancel()
+
+    asyncio.run(go())
+
+
+def test_live_does_not_start_at_the_limit(tmp_path):
+    async def go():
+        async with client(tmp_path) as (fake, s):
+            s.spend_cap = 1.0
+            s.ledger = spend.Ledger.in_data_dir(tmp_path)
+            s.ledger.record(1, 1.0)
+            with pytest.raises(LiveStartError, match="daily limit"):
+                await s.live_start("fake:live")
+            assert s.live is None
+
+    asyncio.run(go())
+
+
+def test_two_sessions_saying_yes_at_once_allow_one_limit(tmp_path):
+    day = [date(2026, 1, 1)]
+    one, two = ledger(tmp_path, day), ledger(tmp_path, day)
+    one.record(1, 7.0)
+    asked_one, asked_two = one.today(), two.today()
+    one.allow_from(asked_one.usd)
+    two.allow_from(asked_two.usd)
+    assert one.today().extra == 7.0
+    # Answered after midnight: the new day does not get yesterday's spend.
+    day[0] = date(2026, 1, 2)
+    one.record(1, 0.5)
+    one.allow_from(asked_one.usd)
+    assert one.today().extra == 0.5
+
+
+def _spend(path):
+    book = spend.Ledger(path)
+    for _ in range(100):
+        book.record(1, 0.25)
+
+
+def test_processes_writing_at_once_lose_nothing(tmp_path):
+    path = tmp_path / "s.sqlite"
+    workers = [multiprocessing.get_context("spawn").Process(target=_spend, args=(path,)) for _ in range(4)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(60)
+    assert spend.Ledger(path).today().usd == 100.0

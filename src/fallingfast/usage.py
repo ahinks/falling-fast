@@ -5,7 +5,8 @@ unknown (None); nothing is estimated and there is no price table.
 One `UsageSink` per task is handed to every component that calls a model (the
 planner loop, the deciders, the grounder, the pointer lane, speech to text,
 Live). Each reports a finished call with `record(kind, ...)`; a call made
-outside any task has no sink and is not counted anywhere."""
+outside any task belongs to no task's numbers, and its sink only adds its
+cost to the day's ledger (spend.py)."""
 
 from __future__ import annotations
 

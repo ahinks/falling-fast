@@ -4,7 +4,7 @@ session's mode, no model. Controls are found by name through the client's
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import pytest
 
@@ -482,3 +482,68 @@ def test_a_bare_wait_waits_400_ms(tmp_path, monkeypatch):
 
     assert asyncio.run(workflows.play([workflows.parse_step("wait")], S(), B())) is None
     assert slept == [0.4]
+
+
+async def answer_no(fake, text):
+    """Say `text`, answer No to every question; returns the questions."""
+    asked = []
+
+    async def watch():
+        async for raw in fake.ws:
+            ev = json.loads(raw)
+            d = ev["data"]
+            if ev["type"] == "confirm.request":
+                asked.append(d["summary"])
+                await send(fake.ws, "confirm.reply", confirm_id=d["confirm_id"], approved=False)
+            elif ev["type"] == "ax.query":
+                els = fake.screen() if callable(fake.screen) else fake.screen
+                await send(fake.ws, "ax.result", query_id=d["query_id"], app="Fix", elements=els)
+            elif ev["type"] == "computer.commands":
+                fake.commands += d["cmds"]
+                results = [dict(cmd_id=c["cmd_id"], at=1, ok=True) for c in d["cmds"]]
+                await send(fake.ws, "computer.command.results", results=results)
+            elif ev["type"] == "task.updated":
+                fake.last = d
+
+    fake.task.cancel()
+    with suppress(asyncio.CancelledError):
+        await fake.task
+    fake.task = asyncio.create_task(watch())
+    await fake.say(text)
+    await fake.done()
+    return asked
+
+
+@pytest.mark.parametrize("name", ["Send", "Delete", "Pay now"])
+def test_a_click_without_element_tables_asks_by_the_looked_up_name(tmp_path, name):
+    async def run():
+        flows = {"w": [f"click {name}"]}
+        async with client(tmp_path, screen=[button(name, 10, 20)], mode="background", flows=flows) as (fake, s):
+            asked = await answer_no(fake, "run workflow w")
+            assert len(asked) == 1 and fake.commands == []
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("line", ["click 30 30", "double 30 30", "drag 2 2 30 30"])
+def test_a_direct_press_without_element_tables_is_named_from_ax_query(tmp_path, line):
+    async def run():
+        async with client(tmp_path, screen=[button("Send", 10, 20)], mode="background") as (fake, s):
+            job = asyncio.create_task(s.call("act", lines=[line]))
+            fake.task.cancel()
+            asked = []
+            async for raw in fake.ws:
+                ev = json.loads(raw)
+                d = ev["data"]
+                if ev["type"] == "ax.query":
+                    await send(fake.ws, "ax.result", query_id=d["query_id"], app="Fix", elements=fake.screen)
+                elif ev["type"] == "confirm.request":
+                    asked.append(d["summary"])
+                    await send(fake.ws, "confirm.reply", confirm_id=d["confirm_id"], approved=False)
+                    break
+                elif ev["type"] == "computer.commands":
+                    break  # sent without asking
+            assert len(asked) == 1
+            assert "not confirmed" in (await job)[-1]
+
+    asyncio.run(run())

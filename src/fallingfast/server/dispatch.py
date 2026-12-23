@@ -72,6 +72,13 @@ def type_too_long(cmd: Command, mode: str, platform: str | None) -> str | None:
     )
 
 
+def _presses_point(cmd) -> bool:
+    """A line that presses somewhere on screen: a click, a drag, the mouse button."""
+    return cmd.verb in ("click", "double", "drag") or (
+        cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
+    )
+
+
 def crop_png(frame, a):
     """`copy X Y W H`: that region of `frame` as a base64 PNG with its size,
     clipped to the frame, or None when nothing of it is inside."""
@@ -712,8 +719,9 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines, listed=None):
-        """`listed`: the table an MCP client was shown, which its #N refer to."""
+    async def raw(self, lines, listed=None, seen=None):
+        """`listed`: the table an MCP client was shown, which its #N refer to.
+        `seen`: the controls a line was aimed at (a workflow's `click <name>`)."""
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
@@ -732,6 +740,11 @@ class SessionBrain(Brain):
         if any(c.verb == "until" for c in commands):
             raise ValueError("until works only inside a task")
         self.task = "Direct commands"
+        if seen is None and not self.elements and any(_presses_point(c) for c in commands):
+            # No element tables (no target app): ask what is there, or a click
+            # on Send runs as a click on nothing in particular.
+            seen = await self.executor.s.read_ax()
+        self.seen = seen or []
         # Keys an earlier act holds down turn these lines into chords, as in a turn.
         self._planned_held = set(self.gate.held)
         with self.acting():

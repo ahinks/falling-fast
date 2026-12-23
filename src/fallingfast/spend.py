@@ -54,12 +54,12 @@ class Ledger:
         )
         return db
 
-    def _add(self, usd: float = 0.0, unpriced: int = 0, extra: float = 0.0) -> None:
+    def _add(self, usd: float = 0.0, unpriced: int = 0) -> None:
         with self._lock, closing(self._open()) as db, db:
             db.execute(
-                "INSERT INTO days (day, usd, unpriced, extra) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET "
-                "usd = usd + excluded.usd, unpriced = unpriced + excluded.unpriced, extra = extra + excluded.extra",
-                (self._today().isoformat(), usd, unpriced, extra),
+                "INSERT INTO days (day, usd, unpriced) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET "
+                "usd = usd + excluded.usd, unpriced = unpriced + excluded.unpriced",
+                (self._today().isoformat(), usd, unpriced),
             )
 
     def record(self, calls: int, cost_usd) -> None:
@@ -73,8 +73,15 @@ class Ledger:
         except (OSError, sqlite3.Error):
             pass
 
-    def allow_more(self, usd: float) -> None:
-        self._add(extra=usd)
+    def allow_from(self, spent: float) -> None:
+        """One more limit's worth from `spent`, what today's spend was when
+        the person was asked. Set, not added: two sessions that ask at once and
+        both hear Yes allow it once. A Yes given after midnight finds less than
+        `spent` on the new day, so yesterday's spend is not carried over."""
+        with self._lock, closing(self._open()) as db, db:
+            db.execute(
+                "UPDATE days SET extra = MAX(extra, MIN(?, usd)) WHERE day = ?", (spent, self._today().isoformat())
+            )
 
     def today(self) -> Day:
         with self._lock, closing(self._open()) as db:

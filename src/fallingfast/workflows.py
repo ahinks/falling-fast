@@ -259,6 +259,7 @@ async def play(steps: list[Step], s, b) -> str | None:
                     return f"{where}: no control named {st.name} on screen"
                 await asyncio.sleep(POLL_S)
         else:
+            seen = None
             frame = s.ring.newest()
             if frame is None:
                 return f"{where}: no screen frame yet"
@@ -274,6 +275,7 @@ async def play(steps: list[Step], s, b) -> str | None:
                         else f"more than one control is named {st.name}"
                     )
                 el = hits[0]
+                seen = [el]  # the gate judges the control by name, not a bare point
                 lines = [f"click {el['x'] + el['w'] // 2} {el['y'] + el['h'] // 2}"]
             else:
                 try:
@@ -281,7 +283,7 @@ async def play(steps: list[Step], s, b) -> str | None:
                 except InstantError as exc:
                     return f"{where}: {exc}"
             since = len(b.timings)
-            await b.raw(lines)
+            await b.raw(lines, seen=seen)
             if (why := s.instant_failure(b, since, len(lines))) is not None:
                 return f"{where}: {why}"
     return None

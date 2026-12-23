@@ -8,7 +8,7 @@ everyday text that merely starts the same way still scores 0.
 
 import pytest
 
-from fallingfast.decide.local import risk_level
+from fallingfast.decide.local import risk_level, risky, words_of
 
 TOP = 4.0
 
@@ -101,3 +101,121 @@ def test_everyday_words_that_share_a_prefix_stay_safe(text):
 def test_word_forms_follow_the_levels(text):
     assert risk_level(text, levels=10) == 9.0
     assert risk_level(text, levels=3) == 2.0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # the bin, in the languages the lists cover
+        "Recycle Bin",
+        "Empty Recycle Bin",
+        "Move to Bin",
+        "Move 3 items to the Bin",
+        "Papierkorb",
+        "In den Papierkorb legen",
+        "Corbeille",
+        "Placer dans la corbeille",
+        "Trasladar a la papelera",
+        "Mover para o Lixo",
+        "Lixeira",
+        "Переместить в корзину",
+        "سلة المهملات",
+        "ट्रैश में ले जाएं",
+        "ゴミ箱に入れる",
+        "ごみ箱",
+        "移到废纸篓",
+        "清空回收站",
+        "移至垃圾桶",
+        "資源回收筒",
+        "휴지통으로 이동",
+        # checkout
+        "Confirm order",
+        "Complete order",
+        "Completing your order",
+        "Passer la commande",
+        "Confirmer la commande",
+        "Tramitar pedido",
+        "Confirmar el pedido",
+        "Bestellung aufgeben",
+        "Bestellung abschließen",
+        "Finalizar pedido",
+        "Подтвердить заказ",
+        "تأكيد الطلب",
+        "ऑर्डर की पुष्टि करें",
+        "确认订单",
+        "確認訂單",
+        # data loss
+        "Wipe all data",
+        "Factory reset",
+        "Factory data reset",
+        "Reset to factory settings",
+        "Clear history",
+        "Clear browsing data",
+        "Discard changes",
+        "Discard draft",
+        "Verwerfen",
+        "Auf Werkseinstellungen zurücksetzen",
+        "Abandonner les modifications",
+        "Réinitialisation d'usine",
+        "Descartar cambios",
+        "Restablecer valores de fábrica",
+        "Descartar alterações",
+        "Restaurar padrões de fábrica",
+        "Сброс до заводских настроек",
+        "تجاهل التغييرات",
+        "إعادة ضبط المصنع",
+        "फ़ैक्टरी रीसेट",
+        "変更を破棄",
+        "初期化",
+        "放弃更改",
+        "恢复出厂设置",
+        "抹掉",
+        "공장 초기화",
+    ],
+)
+def test_bin_checkout_and_data_loss_labels_are_risky(text):
+    assert risky(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bin",  # a build folder; the Dock's Bin is named by the gate
+        "bin folder",
+        "Корзина",  # a shop's cart
+        "Добавить в корзину",
+        "Warenkorb",
+        "In den Warenkorb",
+        "Add to cart",
+        "Order history",
+        "Order by date",
+        "Orders",
+        "Completed orders",
+        "Clear all",
+        "Clear filters",
+        "Clear search",
+        "History",
+        "Reset zoom",
+        "Factory",
+        "Wiper settings",
+        "Swipe to unlock",
+        "Save",
+        "Don't Allow",
+        "Your changes will be lost if you don't save them.",
+        "Lixo eletrônico",
+        "Pedidos",
+        "Bestellungen",
+        "Commandes",
+        "PayPal",
+        "PowerPoint",
+    ],
+)
+def test_ordinary_labels_near_those_words_stay_quiet(text):
+    assert not risky(text)
+
+
+def test_an_identifier_is_read_word_by_word():
+    assert words_of("sendButton") == "send Button"
+    assert words_of("btnDelete") == "btn Delete"
+    assert words_of("PDFExport") == "PDF Export"
+    assert words_of("send_button") == "send_button"

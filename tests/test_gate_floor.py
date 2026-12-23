@@ -21,6 +21,8 @@ decider returning the same low scores. No real model is called.
 import asyncio
 import json
 
+import pytest
+
 from fallingfast.commands import parse_line
 from fallingfast.decide.fake import FakeDecider
 from fallingfast.elements import parse_table
@@ -148,3 +150,46 @@ def test_the_brain_names_the_element_under_a_pixel_click():
     assert brain._under(parse_line('type "x"')) == ""
     brain.table = None
     assert brain._under(parse_line("click 70 74")) == ""
+
+
+@pytest.mark.parametrize("ident", ["sendButton", "SendButton", "btnDelete", "DeleteButton", "payNowButton"])
+def test_a_camel_case_id_names_the_target(ident):
+    assert SafetyGate.floor(parse_line("click 1 1"), targets=[dict(role="AXButton", id=ident)])
+
+
+@pytest.mark.parametrize("name", ["sendungen", "postalCode", "closeButton", "deletedItemsFolder"])
+def test_an_ordinary_id_stays_quiet(name):
+    assert not SafetyGate.floor(parse_line("click 1 1"), targets=[dict(role="AXButton", id=name)])
+
+
+@pytest.mark.parametrize("title", ["Bin", "Корзина"])
+def test_the_docks_bin_asks_by_its_bare_name(title):
+    drag = parse_line("drag 1 1 2 2")
+    assert SafetyGate.floor(drag, targets=[dict(role="AXDockItem", title=title)])
+    assert not SafetyGate.floor(drag, targets=[dict(role="AXButton", title=title)])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Don't Save",
+        "Don’t Save",
+        "Do not save",
+        "Nicht speichern",
+        "Nicht sichern",
+        "Ne pas enregistrer",
+        "No guardar",
+        "Não salvar",
+        "Не сохранять",
+        "保存しない",
+        "不保存",
+        "저장 안 함",
+    ],
+)
+def test_throwing_changes_away_asks(name):
+    click = parse_line("click 1 1")
+    plain = dict(role="AXButton", title=name)
+    lost = dict(plain, dialog="Your changes will be lost if you don't save them.")
+    assert SafetyGate.floor(click, targets=[plain]) and SafetyGate.floor(click, targets=[lost])
+    # The dialog's text says "don't save": its Save button does not ask.
+    assert not SafetyGate.floor(click, targets=[dict(lost, title="Save")])

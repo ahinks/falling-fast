@@ -376,6 +376,7 @@ class Session:
         self.spend_cap = getattr(cfg, "daily_spend_cap_usd", 0)
         self.ledger = spend.Ledger.in_data_dir(cfg.data_dir) if self.spend_cap > 0 else None
         self.spent = self.ledger.record if self.ledger else None
+        self.budget_lock = asyncio.Lock()
         # True when this session presented the owner token of the app that
         # started the brain (Hub.is_owner, public #958). Only the owner may
         # loosen the brain's own settings; others can only tighten them.
@@ -1136,9 +1137,25 @@ class Session:
 
     def current_usage(self):
         """The running task's UsageSink, or None when no task runs: model calls
-        made outside a task (an idle Live session) are not attributed to one."""
+        made outside a task (an idle Live session) are not attributed to one
+        (`paid_usage` still counts their cost for the day)."""
         run = self.runs.get(self.current) if self.current else None
         return run.usage if run else None
+
+    def paid_usage(self):
+        """Where a paid call is counted: the running task, else the day's ledger alone."""
+        return self.current_usage() or UsageSink(self.spent)
+
+    async def outside_budget(self):
+        """`over_budget` for calls no task makes (a running task asks for itself)."""
+        if self.current or self.ledger is None:
+            return None
+        async with self.budget_lock:  # two calls at once must not ask twice
+            before = self.status
+            why = await self.over_budget()
+            if self.status != before:
+                await self.label(before)
+            return why
 
     def end_run(self, task_id):
         if run := self.runs.get(task_id):
@@ -1299,6 +1316,7 @@ class Session:
                 "Earlier in this conversation (oldest first):\n"
                 + "\n".join(f"- User asked: {q!r}; you answered: {a}" for q, a in self.guide_history[-GUIDE_HISTORY:])
             )
+        b.usage = self.paid_usage()  # a task replaces it with its own
         if from_app and self.shared_acting is not None and self.owner and "acting.shared" in self.capabilities:
             # One app runs several assistants on this brain and hands input to
             # one of them at a time itself: together they are one agent. It hands
@@ -1592,12 +1610,26 @@ class Session:
             )
             if yes is True:
                 # From what is spent now: one Yes is always one more limit's worth.
-                self.ledger.allow_more(day.usd - day.extra)
+                self.ledger.allow_from(day.usd)
                 await self.label("Working")
                 return None
         except (OSError, sqlite3.Error) as exc:
             return f"the daily limit could not be checked ({type(exc).__name__})"
-        return f"your daily limit of {spend.dollars(cap)} is reached"
+        return self.limit_message()
+
+    def limit_message(self):
+        return f"your daily limit of {spend.dollars(self.spend_cap)} is reached"
+
+    def limit_reached(self):
+        """The refusal at the daily limit without asking: for what starts inside
+        `receive`, which cannot wait there for the answer."""
+        if self.ledger is None:
+            return None
+        try:
+            reached = spend.reached(self.ledger.today(), self.spend_cap)
+        except (OSError, sqlite3.Error) as exc:
+            return f"the daily limit could not be checked ({type(exc).__name__})"
+        return self.limit_message() if reached else None
 
     async def _cancelled_job(self, t):
         # Closing Live can cancel a job through its delegate watcher.
@@ -2246,6 +2278,9 @@ class Session:
                 error=f"{why}: Live mode would stream your voice to its model",
             )
             raise ValueError("live mode is off while voice stays on this computer")
+        if why := self.limit_reached():
+            await self.emit("live.state", on=False, provider=spec, error=why)
+            raise LiveStartError(why)
         # The chosen model first, then the same company's fallbacks (a model
         # out of quota or not served yet). A client other than the app gets a
         # fallback only when the brain's config allows it too.
@@ -2277,7 +2312,7 @@ class Session:
                     self.ring.newest,
                     chooser=decider,
                     elements=elements,
-                    usage=self.current_usage,
+                    usage=self.paid_usage,
                     ring=self.ring,
                 )
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
@@ -2391,6 +2426,8 @@ class Session:
             if self.frames_held is not None:
                 # The last frame may be stale: nothing acts on it.
                 return [self.held_message()]
+            if why := await self.outside_budget():
+                return ["denied: " + why]
             await self.fresh()
             self.drop_undo()  # something else changed the app since
             try:
@@ -2423,6 +2460,9 @@ class Session:
         async def run():
             result = []
             try:
+                if why := await self.outside_budget():
+                    await self.emit("error", code="insert", message=why)
+                    return result
                 await self.fresh()
                 result = await self.brain().raw(["type " + quote(text)])
                 return result
@@ -2586,6 +2626,8 @@ class Session:
                 self.drop_undo()
 
                 async def act():
+                    if why := await self.outside_budget():
+                        raise ValueError(why)
                     await self.fresh()
                     return await self.brain().raw(args["lines"], listed=self.listed)
 
@@ -2600,6 +2642,8 @@ class Session:
                     self.acted_at = self.clock.now()
                     await self.label("Listening")
             case "decide":
+                if why := await self.outside_budget():
+                    raise ValueError(why)
                 # The newest frames go to the decider's model: the menu bar
                 # shows Thinking meanwhile, not idle (#108). A running task
                 # keeps its own label.
@@ -2612,7 +2656,7 @@ class Session:
                     answers = await get_decider(self.cfg.decider, self.cfg).decide(
                         [Question(**q) for q in args["questions"]],
                         images=self.ring.latest(),
-                        usage=self.current_usage(),
+                        usage=self.paid_usage(),
                     )
                 finally:
                     if thinking and self.status == "Thinking":

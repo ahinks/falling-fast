@@ -506,6 +506,9 @@ class Brain:
         self.ax_chain = ax_chain
         self.user_idle = user_idle
         self.confirmed: list[str] = []
+        # Controls looked up for direct commands (ax.query) where there is no
+        # element table: what `_landing` names a press by.
+        self.seen: list[dict] = []
         self.feedback: list[str] = []
         self.transcript: list[str] = []
         self.hints: list[str] = []
@@ -931,6 +934,17 @@ class Brain:
         ]
         return min(hits, key=lambda h: (h[0], h[1]))[2] if hits else None
 
+    def _landing(self, x: int, y: int) -> list[dict]:
+        """What a press at a point lands on, for the gate: the smallest control
+        under it among those the caller looked up (`seen`), and the table's."""
+        hits = []
+        for el in self.seen:
+            if all(isinstance(el.get(k), (int, float)) for k in ("x", "y", "w", "h")):
+                if el["x"] <= x < el["x"] + el["w"] and el["y"] <= y < el["y"] + el["h"]:
+                    hits.append(el)
+        out = [min(hits, key=lambda el: el["w"] * el["h"])] if hits else []
+        return out + ([el] if (el := self._hit(x, y)) else [])
+
     def _under(self, cmd: Command) -> str:
         """For a pixel click, the smallest element of this turn's table under
         the point (`button "Delete selected"`); "" when there is no table, no
@@ -988,15 +1002,15 @@ class Brain:
         out: list[dict | None] = []
         focus_key = (v == "press" and bool(set(a["keys"]) & FOCUS_KEYS)) or (v == "hold" and a.get("key") in FOCUS_KEYS)
         if v in ("click", "double") and "x" in a:
-            out.append(self._hit(a["x"], a["y"]))
+            out += self._landing(a["x"], a["y"])
         elif v == "drag":
-            out.append(self._hit(a["x2"], a["y2"]))
+            out += self._landing(a["x2"], a["y2"])
         elif (
             v in ("hold", "release")
             and (a.get("key") == "mouse" or (a.get("key") == "all" and "mouse" in self._planned_held))
             and self._pointer_at is not None
         ):
-            out.append(self._hit(*self._pointer_at))
+            out += self._landing(*self._pointer_at)
         elif focus_key or (v == "type" and any(c in a["text"] for c in " \n\r")):
             out += self._focused()
         targets = [e for e in out if e]
