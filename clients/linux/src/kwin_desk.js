@@ -1,0 +1,43 @@
+// Falling Fast: what the client needs to know of the windows on its own
+// hidden KWin, never loaded anywhere else. It gives each app's window the
+// whole screen (dialogs float) and reports all of them when they change.
+"use strict";
+
+const OWNER = "@OWNER@";
+
+function clean(value) {
+    return String(value === undefined || value === null ? "" : value).replace(/[\t\n\r]/g, " ");
+}
+
+function report() {
+    const lines = [];
+    for (const w of workspace.stackingOrder) {
+        if (!(w.normalWindow || w.dialog || w.utility)) {
+            continue;
+        }
+        const g = w.clientGeometry;
+        lines.push([w.internalId, w.pid, Math.round(g.x), Math.round(g.y), Math.round(g.width),
+            Math.round(g.height), w === workspace.activeWindow ? 1 : 0, w.resourceClass, w.resourceName,
+            w.desktopFileName, w.caption].map(clean).join("\t"));
+    }
+    callDBus(OWNER, "/org/fallingfast/Desk", "org.fallingfast.Desk", "Report", lines.join("\n"));
+}
+
+function watch(w) {
+    if (w.normalWindow && !w.transient) {
+        w.noBorder = true;
+        w.setMaximize(true, true);
+    }
+    w.frameGeometryChanged.connect(report);
+    w.captionChanged.connect(report);
+    w.windowClassChanged.connect(report);
+}
+
+workspace.windowAdded.connect(w => {
+    watch(w);
+    report();
+});
+workspace.windowRemoved.connect(report);
+workspace.windowActivated.connect(report);
+workspace.stackingOrder.forEach(watch);
+report();

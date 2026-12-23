@@ -1,0 +1,593 @@
+//! The other kind of desktop of the assistant's own: a second KWin that
+//! renders to memory (`kwin_wayland --virtual`), for computers with KDE and
+//! no Xvfb. Wayland apps run on it too.
+//!
+//! - KWin gets a settings folder of its own, so the user's is neither read
+//!   nor written; the apps keep the user's.
+//! - Only this KWin is told to let its clients take pictures and send input.
+//! - Its Xwayland asks for a secret, as Xvfb does: the listening socket and
+//!   the cookie file are made here and handed to KWin, the way
+//!   `kwin_wayland_wrapper` does. On its own KWin would let any local user in.
+//! - Pictures come from `org.kde.KWin.ScreenShot2`, input from
+//!   [`FakeInput`](crate::kwin_input), windows from a KWin script
+//!   (`kwin_desk.js`), and elements' places from those windows: a Wayland app
+//!   does not know where it is.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fallingfast_client_core::backend::{Capture, Frame};
+use fallingfast_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
+use fallingfast_client_core::protocol::DisplayInfo;
+use zbus::blocking::Connection;
+use zbus::zvariant::{Fd, OwnedValue, Value};
+
+use crate::atspi::{NodeInfo, ObjRef, Source};
+use crate::desk::{Desk, Folder, Group, SIZE, tied};
+use crate::pixels::{self, Canvas, PixelFormat};
+use crate::proc::ProcProbe;
+
+const SCRIPT: &str = include_str!("kwin_desk.js");
+/// Its Wayland socket, in its own runtime folder.
+pub const SOCKET: &str = "wayland-ff";
+/// The programs it needs, with where they come from on Arch.
+pub const NEEDS: [(&str, &str); 4] = [
+    ("kwin_wayland", "kwin"),
+    ("Xwayland", "xorg-xwayland"),
+    ("dbus-daemon", "dbus"),
+    ("setpriv", "util-linux"),
+];
+/// No animations, no screen corners that open something, and a new window
+/// gets the focus.
+const KDEGLOBALS: &str = "[KDE]\nAnimationDurationFactor=0\n";
+const KWINRC: &str = "[Windows]\nFocusStealingPreventionLevel=0\nElectricBorders=0\n\
+    [Plugins]\noverviewEnabled=false\nwindowviewEnabled=false\ntileseditorEnabled=false\n\
+    screenedgeEnabled=false\nscreencastEnabled=false\n";
+const CALL_WAIT: Duration = Duration::from_secs(5);
+/// A window drawn just now is not in the last report yet.
+const POLL: Duration = Duration::from_millis(20);
+
+/// Whether this computer has a graphics device to render with: without one
+/// KWin draws in software in a way it cannot take pictures of.
+pub fn graphics() -> bool {
+    fs::read_dir("/dev/dri").is_ok_and(|d| {
+        d.flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+    })
+}
+
+/// A window on it, as KWin's script reports it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Window {
+    pub id: String,
+    pub pid: u32,
+    /// Where its content is on the screen: `[x, y, w, h]`.
+    pub rect: [i32; 4],
+    pub active: bool,
+    /// The names it can be known by: class, name, desktop file.
+    pub classes: Vec<String>,
+    pub caption: String,
+}
+
+type Windows = Arc<Mutex<Option<Vec<Window>>>>;
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The script's lines, one window each (see `kwin_desk.js`).
+fn parse(report: &str) -> Vec<Window> {
+    let line = |l: &str| {
+        let f: Vec<&str> = l.split('\t').collect();
+        let [id, pid, x, y, w, h, active, class, name, file, caption] = f[..] else {
+            return None;
+        };
+        let n = |s: &str| s.parse::<i32>().ok();
+        Some(Window {
+            id: id.into(),
+            pid: pid.parse().ok()?,
+            rect: [n(x)?, n(y)?, n(w)?, n(h)?],
+            active: active == "1",
+            classes: [class, name, file]
+                .into_iter()
+                .filter(|c| !c.is_empty())
+                .map(String::from)
+                .collect(),
+            caption: caption.into(),
+        })
+    };
+    report.lines().filter_map(line).collect()
+}
+
+/// What the script calls.
+struct Reports(Windows);
+
+#[zbus::interface(name = "org.fallingfast.Desk")]
+impl Reports {
+    fn report(&self, windows: &str) {
+        *lock(&self.0) = Some(parse(windows));
+    }
+}
+
+/// The number and listening socket of an X server, claimed as X servers do:
+/// a lock file, then the socket. Both go when dropped.
+pub struct XSocket {
+    pub display: u32,
+}
+
+impl XSocket {
+    const FOLDER: &str = "/tmp/.X11-unix";
+
+    fn claim() -> Result<(XSocket, UnixListener), String> {
+        if !Path::new(Self::FOLDER).exists() {
+            use std::os::unix::fs::PermissionsExt;
+            fs::create_dir(Self::FOLDER)
+                .and_then(|()| fs::set_permissions(Self::FOLDER, fs::Permissions::from_mode(0o1777)))
+                .map_err(|err| format!("{}: {err}", Self::FOLDER))?;
+        }
+        // Far from the numbers desktops and Xvfb start at.
+        for display in 60..200 {
+            let lock = format!("/tmp/.X{display}-lock");
+            let Ok(mut file) = fs::OpenOptions::new().write(true).create_new(true).open(&lock) else {
+                continue;
+            };
+            let _ = writeln!(file, "{:>10}", std::process::id());
+            match UnixListener::bind(format!("{}/X{display}", Self::FOLDER)) {
+                Ok(listener) => return Ok((XSocket { display }, listener)),
+                Err(_) => {
+                    let _ = fs::remove_file(&lock);
+                }
+            }
+        }
+        Err("no free X display number".into())
+    }
+}
+
+impl Drop for XSocket {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(format!("{}/X{}", Self::FOLDER, self.display));
+        let _ = fs::remove_file(format!("/tmp/.X{}-lock", self.display));
+    }
+}
+
+/// How to reach a running one.
+#[derive(Clone)]
+pub struct Seat {
+    pub folder: PathBuf,
+    pub display: u32,
+    conn: Option<Connection>,
+    windows: Windows,
+}
+
+impl Seat {
+    /// One that is still starting: all a program is told about it is its
+    /// X display.
+    pub(crate) fn coming(display: u32) -> Seat {
+        Seat {
+            folder: PathBuf::new(),
+            display,
+            conn: None,
+            windows: Windows::default(),
+        }
+    }
+
+    fn conn(&self) -> Result<&Connection, String> {
+        self.conn.as_ref().ok_or_else(|| "its desktop is not up".into())
+    }
+
+    pub fn wayland(&self) -> PathBuf {
+        self.folder.join(SOCKET)
+    }
+
+    /// Whether its KWin still answers.
+    pub fn alive(&self) -> bool {
+        UnixStream::connect(self.wayland()).is_ok()
+    }
+
+    pub fn windows(&self) -> Vec<Window> {
+        lock(&self.windows).clone().unwrap_or_default()
+    }
+
+    /// The window that has the keyboard.
+    pub fn active(&self) -> Option<Window> {
+        self.windows().into_iter().find(|w| w.active)
+    }
+
+    fn scripting<B>(&self, method: &str, body: &B) -> Result<zbus::Message, String>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        self.conn()?
+            .call_method(
+                Some("org.kde.KWin"),
+                "/Scripting",
+                Some("org.kde.kwin.Scripting"),
+                method,
+                body,
+            )
+            .map_err(|err| format!("{method}: {err}"))
+    }
+
+    /// Load `text` as a script of KWin's and run it.
+    fn run(&self, plugin: &str, text: &str) -> Result<(), String> {
+        let file = self.folder.join(format!("{plugin}.js"));
+        fs::write(&file, text).map_err(|err| err.to_string())?;
+        let loaded = self.scripting("loadScript", &(file.to_string_lossy().as_ref(), plugin))?;
+        let id: i32 = loaded.body().deserialize().map_err(|err| err.to_string())?;
+        if id < 0 {
+            return Err("KWin did not load the script".into());
+        }
+        self.scripting("start", &())?;
+        Ok(())
+    }
+
+    /// Bring the window to the front.
+    pub fn activate(&self, id: &str) -> Result<(), String> {
+        if !id.chars().all(|c| c.is_ascii_hexdigit() || "{}-".contains(c)) {
+            return Err("not a window id".into());
+        }
+        let text = format!(
+            "for (const w of workspace.stackingOrder) {{ if (String(w.internalId) === \"{id}\") \
+             {{ workspace.activeWindow = w; }} }}"
+        );
+        let done = self.run("fallingfast-activate", &text);
+        self.scripting("unloadScript", &("fallingfast-activate",))?;
+        done
+    }
+
+    /// The screen's pixels now.
+    fn screen(&self) -> Result<Canvas, String> {
+        let (mut ours, theirs) = UnixStream::pair().map_err(|err| err.to_string())?;
+        ours.set_read_timeout(Some(CALL_WAIT)).map_err(|err| err.to_string())?;
+        let options: HashMap<&str, Value<'_>> = HashMap::from([("native-resolution", Value::from(true))]);
+        let reply = self
+            .conn()?
+            .call_method(
+                Some("org.kde.KWin"),
+                "/org/kde/KWin/ScreenShot2",
+                Some("org.kde.KWin.ScreenShot2"),
+                "CaptureWorkspace",
+                &(options, Fd::from(theirs.as_fd())),
+            )
+            .map_err(|err| format!("KWin's picture: {err}"))?;
+        drop(theirs);
+        let meta: HashMap<String, OwnedValue> = reply.body().deserialize().map_err(|err| err.to_string())?;
+        let number = |k: &str| {
+            meta.get(k)
+                .and_then(|v| u32::try_from(v.clone()).ok())
+                .ok_or_else(|| format!("KWin's picture has no {k}"))
+        };
+        let (width, height, stride) = (number("width")?, number("height")?, number("stride")? as usize);
+        let format = layout(number("format")?)?;
+        if width > SIZE[0] || height > SIZE[1] || stride > SIZE[0] as usize * 4 {
+            return Err("KWin's picture is larger than its screen".into());
+        }
+        let mut data = vec![0; stride * height as usize];
+        ours.read_exact(&mut data)
+            .map_err(|err| format!("KWin's picture: {err}"))?;
+        let rgb = pixels::to_rgb(&data, width, height, stride, format)?;
+        Ok(Canvas { width, height, rgb })
+    }
+}
+
+/// The bytes of a `QImage::Format`, the ones KWin renders in.
+fn layout(format: u32) -> Result<PixelFormat, String> {
+    match format {
+        4..=6 => Ok(PixelFormat::BGRX),
+        16..=18 => Ok(PixelFormat::RGBX),
+        other => Err(format!("KWin's picture has an unknown layout ({other})")),
+    }
+}
+
+/// Full screen pictures of it (there is no Private mode here).
+pub struct KwinCapture(pub Seat);
+
+impl Capture for KwinCapture {
+    fn displays(&self) -> Vec<DisplayInfo> {
+        vec![Desk::display()]
+    }
+
+    fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
+        (display == 1).then(|| [0.0, 0.0, SIZE[0].into(), SIZE[1].into()])
+    }
+
+    fn windows(&self) -> Vec<WindowInfo> {
+        let window = |w: Window| {
+            Some(WindowInfo {
+                owner: TargetBinding {
+                    pid: w.pid,
+                    start_time: ProcProbe.start_time(w.pid)?,
+                },
+                rect: w.rect.map(f64::from),
+                on_screen: true,
+            })
+        };
+        self.0.windows().into_iter().filter_map(window).collect()
+    }
+
+    fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+        if display != 1 || plan.keep.is_some() {
+            return Err("only the whole screen of this desktop can be pictured".into());
+        }
+        let canvas = self.0.screen()?.fit_width(pixels::frame_width());
+        Ok(Frame {
+            jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
+            width: canvas.width,
+            height: canvas.height,
+            owner: None,
+        })
+    }
+}
+
+/// The window an AT-SPI top level is: its app's window of that name, its
+/// only one, or else one of its size.
+fn matching<'a>(windows: &'a [Window], pid: u32, name: &str, size: Option<[i32; 2]>) -> Option<&'a Window> {
+    let mine: Vec<&Window> = windows.iter().filter(|w| w.pid == pid).collect();
+    let sized = |w: &&&Window| size.is_some_and(|s| s == [w.rect[2], w.rect[3]]);
+    let named: Vec<&&Window> = mine.iter().filter(|w| w.caption == name).collect();
+    match (named.as_slice(), mine.as_slice()) {
+        ([one], _) => Some(one),
+        ([], [one]) => Some(one),
+        ([], _) => mine.iter().find(sized).copied(),
+        _ => named.iter().find(|w| sized(w)).or(named.last()).map(|w| **w),
+    }
+}
+
+/// AT-SPI's role number of an application's root.
+const ROLE_APPLICATION: u32 = 75;
+
+/// Elements' places on the screen: what an app says counts from the corner of
+/// its own window, and KWin says where that window is.
+pub struct Placed<S> {
+    inner: S,
+    seat: Seat,
+    /// Where each object's window is from the corner; None: not found.
+    offsets: HashMap<ObjRef, Option<[i32; 2]>>,
+}
+
+impl<S: Source> Placed<S> {
+    pub fn new(inner: S, seat: Seat) -> Placed<S> {
+        Placed {
+            inner,
+            seat,
+            offsets: HashMap::new(),
+        }
+    }
+}
+
+/// Where to put `own`, extents from the window's corner, with the window's
+/// offset. An element of a window that was not found has no place.
+fn place(own: Option<[i32; 4]>, offset: Option<[i32; 2]>) -> Option<[i32; 4]> {
+    let ([x, y, w, h], [dx, dy]) = (own?, offset?);
+    Some([x.saturating_add(dx), y.saturating_add(dy), w, h])
+}
+
+impl<S: Source> Source for Placed<S> {
+    fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
+        self.offsets.clear();
+        self.inner.apps()
+    }
+
+    fn pid(&mut self, bus: &str) -> Option<u32> {
+        self.inner.pid(bus)
+    }
+
+    fn info(&mut self, obj: &ObjRef) -> Result<NodeInfo, String> {
+        let mut info = self.inner.info(obj)?;
+        if info.role == ROLE_APPLICATION {
+            return Ok(info);
+        }
+        let offset = match self.offsets.get(obj) {
+            Some(known) => *known,
+            // Met without a parent that has one: a window.
+            None => {
+                let own = info.extents;
+                let windows = self.seat.windows();
+                self.inner
+                    .pid(&obj.bus)
+                    .and_then(|pid| matching(&windows, pid, &info.name, own.map(|e| [e[2], e[3]])))
+                    // A toolkit that counts its shadow says so in the window's own corner.
+                    .map(|w| {
+                        let [x, y] = own.map_or([0, 0], |e| [e[0], e[1]]);
+                        [w.rect[0] - x, w.rect[1] - y]
+                    })
+            }
+        };
+        self.offsets.insert(obj.clone(), offset);
+        info.extents = place(info.extents, offset);
+        Ok(info)
+    }
+
+    fn children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, String> {
+        let children = self.inner.children(obj)?;
+        if let Some(offset) = self.offsets.get(obj).copied() {
+            self.offsets.extend(children.iter().map(|c| (c.clone(), offset)));
+        }
+        Ok(children)
+    }
+
+    fn text(&mut self, obj: &ObjRef, max: i32) -> Option<String> {
+        self.inner.text(obj, max)
+    }
+
+    fn placeholder(&mut self, obj: &ObjRef) -> Option<String> {
+        self.inner.placeholder(obj)
+    }
+
+    fn app_name(&mut self, app: &ObjRef) -> Option<String> {
+        self.inner.app_name(app)
+    }
+
+    fn do_action(&mut self, obj: &ObjRef, preferred: &[&str]) -> Result<(), String> {
+        self.inner.do_action(obj, preferred)
+    }
+
+    fn grab_focus(&mut self, obj: &ObjRef) -> Result<(), String> {
+        self.inner.grab_focus(obj)
+    }
+
+    fn insert_text(&mut self, obj: &ObjRef, text: &str) -> Result<(), String> {
+        self.inner.insert_text(obj, text)
+    }
+}
+
+/// KWin itself, with a settings folder of its own and `listener` for its
+/// Xwayland. It ends with the thread that starts it.
+fn command(folder: &Folder, x: &XSocket, listener: UnixListener, bus: &str) -> Result<Command, String> {
+    let dir = folder.path();
+    for part in ["config", "state", "data"] {
+        fs::create_dir(dir.join(part)).map_err(|err| err.to_string())?;
+    }
+    folder.write("config/kdeglobals", KDEGLOBALS.as_bytes())?;
+    folder.write("config/kwinrc", KWINRC.as_bytes())?;
+    // Without new privileges: KWin's file capability (realtime priority)
+    // would else clear the signal it is to get when its owner dies. The shell
+    // moves the socket from stdin to where QProcess leaves it alone.
+    let mut kwin = Command::new("setpriv");
+    kwin.args([
+        "--no-new-privs",
+        "--",
+        "sh",
+        "-c",
+        "exec 3<&0 </dev/null; exec \"$@\"",
+        "sh",
+    ])
+    .args(["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts"])
+    .args(["--width", &SIZE[0].to_string(), "--height", &SIZE[1].to_string()])
+    .args(["--socket", SOCKET, "--xwayland", "--xwayland-fd", "3"])
+    .args(["--xwayland-display", &format!(":{}", x.display)])
+    .arg("--xwayland-xauthority")
+    .arg(dir.join("Xauthority"));
+    for (name, _) in std::env::vars_os() {
+        let name = name.to_string_lossy().into_owned();
+        if ["KWIN_", "QT_", "FALLINGFAST_", "WAYLAND_", "DISPLAY", "XAUTHORITY"]
+            .iter()
+            .any(|p| name.starts_with(p))
+        {
+            kwin.env_remove(name);
+        }
+    }
+    kwin.env("XDG_RUNTIME_DIR", dir)
+        .env("DBUS_SESSION_BUS_ADDRESS", bus)
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_STATE_HOME", dir.join("state"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("KWIN_WAYLAND_NO_PERMISSION_CHECKS", "1")
+        .env("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1");
+    let mut kwin = tied(&kwin);
+    kwin.stdin(Stdio::from(OwnedFd::from(listener)));
+    Ok(kwin)
+}
+
+/// Start KWin on the bus at `bus` and wait until it reports its windows.
+pub(crate) fn start(
+    folder: &Folder,
+    x: &XSocket,
+    listener: UnixListener,
+    bus: &str,
+    deadline: Instant,
+) -> Result<(Seat, Group), String> {
+    let windows = Windows::default();
+    let conn = loop {
+        let tried = zbus::blocking::connection::Builder::address(bus)
+            .and_then(|b| b.serve_at("/org/fallingfast/Desk", Reports(windows.clone())))
+            .and_then(|b| b.method_timeout(CALL_WAIT).build());
+        match tried {
+            Ok(c) => break c,
+            Err(err) if Instant::now() > deadline => return Err(format!("its session bus: {err}")),
+            Err(_) => thread::sleep(POLL),
+        }
+    };
+    let mut kwin = command(folder, x, listener, bus)?;
+    let mut group = Group::start(&mut kwin, "kwin_wayland")?;
+    let seat = Seat {
+        folder: folder.path().to_path_buf(),
+        display: x.display,
+        conn: Some(conn),
+        windows,
+    };
+    let mut up = |ready: &dyn Fn(&Seat) -> bool| {
+        while !ready(&seat) {
+            if group.over() || Instant::now() > deadline {
+                return Err("KWin did not start for its desktop".to_string());
+            }
+            thread::sleep(POLL);
+        }
+        Ok(())
+    };
+    // The scripting object answers a little after the name is there.
+    up(&|s| s.alive() && s.scripting("unloadScript", &("fallingfast-desk",)).is_ok())?;
+    let owner = seat.conn()?.unique_name().ok_or("no bus name")?;
+    seat.run("fallingfast-desk", &SCRIPT.replacen("@OWNER@", owner, 1))?;
+    up(&|s| lock(&s.windows).is_some())?;
+    Ok((seat, group))
+}
+
+/// Claim what has to be there before anything is started on it.
+pub(crate) fn claim() -> Result<(XSocket, UnixListener), String> {
+    XSocket::claim()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(pid: u32, caption: &str, rect: [i32; 4]) -> Window {
+        Window {
+            pid,
+            caption: caption.into(),
+            rect,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_report_is_read_line_by_line() {
+        let got = parse("{a}\t12\t0\t0\t1280\t800\t1\torg.ff.A\ta\t\tOne two\nbroken\t1\n");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].rect, [0, 0, 1280, 800]);
+        assert!(got[0].active);
+        assert_eq!(got[0].classes, ["org.ff.A", "a"]);
+        assert_eq!(got[0].caption, "One two");
+        assert_eq!(parse(""), vec![]);
+    }
+
+    #[test]
+    fn a_top_level_is_matched_to_its_apps_window() {
+        let windows = [
+            window(1, "Main", [0, 0, 1280, 800]),
+            window(1, "Save", [400, 200, 480, 300]),
+            window(2, "Main", [5, 5, 10, 10]),
+        ];
+        let found = |pid, name, size| matching(&windows, pid, name, size).map(|w| w.rect[0]);
+        assert_eq!(found(1, "Save", None), Some(400));
+        assert_eq!(found(1, "Other", Some([480, 300])), Some(400));
+        assert_eq!(found(2, "Other", None), Some(5), "its only window");
+        assert_eq!(found(1, "Other", None), None, "no places rather than wrong ones");
+        assert_eq!(found(3, "Main", None), None);
+    }
+
+    #[test]
+    fn places_move_with_the_window() {
+        assert_eq!(
+            place(Some([10, 20, 30, 40]), Some([400, 200])),
+            Some([410, 220, 30, 40])
+        );
+        assert_eq!(place(Some([10, 20, 30, 40]), None), None);
+        assert_eq!(place(None, Some([1, 1])), None);
+    }
+
+    #[test]
+    fn only_known_layouts_are_read() {
+        assert_eq!(layout(6), Ok(PixelFormat::BGRX));
+        assert!(layout(1).is_err());
+    }
+}

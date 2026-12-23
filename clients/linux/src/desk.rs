@@ -1,6 +1,8 @@
 //! A desktop of the assistant's own (Linux only): an X server without a
 //! screen (Xvfb), a window manager (openbox) and a session bus, so ordinary
 //! apps run where neither the user's pointer nor their keyboard focus is.
+//! On a computer with KWin and no Xvfb it is a second, hidden KWin instead
+//! (`kwin_desk`); what follows holds for both.
 //!
 //! - Each assistant has its own, so several work at once and none waits for
 //!   the input lease: nothing here can reach the user's display.
@@ -36,7 +38,10 @@ use fallingfast_client_core::protocol::{AxElement, DisplayInfo, Mode};
 
 use crate::atspi_dbus::DbusSource;
 use crate::ax::AtspiAx;
+use crate::input::HidInput;
 use crate::installed::{self, App};
+use crate::kwin_desk::{self, KwinCapture, Placed, XSocket};
+use crate::kwin_input::FakeInput;
 use crate::proc::ProcProbe;
 use crate::x11::{Server, X11, X11Capture, XTestInput};
 
@@ -96,20 +101,174 @@ fn on_path(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
 
+/// Which kind of hidden desktop runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Xvfb,
+    Kwin,
+}
+
+/// Xvfb and openbox when they are there (the longer tested way), else KWin.
+/// `forced` is `FALLINGFAST_OWN_DESKTOP` (`xvfb` or `kwin`), for tests. The
+/// lists are the packages each way lacks; the message names the shorter one.
+fn pick(forced: Option<&str>, xvfb: &[&str], kwin: &[&str]) -> Result<Kind, String> {
+    let ways = match forced {
+        Some("xvfb") => vec![(Kind::Xvfb, xvfb)],
+        Some("kwin") => vec![(Kind::Kwin, kwin)],
+        _ => vec![(Kind::Xvfb, xvfb), (Kind::Kwin, kwin)],
+    };
+    if let Some((kind, _)) = ways.iter().find(|(_, missing)| missing.is_empty()) {
+        return Ok(*kind);
+    }
+    let missing = ways.iter().map(|(_, m)| m).min_by_key(|m| m.len());
+    Err(format!(
+        "A desktop of its own needs {}.",
+        missing.map_or_else(String::new, |m| m.join(" and "))
+    ))
+}
+
+fn lacking(needs: &[(&str, &'static str)]) -> Vec<&'static str> {
+    needs.iter().filter(|(p, _)| !on_path(p)).map(|(_, pkg)| *pkg).collect()
+}
+
+/// The kind this computer gets.
+pub fn kind() -> Result<Kind, String> {
+    let mut kwin = lacking(&kwin_desk::NEEDS);
+    if !kwin_desk::graphics() {
+        kwin.push("a graphics device (/dev/dri) for KWin");
+    }
+    let forced = std::env::var("FALLINGFAST_OWN_DESKTOP").ok();
+    pick(forced.as_deref(), &lacking(&NEEDS), &kwin)
+}
+
 /// Whether this computer can have one; else what to install, by the names
 /// Arch and CachyOS use.
 pub fn available() -> Result<(), String> {
-    let missing: Vec<&str> = NEEDS.iter().filter(|(p, _)| !on_path(p)).map(|(_, pkg)| *pkg).collect();
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("A desktop of its own needs {}.", missing.join(" and ")))
+    kind().map(drop)
+}
+
+/// A running desktop, as a program is told about it and as it is reached.
+#[derive(Clone)]
+enum Seat {
+    X(Server),
+    Kwin(kwin_desk::Seat),
+}
+
+impl Seat {
+    /// Its X display, Xvfb's or Xwayland's.
+    fn display(&self) -> u32 {
+        match self {
+            Seat::X(server) => server.display,
+            Seat::Kwin(kwin) => kwin.display,
+        }
+    }
+
+    fn link(&self) -> Result<Link, String> {
+        match self {
+            Seat::X(server) => Ok(Link::X(Box::new(X11::open(server)?))),
+            Seat::Kwin(kwin) if kwin.alive() => Ok(Link::Kwin(kwin.clone())),
+            Seat::Kwin(_) => Err("its desktop has ended".into()),
+        }
+    }
+}
+
+/// A connection to a running desktop.
+enum Link {
+    X(Box<X11>),
+    Kwin(kwin_desk::Seat),
+}
+
+/// A window there: how to bring it forward and the names it goes by.
+struct Win {
+    id: String,
+    classes: Vec<String>,
+}
+
+impl Link {
+    fn windows(&self) -> Vec<Win> {
+        match self {
+            Link::X(x) => x
+                .list()
+                .into_iter()
+                .filter(|w| w.viewable)
+                .map(|w| Win {
+                    id: w.id.to_string(),
+                    classes: x.classes(w.id),
+                })
+                .collect(),
+            Link::Kwin(kwin) => kwin
+                .windows()
+                .into_iter()
+                .map(|w| Win {
+                    id: w.id,
+                    classes: w.classes,
+                })
+                .collect(),
+        }
+    }
+
+    fn activate(&self, id: &str) -> Result<(), String> {
+        match self {
+            Link::X(x) => x.activate(id.parse().map_err(|_| "not a window id")?),
+            Link::Kwin(kwin) => kwin.activate(id),
+        }
+    }
+
+    /// The app in front, with the name its windows carry.
+    fn front(&self) -> Option<(TargetBinding, String)> {
+        let (pid, name) = match self {
+            Link::X(x) => {
+                let w = x.active()?;
+                (w.pid?, x.classes(w.id).pop()?)
+            }
+            Link::Kwin(kwin) => {
+                let w = kwin.active()?;
+                (w.pid, w.classes.into_iter().next()?)
+            }
+        };
+        let start_time = ProcProbe.start_time(pid)?;
+        Some((TargetBinding { pid, start_time }, name))
+    }
+
+    /// Whether what it was opened to still runs.
+    fn alive(&self) -> bool {
+        match self {
+            Link::X(x) => x.managed(),
+            Link::Kwin(kwin) => kwin.alive(),
+        }
+    }
+
+    fn capture(self) -> Result<Box<dyn Capture>, String> {
+        Ok(match self {
+            Link::X(x) => Box::new(X11Capture::new(*x, None)?),
+            Link::Kwin(kwin) => Box::new(KwinCapture(kwin)),
+        })
+    }
+
+    fn input(self) -> Result<Box<dyn Input>, String> {
+        Ok(match self {
+            Link::X(x) => Box::new(XTestInput::new(*x)?),
+            Link::Kwin(kwin) => Box::new(HidInput::with(FakeInput::connect(&kwin.wayland())?)),
+        })
+    }
+
+    fn accessibility(&self, bus: &str) -> Result<Box<dyn Accessibility>, String> {
+        let source = DbusSource::connect_to(bus)?;
+        Ok(match self {
+            Link::X(_) => Box::new(AtspiAx::new(source, Box::new(ProcProbe))),
+            Link::Kwin(kwin) => {
+                let placed = Placed::new(source.window_relative(), kwin.clone());
+                Box::new(AtspiAx::new(placed, Box::new(ProcProbe)))
+            }
+        })
     }
 }
 
 /// What is known about it while it runs.
 struct Up {
-    server: Server,
+    seat: Seat,
+    /// Tells one start from the next.
+    id: [u8; 16],
     bus: String,
     /// Ends the thread that owns every process, and with it all of them.
     keeper: Sender<Ask>,
@@ -169,30 +328,30 @@ impl Desk {
     }
 
     /// A connection to it, starting it when it does not run (or died).
-    fn connect(&self) -> Result<(X11, Server, String), String> {
+    fn connect(&self) -> Result<(Link, Seat, [u8; 16], String), String> {
         let mut up = lock(&self.up);
         if let Some(u) = up.as_ref()
-            && let Ok(x) = X11::open(&u.server)
+            && let Ok(link) = u.seat.link()
         {
-            return Ok((x, u.server.clone(), u.bus.clone()));
+            return Ok((link, u.seat.clone(), u.id, u.bus.clone()));
         }
         *up = None; // whatever is left of a dead one goes first
         let started = start()?;
-        let x = X11::open(&started.server)?;
-        let (server, bus) = (started.server.clone(), started.bus.clone());
+        let link = started.seat.link()?;
+        let out = (link, started.seat.clone(), started.id, started.bus.clone());
         *up = Some(started);
-        Ok((x, server, bus))
+        Ok(out)
     }
 
     /// A connection to it only if it runs.
-    fn look(&self) -> Option<X11> {
-        let server = lock(&self.up).as_ref().map(|u| u.server.clone())?;
-        X11::open(&server).ok()
+    fn look(&self) -> Option<Link> {
+        let seat = lock(&self.up).as_ref().map(|u| u.seat.clone())?;
+        seat.link().ok()
     }
 
     /// Which start of it runs now: a connection to another one is dead.
     fn current(&self) -> Option<[u8; 16]> {
-        lock(&self.up).as_ref().map(|u| u.server.cookie)
+        lock(&self.up).as_ref().map(|u| u.id)
     }
 
     pub fn running(&self) -> bool {
@@ -216,7 +375,7 @@ impl Desk {
 
     /// What it shows now, as a JPEG; None while it does not run.
     pub fn picture(&self) -> Option<Vec<u8>> {
-        let mut capture = X11Capture::new(self.look()?, None).ok()?;
+        let mut capture = self.look()?.capture().ok()?;
         let plan = plan_capture(
             &CaptureScope::FullScreen { display: 1 },
             capture.display_bounds(1)?,
@@ -227,7 +386,7 @@ impl Desk {
     }
 
     pub fn capture(&self) -> Result<Box<dyn Capture>, String> {
-        Ok(Box::new(X11Capture::new(self.connect()?.0, None)?))
+        self.connect()?.0.capture()
     }
 
     /// Bring `name` to the front, starting it when it has no window here.
@@ -240,31 +399,31 @@ impl Desk {
     }
 
     fn start(&self, app: &App) -> Result<String, String> {
-        let (x, server, bus) = self.connect()?;
-        let windows = || x.list().into_iter().filter(|w| w.viewable);
-        if let Some(w) = windows().find(|w| x.classes(w.id).iter().any(|c| app.owns_class(c))) {
-            x.activate(w.id)?;
+        let (link, seat, _, bus) = self.connect()?;
+        let has = |w: &Win| w.classes.iter().any(|c| app.owns_class(c));
+        if let Some(w) = link.windows().into_iter().find(has) {
+            link.activate(&w.id)?;
             return Ok(app.name.clone());
         }
-        let display = format!(":{}", server.display);
+        let display = format!(":{}", seat.display());
         if installed::taken(app, &installed::running(), &display) {
             return Err("open_in_use".into());
         }
-        let before: HashSet<u32> = windows().map(|w| w.id).collect();
+        let before: HashSet<String> = link.windows().into_iter().map(|w| w.id).collect();
         let mut cmd = Command::new(&app.command[0]);
         // Chromium lists no controls without it, whatever the variables say.
         if installed::chromium(&app.command[0], &std::env::var_os("PATH").unwrap_or_default()) {
             cmd.arg("--force-renderer-accessibility");
         }
         cmd.args(&app.command[1..]);
-        dress(&mut cmd, &server, &bus);
+        dress(&mut cmd, &seat, &bus);
         if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
         let started = self.spawn(cmd)?;
         let (deadline, mut gone) = (Instant::now() + WINDOW_WAIT, None::<Instant>);
         while Instant::now() < deadline {
-            if windows().any(|w| !before.contains(&w.id)) {
+            if link.windows().iter().any(|w| !before.contains(&w.id)) {
                 return Ok(app.name.clone());
             }
             if gone.is_none() && started.gone() {
@@ -287,20 +446,12 @@ impl Desk {
             .ok_or("its desktop has ended")?;
         rx.recv().map_err(|_| "its desktop has ended")?
     }
-
-    /// The app in front, with the name its windows carry.
-    fn front(x: &X11) -> Option<(TargetBinding, String)> {
-        let w = x.active()?;
-        let pid = w.pid?;
-        let start_time = ProcProbe.start_time(pid)?;
-        Some((TargetBinding { pid, start_time }, x.classes(w.id).pop()?))
-    }
 }
 
 /// The variables a program needs to be on this desktop and no other. What
-/// ties the parent to the user's own session goes; toolkits are told to use
-/// X11 and to show their controls to accessibility from the start.
-fn dress(cmd: &mut Command, server: &Server, bus: &str) {
+/// ties the parent to the user's own session goes; toolkits are told where to
+/// draw and to show their controls to accessibility from the start.
+fn dress(cmd: &mut Command, seat: &Seat, bus: &str) {
     for gone in [
         "WAYLAND_DISPLAY",
         "WAYLAND_SOCKET",
@@ -320,24 +471,38 @@ fn dress(cmd: &mut Command, server: &Server, bus: &str) {
         }
     }
     let folder = bus_folder(bus);
-    cmd.env("DISPLAY", format!(":{}", server.display))
+    cmd.env("DISPLAY", format!(":{}", seat.display()))
         .env("XAUTHORITY", folder.join("Xauthority"))
         .env("XDG_RUNTIME_DIR", folder)
         .env("DBUS_SESSION_BUS_ADDRESS", bus);
-    for (name, value) in [
-        ("XDG_SESSION_TYPE", "x11"),
-        ("GDK_BACKEND", "x11"),
-        ("QT_QPA_PLATFORM", "xcb"),
-        ("SDL_VIDEODRIVER", "x11"),
-        ("MOZ_ENABLE_WAYLAND", "0"),
-        ("ELECTRON_OZONE_PLATFORM_HINT", "x11"),
+    // Xvfb has no Wayland; on KWin apps that can, use it.
+    let toolkits: &[(&str, &str)] = match seat {
+        Seat::X(_) => &[
+            ("XDG_SESSION_TYPE", "x11"),
+            ("GDK_BACKEND", "x11"),
+            ("QT_QPA_PLATFORM", "xcb"),
+            ("SDL_VIDEODRIVER", "x11"),
+            ("MOZ_ENABLE_WAYLAND", "0"),
+            ("ELECTRON_OZONE_PLATFORM_HINT", "x11"),
+        ],
+        Seat::Kwin(_) => &[
+            ("WAYLAND_DISPLAY", kwin_desk::SOCKET),
+            ("XDG_SESSION_TYPE", "wayland"),
+            ("GDK_BACKEND", "wayland,x11"),
+            ("QT_QPA_PLATFORM", "wayland;xcb"),
+            ("SDL_VIDEODRIVER", "wayland,x11"),
+            ("MOZ_ENABLE_WAYLAND", "1"),
+            ("ELECTRON_OZONE_PLATFORM_HINT", "auto"),
+        ],
+    };
+    for (name, value) in toolkits.iter().chain(&[
         ("NO_AT_BRIDGE", "0"),
         ("GTK_A11Y", "atspi"),
         ("GNOME_ACCESSIBILITY", "1"),
         ("ACCESSIBILITY_ENABLED", "1"),
         ("QT_ACCESSIBILITY", "1"),
         ("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1"),
-    ] {
+    ]) {
         cmd.env(name, value);
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -350,7 +515,7 @@ fn bus_folder(bus: &str) -> &Path {
 
 /// A folder only the user can read, gone when dropped. Programs have it as
 /// their runtime folder, with the sound sockets of the real one.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 /// The runtime folder, when sockets in a folder of ours in it still have a
 /// path the kernel takes (107 bytes).
@@ -392,7 +557,11 @@ impl Folder {
         Ok(Folder(dir))
     }
 
-    fn write(&self, name: &str, data: &[u8]) -> Result<PathBuf, String> {
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(crate) fn write(&self, name: &str, data: &[u8]) -> Result<PathBuf, String> {
         let path = self.0.join(name);
         fs::OpenOptions::new()
             .write(true)
@@ -431,7 +600,7 @@ fn random() -> Result<[u8; 16], String> {
 
 /// `cmd` so that it ends with the thread that starts it, in a process group
 /// of its own (its helpers are stopped with it).
-fn tied(cmd: &Command) -> Command {
+pub(crate) fn tied(cmd: &Command) -> Command {
     let mut out = Command::new("setpriv");
     out.args(["--pdeathsig", "TERM", "--"])
         .arg(cmd.get_program())
@@ -451,13 +620,13 @@ fn tied(cmd: &Command) -> Command {
 }
 
 /// A started program with its process group, stopped when dropped.
-struct Group {
+pub(crate) struct Group {
     child: Child,
     started: Started,
 }
 
 impl Group {
-    fn start(cmd: &mut Command, what: &str) -> Result<Group, String> {
+    pub(crate) fn start(cmd: &mut Command, what: &str) -> Result<Group, String> {
         let child = cmd.spawn().map_err(|err| format!("{what}: {err}"))?;
         let started = Started {
             group: child.id(),
@@ -467,7 +636,7 @@ impl Group {
     }
 
     /// Whether it ended (reaping it then).
-    fn over(&mut self) -> bool {
+    pub(crate) fn over(&mut self) -> bool {
         if !self.started.ended.load(Ordering::SeqCst) && matches!(self.child.try_wait(), Ok(Some(_))) {
             self.started.ended.store(true, Ordering::SeqCst);
         }
@@ -500,37 +669,38 @@ impl Drop for Group {
 
 /// Start all of it on a thread that keeps it, and wait until it can be used.
 fn start() -> Result<Up, String> {
-    available()?;
+    let kind = kind()?;
     let (asks, inbox) = channel();
     let (ready, up) = channel();
     let thread = thread::Builder::new()
         .name("own desktop".into())
-        .spawn(move || keep(&ready, &inbox))
+        .spawn(move || keep(kind, &ready, &inbox))
         .map_err(|err| err.to_string())?;
-    let (server, bus) = up.recv().map_err(|_| "its desktop did not start")??;
+    let (seat, id, bus) = up.recv().map_err(|_| "its desktop did not start")??;
     Ok(Up {
-        server,
+        seat,
+        id,
         bus,
         keeper: asks,
         thread,
     })
 }
 
-type Ready = Sender<Result<(Server, String), String>>;
+type Ready = Sender<Result<(Seat, [u8; 16], String), String>>;
 
 /// Owns every process of one desktop until the last `Up` is gone.
-fn keep(ready: &Ready, inbox: &Receiver<Ask>) {
+fn keep(kind: Kind, ready: &Ready, inbox: &Receiver<Ask>) {
     // Dropped in reverse: the apps, the window manager, the bus, the X
     // server, the folder.
     let folder = match Folder::new() {
         Ok(f) => f,
         Err(err) => return drop(ready.send(Err(err))),
     };
-    let base = match base(&folder) {
+    let base = match base(kind, &folder) {
         Ok(b) => b,
         Err(err) => return drop(ready.send(Err(err))),
     };
-    if ready.send(Ok((base.server.clone(), base.bus.clone()))).is_err() {
+    if ready.send(Ok((base.seat.clone(), base.id, base.bus.clone()))).is_err() {
         return;
     }
     let mut apps: Vec<Group> = Vec::new();
@@ -561,17 +731,59 @@ fn keep(ready: &Ready, inbox: &Receiver<Ask>) {
 }
 
 struct Base {
-    server: Server,
+    seat: Seat,
+    id: [u8; 16],
     bus: String,
-    _wm: Group,
-    _bus: Group,
-    _x: Group,
+    /// Dropped in this order: the window manager, the bus, the X server.
+    _parts: Vec<Group>,
+    /// Xwayland's socket, removed once KWin is gone.
+    _socket: Option<XSocket>,
 }
 
-fn base(folder: &Folder) -> Result<Base, String> {
+fn base(kind: Kind, folder: &Folder) -> Result<Base, String> {
     let deadline = Instant::now() + START_WAIT;
     let cookie = random()?;
-    let auth = folder.write("Xauthority", &xauthority(&cookie))?;
+    folder.write("Xauthority", &xauthority(&cookie))?;
+    match kind {
+        Kind::Xvfb => xvfb_base(folder, cookie, deadline),
+        Kind::Kwin => kwin_base(folder, cookie, deadline),
+    }
+}
+
+/// Where the session bus of a desktop listens.
+fn bus_address(folder: &Folder) -> (PathBuf, String) {
+    let socket = folder.0.join("bus");
+    let address = format!("unix:path={}", socket.display());
+    (socket, address)
+}
+
+/// The session bus, with `dress`'s variables so that what it starts is on
+/// this desktop too.
+fn bus_daemon(bus: &str, dressing: impl FnOnce(&mut Command)) -> Result<Group, String> {
+    let mut daemon = Command::new("dbus-daemon");
+    daemon.args(["--session", "--nofork", "--nopidfile", "--nosyslog"]);
+    daemon.arg(format!("--address={bus}"));
+    dressing(&mut daemon);
+    Group::start(&mut tied(&daemon), "dbus-daemon")
+}
+
+fn kwin_base(folder: &Folder, id: [u8; 16], deadline: Instant) -> Result<Base, String> {
+    let (socket, listener) = kwin_desk::claim()?;
+    let (_, bus) = bus_address(folder);
+    let display = socket.display;
+    let daemon = bus_daemon(&bus, |d| dress(d, &Seat::Kwin(kwin_desk::Seat::coming(display)), &bus))?;
+    let (seat, kwin) = kwin_desk::start(folder, &socket, listener, &bus, deadline)?;
+    Ok(Base {
+        seat: Seat::Kwin(seat),
+        id,
+        bus,
+        _parts: vec![kwin, daemon],
+        _socket: Some(socket),
+    })
+}
+
+fn xvfb_base(folder: &Folder, cookie: [u8; 16], deadline: Instant) -> Result<Base, String> {
+    let auth = folder.0.join("Xauthority");
     let rc = folder.write("openbox.xml", OPENBOX.as_bytes())?;
     let mut xvfb = Command::new("Xvfb");
     let screen = format!("{}x{}x24", SIZE[0], SIZE[1]);
@@ -590,16 +802,12 @@ fn base(folder: &Folder) -> Result<Base, String> {
     let mut x = Group::start(tied(&xvfb).stdout(Stdio::piped()), "Xvfb")?;
     let display = number(x.child.stdout.take(), deadline)?;
     let server = Server { display, cookie };
-    let socket = folder.0.join("bus");
-    let bus = format!("unix:path={}", socket.display());
-    let mut daemon = Command::new("dbus-daemon");
-    daemon.args(["--session", "--nofork", "--nopidfile", "--nosyslog"]);
-    daemon.arg(format!("--address={bus}"));
-    dress(&mut daemon, &server, &bus); // what it starts is on this desktop too
-    let bus_daemon = Group::start(&mut tied(&daemon), "dbus-daemon")?;
+    let seat = Seat::X(server.clone());
+    let (socket, bus) = bus_address(folder);
+    let daemon = bus_daemon(&bus, |d| dress(d, &seat, &bus))?;
     let mut wm = Command::new("openbox");
     wm.arg("--config-file").arg(rc).arg("--sm-disable");
-    dress(&mut wm, &server, &bus);
+    dress(&mut wm, &seat, &bus);
     let wm = Group::start(&mut tied(&wm), "openbox")?;
     let probe = X11::open(&server)?;
     while !(probe.managed() && socket.exists()) {
@@ -614,11 +822,11 @@ fn base(folder: &Folder) -> Result<Base, String> {
         thread::sleep(Duration::from_millis(20));
     }
     Ok(Base {
-        server,
+        seat,
+        id: cookie,
         bus,
-        _wm: wm,
-        _bus: bus_daemon,
-        _x: x,
+        _parts: vec![wm, daemon, x],
+        _socket: None,
     })
 }
 
@@ -640,7 +848,7 @@ fn number(out: Option<std::process::ChildStdout>, deadline: Instant) -> Result<u
 /// A pointer and a keyboard on the desktop, and `open`.
 pub struct DeskInput {
     desk: Arc<Desk>,
-    hid: Option<([u8; 16], XTestInput)>,
+    hid: Option<([u8; 16], Box<dyn Input>)>,
 }
 
 impl DeskInput {
@@ -666,8 +874,8 @@ impl Input for DeskInput {
             return Err("bad_command: only Background has a desktop of its own".into());
         }
         if self.hid.as_ref().is_none_or(|(of, _)| Some(*of) != self.desk.current()) {
-            let (x, server, _) = self.desk.connect()?;
-            self.hid = Some((server.cookie, XTestInput::new(x)?));
+            let (link, _, id, _) = self.desk.connect()?;
+            self.hid = Some((id, link.input()?));
         }
         let (_, hid) = self.hid.as_mut().ok_or("no input")?;
         let done = hid.post(events, Mode::Drive, None);
@@ -698,26 +906,26 @@ impl Input for DeskInput {
 /// where they cannot be read the picture still shows them.
 pub struct DeskAx {
     desk: Arc<Desk>,
-    x: Option<([u8; 16], X11)>,
-    ax: Option<AtspiAx<DbusSource>>,
+    link: Option<([u8; 16], Link)>,
+    ax: Option<Box<dyn Accessibility>>,
 }
 
 impl DeskAx {
     pub fn new(desk: Arc<Desk>) -> DeskAx {
         DeskAx {
             desk,
-            x: None,
+            link: None,
             ax: None,
         }
     }
 
-    fn ax(&mut self) -> Result<&mut AtspiAx<DbusSource>, String> {
+    fn ax(&mut self) -> Result<&mut Box<dyn Accessibility>, String> {
         if self.ax.is_none() {
-            let bus = lock(&self.desk.up)
+            let (seat, bus) = lock(&self.desk.up)
                 .as_ref()
-                .map(|u| u.bus.clone())
+                .map(|u| (u.seat.clone(), u.bus.clone()))
                 .ok_or("not running")?;
-            self.ax = Some(AtspiAx::new(DbusSource::connect_to(&bus)?, Box::new(ProcProbe)));
+            self.ax = Some(seat.link()?.accessibility(&bus)?);
         }
         self.ax.as_mut().ok_or_else(|| "not running".into())
     }
@@ -738,10 +946,10 @@ impl Accessibility for DeskAx {
 
     fn front(&mut self) -> Option<(TargetBinding, String)> {
         let now = self.desk.current()?;
-        if self.x.as_ref().is_none_or(|(of, x)| *of != now || !x.managed()) {
-            (self.x, self.ax) = (self.desk.look().map(|x| (now, x)), None);
+        if self.link.as_ref().is_none_or(|(of, link)| *of != now || !link.alive()) {
+            (self.link, self.ax) = (self.desk.look().map(|link| (now, link)), None);
         }
-        Desk::front(&self.x.as_ref()?.1)
+        self.link.as_ref()?.1.front()
     }
 }
 
@@ -773,7 +981,7 @@ mod tests {
             cookie: [0; 16],
         };
         let mut cmd = Command::new("app");
-        dress(&mut cmd, &server, "unix:path=/run/x/bus");
+        dress(&mut cmd, &Seat::X(server), "unix:path=/run/x/bus");
         let tied = tied(&cmd);
         let env: std::collections::HashMap<_, _> = tied.get_envs().collect();
         let get = |k: &str| {
@@ -792,6 +1000,22 @@ mod tests {
         );
         assert_eq!(env.get(std::ffi::OsStr::new("WAYLAND_DISPLAY")), Some(&None), "removed");
         assert_eq!(tied.get_args().last().and_then(|a| a.to_str()), Some("app"));
+    }
+
+    #[test]
+    fn kwin_is_used_only_where_xvfb_is_not() {
+        assert_eq!(pick(None, &[], &[]), Ok(Kind::Xvfb));
+        assert_eq!(pick(None, &["openbox"], &[]), Ok(Kind::Kwin));
+        assert_eq!(pick(Some("kwin"), &[], &[]), Ok(Kind::Kwin));
+        assert!(pick(Some("xvfb"), &["openbox"], &[]).is_err());
+        assert_eq!(
+            pick(None, &["xorg-server-xvfb", "openbox"], &["xorg-xwayland"]),
+            Err("A desktop of its own needs xorg-xwayland.".into())
+        );
+        assert_eq!(
+            pick(None, &["xorg-server-xvfb", "openbox"], &["kwin", "xorg-xwayland"]),
+            Err("A desktop of its own needs xorg-server-xvfb and openbox.".into())
+        );
     }
 
     #[test]
