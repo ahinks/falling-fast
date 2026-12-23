@@ -69,10 +69,11 @@ Object.assign(PAGES, {
   rolling: `<div style="height:600px"></div><input ${RED}><div style="height:900px"></div><p>${"Words. ".repeat(20)}</p><script>let y = 0; (function roll() { scrollTo(0, (y = (y + 37) % 600)); requestAnimationFrame(roll); })()</script>`,
 });
 
-const env = { PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
+const windows = process.platform === "win32"; // its programs need more of the environment, and find the bridge in the registry
+const env = { ...(windows ? process.env : { PATH: process.env.PATH }), HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
 mkdirSync(join(home, ".config/chromium"), { recursive: true });
 execFileSync(python, ["-m", "fallingfast", "browser", "install"], { env });
-cpSync(join(home, ".config/chromium/NativeMessagingHosts"), join(profile, "NativeMessagingHosts"), { recursive: true });
+if (!windows) cpSync(join(home, ".config/chromium/NativeMessagingHosts"), join(profile, "NativeMessagingHosts"), { recursive: true });
 writeFileSync(scriptFile, 'done "nothing"\n');
 // BENCH=file.json: a stand-in model behind a real endpoint. It replies from the script after
 // BENCH_MS (the measured median to a first token, BENCHMARKS.md) and counts what the brain sent.

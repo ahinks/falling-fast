@@ -119,7 +119,7 @@ def find(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = N
         if folder in seen or not chatgpt._safe_owner(Path(folder)):
             continue
         seen.add(folder)
-        found = chatgpt.trusted_executable(os.path.join(folder, cli.binary))
+        found = chatgpt.trusted_executable(os.path.join(folder, chatgpt.program(cli.binary)))
         if found:
             return found
     return None
@@ -137,6 +137,7 @@ def run_status(argv: list[str], env: dict[str, str], cwd: str, timeout: float = 
             env=env,
             cwd=cwd,
             start_new_session=True,
+            creationflags=chatgpt.NO_WINDOW,
         )
     except OSError:
         return None

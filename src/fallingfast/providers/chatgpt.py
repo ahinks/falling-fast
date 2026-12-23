@@ -41,12 +41,13 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections import deque
 from glob import glob
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Sequence
+from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
-from .. import __version__
+from .. import __version__, _winacl
 from ..usage import cached_tokens
 from .base import Delta, Frame, Message, ProviderError, StreamTiming, ToolSpec
 
@@ -123,7 +124,8 @@ _V2_APPROVALS = {"item/commandExecution/requestApproval", "item/fileChange/reque
 
 SIGN_IN_HINT = "Run `codex login` in Terminal and choose Sign in with ChatGPT."
 INSTALL_HINT = (
-    "Falling Fast could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), "
+    "Falling Fast could not find a trusted Codex CLI. The ChatGPT or Codex app alone is not enough. "
+    "Install it yourself (npm install -g @openai/codex, or see developers.openai.com/codex), "
     "run `codex login`, or set codex_bin / FALLINGFAST_CODEX_BIN to its absolute path."
 )
 MODEL_NOT_ON_PLAN = re.compile(r"model_not_found|model is not supported|model[^.]{0,80}does not exist", re.I)
@@ -170,9 +172,33 @@ _TRUSTED_GIDS = {0, 80}  # wheel, admin
 _SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 
 
+WINDOWS = sys.platform == "win32"
+# No console window of its own when the brain runs behind the tray (Windows).
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def program(name: str) -> str:
+    """The file name of a CLI. On Windows never the .cmd that npm makes: it
+    would put cmd.exe between us and the arguments."""
+    return f"{name}.exe" if WINDOWS else name
+
+
+def _windows_dirs(home: Path, env: Mapping[str, str]) -> list[str]:
+    """Codex's own installer, then npm's packages, which hold the real program."""
+    local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
+    npm = Path(env.get("APPDATA") or home / "AppData/Roaming") / "npm/node_modules/@openai"
+    dirs = [str(local / "Programs/OpenAI/Codex/bin"), str(home / ".local/bin")]
+    for cpu, target in (("x64", "x86_64"), ("arm64", "aarch64")):
+        for packages in (npm / "codex/node_modules/@openai", npm):
+            dirs.append(str(packages / f"codex-win32-{cpu}" / "vendor" / f"{target}-pc-windows-msvc" / "bin"))
+    return dirs
+
+
 def _candidate_dirs(home: Path) -> list[str]:
     """Where `codex` usually lives. Searched before PATH, so an earlier PATH
     folder cannot shadow a normal install."""
+    if WINDOWS:
+        return _windows_dirs(home, os.environ)
     dirs = [
         str(home / ".local/bin"),
         "/opt/homebrew/bin",
@@ -187,8 +213,8 @@ def _candidate_dirs(home: Path) -> list[str]:
 
 
 def ownership_issue() -> str | None:
-    """Windows needs a native ownership check before we can trust a CLI."""
-    if not hasattr(os, "getuid"):
+    """Why no CLI can be trusted here: this platform does not tell who may replace a file."""
+    if not WINDOWS and not hasattr(os, "getuid"):
         return (
             "Falling Fast could not find a trusted Codex CLI because file ownership checks "
             "are unavailable on this platform. Choose another provider."
@@ -197,9 +223,12 @@ def ownership_issue() -> str | None:
 
 
 def _safe_owner(path: Path) -> bool:
-    """Owned by root or this user, not writable by others (or by a group that is not wheel/admin)."""
+    """Owned by root or this user, not writable by others (or by a group that is
+    not wheel/admin). On Windows the same, from the owner and the access list."""
     if ownership_issue():
         return False
+    if WINDOWS:
+        return _winacl.safe(path)
     try:
         st = path.stat()
     except OSError:
@@ -262,7 +291,7 @@ def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path
         if folder in seen or not _safe_owner(Path(folder)):
             continue
         seen.add(folder)
-        found = trusted_executable(os.path.join(folder, "codex"))
+        found = trusted_executable(os.path.join(folder, program("codex")))
         if found:
             return found
     return None
@@ -290,7 +319,28 @@ _ENV_KEEP = {
     "no_proxy",
     "all_proxy",
     "__CF_USER_TEXT_ENCODING",
+    # Windows: where the user's profile, the temporary files and Windows itself are.
+    "USERPROFILE",
+    "USERNAME",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "PROCESSOR_ARCHITECTURE",
 }
+
+
+def _system_path(env: Mapping[str, str]) -> list[str]:
+    if not WINDOWS:
+        return _SYSTEM_PATH
+    root = Path(env.get("SYSTEMROOT") or "C:/Windows")
+    return [str(root / "System32"), str(root), str(root / "System32/WindowsPowerShell/v1.0")]
 
 
 def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None = None) -> dict[str, str]:
@@ -303,7 +353,7 @@ def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None =
         os.path.dirname(codex),
         os.path.dirname(os.path.realpath(codex)),
         *_candidate_dirs(home or Path.home()),
-        *_SYSTEM_PATH,
+        *_system_path(env),
     ]
     path: list[str] = []
     for f in folders:
@@ -320,11 +370,13 @@ def _run(argv: list[str], timeout: float = 15) -> subprocess.CompletedProcess | 
         return subprocess.run(
             argv,
             capture_output=True,
-            text=True,
             timeout=timeout,
             stdin=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
             env=child_env(argv[0]),
             cwd=str(Path.home()),
+            creationflags=NO_WINDOW,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -493,6 +545,7 @@ class ProcessTransport(Transport):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 limit=32 * 1024 * 1024,
+                creationflags=NO_WINDOW,
             )
         except OSError as exc:
             raise ProviderError(f"could not start the Codex CLI ({exc.strerror or exc})") from exc

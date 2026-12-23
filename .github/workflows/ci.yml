@@ -208,6 +208,38 @@ jobs:
         if: always()
         run: node clients/browser/tests/firefox.mjs
 
+  # The same extension on Windows, where the browser finds the bridge in the
+  # registry, and a real Codex CLI, which runs only if nobody else could have
+  # replaced it (src/fallingfast/_winacl.py).
+  browser-windows:
+    name: browser-extension-windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: The brain and Playwright (locked)
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check -e ".[dev]"
+          echo "PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          cd clients/browser/tests && npm ci --ignore-scripts
+      - name: Edge
+        shell: bash
+        run: node clients/browser/tests/e2e.mjs
+        env:
+          BROWSER: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+      - name: Codex CLI (signed out)
+        if: always()
+        shell: bash
+        run: |
+          npm install --global --ignore-scripts @openai/codex@0.180.0
+          python scripts/ci/check_codex.py
+
   # The tray app (clients/tray, Qt 6.8+) is its own Cargo workspace. Ubuntu's
   # Qt is too old, so Linux builds in an Arch container with Qt 6 and KDE's
   # LayerShellQt and KF6 WindowSystem.
