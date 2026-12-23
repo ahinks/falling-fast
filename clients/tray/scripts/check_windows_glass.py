@@ -42,6 +42,24 @@ def near_magenta(color) -> bool:
     return all(abs(a - b) <= 40 for a, b in zip(color[:3], MAGENTA, strict=True))
 
 
+def look(rect, picture: str) -> int:
+    """How many of nine points are not as they should be."""
+    left, top, right, bottom = rect
+    # A see-through window is a layered one, which a plain grab leaves out.
+    image = ImageGrab.grab(all_screens=True, include_layered_windows=True).convert("RGB")
+    image.save(picture)
+    bad = 0
+    for i, x in enumerate((left + 3, (left + right) // 2, right - 4)):
+        for j, y in enumerate((top + 3, (top + bottom) // 2, bottom - 4)):
+            if not (0 <= x < image.width and 0 <= y < image.height):
+                continue
+            color, middle = image.getpixel((x, y)), (i, j) == (1, 1)
+            ok = near_magenta(color) != middle
+            bad += not ok
+            print("ok  " if ok else "BAD ", "glass" if middle else "edge ", (x, y), color)
+    return bad
+
+
 def main() -> int:
     exe, picture = sys.argv[1:]
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -72,19 +90,17 @@ def main() -> int:
         wait(2)
         r = wintypes.RECT()
         user32.GetWindowRect(shown[0], ctypes.byref(r))
-        image = ImageGrab.grab(all_screens=True).convert("RGB")
-        image.save(picture)
-        xs, ys = (r.left + 3, (r.left + r.right) // 2, r.right - 4), (r.top + 3, (r.top + r.bottom) // 2, r.bottom - 4)
-        print("window", (r.left, r.top, r.right, r.bottom), "screen", image.size)
-        bad = 0
-        for i, x in enumerate(xs):
-            for j, y in enumerate(ys):
-                if not (0 <= x < image.width and 0 <= y < image.height):
-                    continue
-                color, middle = image.getpixel((x, y)), (i, j) == (1, 1)
-                ok = near_magenta(color) != middle
-                bad += not ok
-                print("ok  " if ok else "BAD ", "glass" if middle else "edge ", (x, y), color)
+        rect = (r.left, r.top, r.right, r.bottom)
+        print("window", rect, "visible", bool(user32.IsWindowVisible(shown[0])))
+        bad = look(rect, picture)
+        # The other way round: with the backdrop it had, this must see the box.
+        backdrop, whole = ctypes.c_int(3), (ctypes.c_int * 4)(-1, -1, -1, -1)
+        dwm = ctypes.windll.dwmapi
+        took = dwm.DwmSetWindowAttribute(shown[0], 38, ctypes.byref(backdrop), 4)
+        took |= dwm.DwmExtendFrameIntoClientArea(shown[0], whole)
+        wait(1)
+        print("with Acrylic (result %#x):" % (took & 0xFFFFFFFF))
+        look(rect, picture.replace(".png", "-acrylic.png"))
         return 1 if bad else 0
     finally:
         app.kill()
