@@ -283,7 +283,19 @@ fn an_app_of_the_start_menu_opens_by_name_or_says_why_not() {
             assert!(!shown.is_empty(), "opened, but no window on the desktop");
             assert!(desk.picture().is_some());
         }
-        Err(why) => assert_eq!(why, "open_not_here"),
+        // The Store one; or this Windows lists none.
+        Err(why) => {
+            let listed = win::apps::list().expect("the Start menu");
+            let near: Vec<_> = listed
+                .iter()
+                .filter(|(n, _)| n.to_lowercase().contains("note"))
+                .collect();
+            let absent = why == "open_not_found" && !listed.iter().any(|(n, _)| n.eq_ignore_ascii_case("Notepad"));
+            assert!(
+                why == "open_not_here" || absent,
+                "{why}; Start menu entries like it: {near:?}"
+            );
+        }
     }
     desk.close_and_wait();
     assert_eq!(theirs(), before, "the foreground window and pointer (hwnd, x, y)");

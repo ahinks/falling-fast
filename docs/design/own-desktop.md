@@ -1,9 +1,10 @@
-# A desktop of its own (Linux)
+# A desktop of its own (Linux, Windows)
 
 Background mode works in one app on the person's own desktop. Some apps need a
 real pointer or the focus, and then the two get in each other's way. With **Own
 desktop** on, the assistant opens apps on an X server nobody sees and uses a
-real pointer there.
+real pointer there. Windows has one too, made differently: see
+[Windows](#windows). The tables and parts above that section are the Linux one.
 
 ## Decisions
 
@@ -38,7 +39,6 @@ real pointer there.
 - **Elements** need the accessibility bus. If it does not start, the assistant
   works from pictures.
 - **Learning and replay** work here: the first step opens the app again by its name. What was learned here is not used anywhere else.
-- **Windows** has no simple equal. A second desktop session is possible but large.
 
 ## Tested
 
@@ -47,5 +47,72 @@ real pointer there.
 passwords stay unread, the pointer and windows of the first desktop do not
 change, two desktops do not see each other, and closing leaves no process and
 no folder.
+
+## Windows
+
+Not run on a real Windows yet. It type-checks for Windows and its pure parts
+are tested; `clients/windows/tests/own_desktop_e2e.rs` is what has to show the
+rest.
+
+A Win32 desktop object (`CreateDesktopExW`) in the user's window station and
+session, never switched to. It needs no administrator rights and no Pro
+edition, unlike a second session.
+
+| Job | How |
+|---|---|
+| Start apps | `CreateProcessW` with `STARTUPINFO.lpDesktop`, in a job object that ends everything when Falling Fast closes it or dies |
+| Touch windows | One thread per desktop that called `SetThreadDesktop` |
+| Picture | `PrintWindow` of each visible top level window, put together at 1280x800 |
+| Elements | UI Automation from that thread |
+| Raw input | Posted window messages. `SendInput` only reaches the desktop on screen |
+| Close | `WM_CLOSE`, one second, then the job ends |
+
+Code: `clients/windows/src/desk.rs` (decisions, tested on any OS) and
+`clients/windows/src/win/desk.rs` (Win32 calls). `clients/tray/src/desks.rs`
+uses either OS through the same names.
+
+What the documentation says:
+
+- [SetThreadDesktop](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setthreaddesktop)
+  fails for a thread that has windows or hooks, so a new thread does it.
+- [Window messages](https://learn.microsoft.com/en-us/windows/win32/winstation/desktops)
+  go only between processes on the same desktop.
+- [UI Automation](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-threading)
+  wants an MTA thread without windows. It says nothing about other desktops.
+- [PrintWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow)
+  has the app draw itself. It says nothing about other desktops, and
+  `PW_RENDERFULLCONTENT` is not documented.
+
+### Limits on Windows
+
+- **Store apps** (the new Notepad, Calculator, Paint) start through a broker
+  that takes no desktop. They, File Explorer, terminals and programs that ask
+  for administrator rights are refused with `open_not_here`.
+- **One copy apps.** Browsers, Office, LibreOffice and Electron apps are
+  refused with `open_in_use` while they run elsewhere. The list is by name and
+  by the files beside the program, so an app it misses can still hand over to
+  the copy on the person's desktop and open a window there.
+- **No shortcuts** with ctrl, alt, shift or win: posted messages do not change
+  the key state. Attaching to the app's input thread and writing its key state
+  (`AttachThreadInput`, `SetKeyboardState`) has no documented promise for
+  posted messages and could not be tried here, so the refusal stays.
+- **No dragging.** Title bars and menu bars do not take posted clicks either;
+  menus are used through their elements.
+- **Pictures** of apps that draw with the graphics card (Chromium, WPF, games)
+  may be black there.
+- **A screen smaller than 1280x800** may keep windows from filling the picture.
+- **The clipboard is shared** with the person, so Copy in an app there
+  replaces theirs.
+
+### Not yet shown
+
+The end to end test has to answer these on a real Windows:
+
+- UI Automation reads and acts across to that desktop from a thread in a
+  process that lives on another. If its own helper threads stay behind, a
+  helper process started on the desktop is the other way to do it.
+- `PrintWindow` draws windows that are never on screen.
+- Posted clicks press buttons in windows that were never active.
+- The window list is topmost first there.
 
 Ideas from Hush (MIT) and opendyv (Apache 2.0). No code of theirs is in here.

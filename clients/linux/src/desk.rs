@@ -1,4 +1,4 @@
-//! A desktop of the assistant's own (Linux only): an X server without a
+//! A desktop of the assistant's own, the Linux one: an X server without a
 //! screen (Xvfb), a window manager (openbox) and a session bus, so ordinary
 //! apps run where neither the user's pointer nor their keyboard focus is.
 //!
