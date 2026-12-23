@@ -553,6 +553,9 @@ def cmd_update(args) -> int:
     except UpdateError as exc:
         # The releases page, so the app can offer "View releases".
         out = {"status": "error", "current": current, "error": str(exc), "releases_url": Feed().releases_page}
+    except OSError as exc:  # a full disk, a folder that cannot be written
+        why = f"The update could not be saved: {exc.strerror or exc}"
+        out = {"status": "error", "current": current, "error": why, "releases_url": Feed().releases_page}
     if as_json:
         print(json.dumps(out, sort_keys=True))
     else:

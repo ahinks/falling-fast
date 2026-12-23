@@ -5,6 +5,8 @@ same test-only path the end-to-end script uses."""
 
 from __future__ import annotations
 
+import argparse
+import errno
 import hashlib
 import io
 import json
@@ -429,6 +431,17 @@ def test_cli_error_is_json_with_exit_1(gh, feed_dir, key, monkeypatch, capsys):
     assert main(["update", "check", "--json", "--current", "0.2.0", "--platform", "macos-arm64"]) == 1
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "error" and "not signed" in out["error"]
+
+
+def test_a_full_disk_is_an_answer_not_a_traceback(monkeypatch, capsys):
+    def full(*_args, **_kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(update, "download", full)
+    args = argparse.Namespace(update_cmd="download", json=True, current="0.3.0", platform=None, to=None)
+    assert update.cmd_update(args) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "error" and "No space left on device" in out["error"]
 
 
 def test_cli_parser_has_update():
