@@ -24,7 +24,8 @@ is usually installed already; `pacman -S --needed xdg-desktop-portal-kde`
 makes sure. GNOME, Hyprland and sway users: see `optdepends` in the PKGBUILD.
 
 For **Own desktop** (Background works on a desktop you do not see), add
-`sudo pacman -S --needed xorg-server-xvfb openbox`.
+`sudo pacman -S --needed xorg-server-xvfb openbox`. KDE Plasma also has
+one without them, still experimental.
 
 ## First run
 
