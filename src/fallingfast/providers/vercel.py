@@ -21,7 +21,7 @@ from ..commands import quote
 from ..redact import redact_provider_text
 from ._http import sse_json
 from ..usage import cached_tokens
-from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec, stream_status
 from .openai_compatible import OpenAICompatibleProvider
 
 BASE_URL = "https://ai-gateway.vercel.sh/v1"
@@ -110,7 +110,7 @@ class VercelProvider(OpenAICompatibleProvider):
             if "error" in ev:
                 err = ev["error"]
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
-                raise ProviderError(f"vercel error: {redact_provider_text(msg)[:200]}")
+                raise ProviderError(f"vercel error: {redact_provider_text(msg)[:200]}", status=stream_status(err))
             for choice in ev.get("choices") or []:
                 delta = choice.get("delta") or {}
                 text = delta.get("content")

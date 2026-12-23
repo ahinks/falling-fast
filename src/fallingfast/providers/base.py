@@ -77,7 +77,7 @@ class ProviderError(RuntimeError):
 # the same turn once more usually works (fix for "a single network error ends
 # the task"). Anything else (a refused key, a bad request, a missing model) is
 # not retried.
-BLIP_STATUS = frozenset({429, 500, 502, 503, 504})
+BLIP_STATUS = frozenset({429, 500, 502, 503, 504, 529})  # 529: Anthropic's "overloaded"
 BLIP_WAIT_S = 1.0
 BLIP_MAX_WAIT_S = 5.0
 _HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")
@@ -90,6 +90,36 @@ def parse_retry_after(value: str | None) -> float | None:
     except ValueError:
         return None
     return s if s >= 0 and math.isfinite(s) else None
+
+
+# What an error event inside a stream calls the HTTP statuses above.
+_STREAM_STATUS = {
+    "overloaded_error": 529,
+    "rate_limit_error": 429,
+    "api_error": 500,
+    "timeout_error": 504,
+    "resource_exhausted": 429,
+    "unavailable": 503,
+    "internal": 500,
+    "deadline_exceeded": 504,
+    "server_error": 500,
+    "rate_limit_exceeded": 429,
+    "server_is_overloaded": 503,
+    "slow_down": 503,
+}
+
+
+def stream_status(error: object) -> int | None:
+    """The HTTP status an error event stands for: its number, else its name."""
+    if not isinstance(error, dict):
+        return None
+    for key in ("code", "status", "type"):
+        value = error.get(key)
+        if isinstance(value, str):
+            value = int(value) if value.isdecimal() else _STREAM_STATUS.get(value.lower())
+        if isinstance(value, int) and 400 <= value < 600:
+            return value
+    return None
 
 
 def _chain(exc: BaseException):

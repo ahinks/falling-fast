@@ -20,7 +20,7 @@ from ..commands import MAX_TYPE_CHARS, MAX_WAIT_MS
 from ._http import sse_json
 from ..usage import cached_tokens, gemini_output_tokens
 from .gemini import output_budget
-from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec, stream_status
 from .gemini import _drop_thinking_for_retry, default_thinking
 
 DEFAULT_MODEL = "gemini-4-neon"
@@ -502,7 +502,9 @@ class GeminiComputerUseProvider:
                 ):
                     if "error" in event:
                         status = event["error"].get("status") or event["error"].get("code") or "unknown"
-                        raise ProviderError(f"Gemini Computer Use error: {status}")
+                        raise ProviderError(
+                            f"Gemini Computer Use error: {status}", status=stream_status(event["error"])
+                        )
 
                     usage = event.get("usageMetadata")
                     if isinstance(usage, Mapping):

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Backends, Input};
 use fallingfast_client_core::fakes::{self, FakeHandles};
 use fallingfast_client_core::media;
 use fallingfast_client_core::plan::PlannedEvent;
@@ -666,11 +666,18 @@ fn only_an_app_that_opts_in_lists_shared_acting() {
 }
 
 fn drive_session() -> (Client<MemTransport>, Brain, FakeHandles) {
+    drive_session_on(fakes::backends(None), CaptureScope::FullScreen { display: 1 })
+}
+
+fn drive_session_on(
+    (backends, handles): (Backends, FakeHandles),
+    scope: CaptureScope,
+) -> (Client<MemTransport>, Brain, FakeHandles) {
     let (client_end, brain_end) = mem_pair();
-    let (backends, handles) = fakes::backends(None);
     let mut cfg = ClientConfig::new("fallingfast-test/0.1");
     cfg.mode = Mode::Drive;
     cfg.drive_consent = true;
+    cfg.scope = scope;
     let mut brain = Brain(brain_end);
     brain.say("session.created", json!({"session": "s_1", "brain": "fallingfast/0.2"}));
     let mut c = Client::new(cfg, client_end, backends);
@@ -1106,6 +1113,35 @@ fn find_turns_the_wheel_where_the_app_does_not_scroll_by_itself() {
     let r = command(&mut brain, &mut c, find("in another tab"));
     assert_eq!(r[0]["error"], json!("cannot_scroll_to"));
     assert_eq!(h.posted.borrow().len(), turns, "in view already, or nothing to scroll");
+}
+
+#[test]
+fn the_user_stops_a_find_between_two_turns_of_the_wheel() {
+    let (mut backends, h) = fakes::backends(Some(APP));
+    backends.ax = Box::new(Deaf(h.posted.clone()));
+    let (mut c, mut brain, h) = drive_session_on(
+        (backends, h),
+        CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "FixtureApp".into(),
+        },
+    );
+    // Nothing before the line; the user clicks before the first turn.
+    c.set_user_monitor(monitor(vec![vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "find \"Row 90.\""), cmd("c2", "press a")]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("computer.input.nack")["cmd_ids"], json!(["c1", "c2"]));
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(r.len(), 2, "one answer each: {r:?}");
+    assert!(r.iter().all(|r| r["ok"] == json!(false)));
+    assert!(h.posted.borrow().is_empty(), "the wheel never turned");
 }
 
 #[test]

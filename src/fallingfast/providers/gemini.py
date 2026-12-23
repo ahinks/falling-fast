@@ -8,7 +8,7 @@ from typing import AsyncIterator, Sequence
 from ..redact import redact_provider_text
 from ._http import sse_json
 from ..usage import cached_tokens, gemini_output_tokens
-from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec, stream_status
 
 
 def default_thinking(model: str) -> dict | None:
@@ -131,7 +131,9 @@ class GeminiProvider:
                         err = ev["error"] if isinstance(ev["error"], dict) else {}
                         status = err.get("status", "unknown")
                         detail = redact_provider_text(str(err.get("message") or ""))[:200]
-                        raise ProviderError(f"Gemini error: {status}" + (f": {detail}" if detail else ""))
+                        raise ProviderError(
+                            f"Gemini error: {status}" + (f": {detail}" if detail else ""), status=stream_status(err)
+                        )
                     for cand in ev.get("candidates", []):
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")

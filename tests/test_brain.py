@@ -591,3 +591,13 @@ def test_a_change_stamped_with_the_dispatch_time_still_counts_as_a_change():
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("submit the form"))
     assert result.status == "done" and result.turns == 1 and len(provider.calls) == 1
+
+
+def test_a_find_may_have_moved_the_focus():
+    # GTK 3 apps that do not scroll when asked are given the focus instead, so
+    # a Space or Return after it is judged as going to an unknown control.
+    from fallingfast.brain.loop import moves_focus
+    from fallingfast.commands import parse_line
+
+    assert moves_focus(parse_line('find "Delete account"'))
+    assert not moves_focus(parse_line("scroll 10 20 0 -300"))

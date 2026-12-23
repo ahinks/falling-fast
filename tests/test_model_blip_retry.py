@@ -14,7 +14,7 @@ import pytest
 
 from fallingfast.decide.fake import FakeDecider
 from fallingfast.providers import _http
-from fallingfast.providers.base import ProviderError, blip_delay, next_step, parse_retry_after
+from fallingfast.providers.base import ProviderError, blip_delay, next_step, parse_retry_after, stream_status
 from test_brain import _clicks, _live
 from test_unreadable_reply_retry import Planner, turn_of
 
@@ -44,6 +44,7 @@ def run(*replies, max_turns=4, stop_during_wait=False):
         ProviderError("HTTP 503 from api.example.com: overloaded", status=503),
         ProviderError("HTTP 429 from api.example.com: rate limited", status=429),
         ProviderError("HTTP 502 from api.example.com: bad gateway"),  # an adapter that sets no status
+        ProviderError("HTTP 529 from api.anthropic.com: overloaded", status=529),
         httpx.ReadTimeout("timed out", request=REQ),
         httpx.ConnectError("refused", request=REQ),
         httpx.RemoteProtocolError("peer closed connection without sending complete message body", request=REQ),
@@ -182,3 +183,23 @@ def test_the_turn_planned_again_still_gets_the_feedback_of_the_turn_before():
     assert said in failed, "turn 2 is told what went wrong in turn 1"
     assert said in retried, "and so is the same turn planned again"
     assert turn_of(provider.calls[1]) == turn_of(provider.calls[2])
+
+
+@pytest.mark.parametrize(
+    "error, status",
+    [
+        ({"type": "overloaded_error", "message": "Overloaded"}, 529),
+        ({"code": 429, "message": "Rate limit exceeded"}, 429),
+        ({"code": "503", "message": "busy"}, 503),
+        ({"code": 14, "status": "UNAVAILABLE"}, 503),
+        ({"code": "server_error"}, 500),
+        ({"type": "invalid_request_error"}, None),
+        ({"code": None}, None),
+        ("a plain string", None),
+    ],
+)
+def test_an_error_inside_the_stream_stands_for_a_status(error, status):
+    assert stream_status(error) == status
+    failed = ProviderError("the model error: x", status=status)
+    assert (blip_delay(failed) == 1.0) is (status is not None)
+    assert (next_step(failed) is not None) is (status is not None)

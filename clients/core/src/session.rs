@@ -723,8 +723,11 @@ impl<T: Transport> Client<T> {
                 self.wake = None;
             }
             let result = self.execute(&c);
-            self.finished.push(result);
-            self.queue.pop_front();
+            // Gone: the user stepped in meanwhile, and it was answered then.
+            if self.queue.front().is_some_and(|q| q.cmd_id == c.cmd_id) {
+                self.finished.push(result);
+                self.queue.pop_front();
+            }
         }
         self.send_results()
     }
@@ -955,6 +958,11 @@ impl<T: Transport> Client<T> {
         for _ in 0..TURNS {
             if begun.elapsed() > LONGEST {
                 break;
+            }
+            // The user moves first, between the turns too. That refuses what
+            // is queued, this line included (`run_queue` knows).
+            if self.poll_user()? != Decision::Ignore {
+                return Err("bad_command: interrupted by the user".into());
             }
             let Some((x, y, off)) = now.off() else { break };
             let line = |d: [f64; 2]| Line::Scroll {

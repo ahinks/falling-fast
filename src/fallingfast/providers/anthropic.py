@@ -7,7 +7,7 @@ from typing import AsyncIterator, Sequence
 
 from ._http import sse_json
 from ..usage import cache_written_tokens, cached_tokens
-from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec, stream_status
 
 API_VERSION = "2023-06-01"
 
@@ -120,7 +120,8 @@ class AnthropicProvider:
                 if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
                     self.timing.truncated = True
             elif kind == "error":
-                raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
+                err = ev.get("error") or {}
+                raise ProviderError(f"Anthropic error: {err.get('type', 'unknown')}", status=stream_status(err))
             elif kind == "message_stop":
                 self.timing.mark_done()
                 return
