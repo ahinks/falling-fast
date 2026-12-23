@@ -7,7 +7,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
@@ -70,7 +70,8 @@ Object.assign(PAGES, {
 });
 
 const windows = process.platform === "win32"; // its programs need more of the environment, and find the bridge in the registry
-const env = { ...(windows ? { ...process.env, USERPROFILE: home } : { PATH: process.env.PATH }), HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
+const userHome = windows ? homedir() : home; // Edge does not start with a profile folder that is not the real one
+const env = { ...(windows ? process.env : { PATH: process.env.PATH }), HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
 mkdirSync(join(home, ".config/chromium"), { recursive: true });
 execFileSync(python, ["-m", "fallingfast", "browser", "install"], { env });
 if (!windows) cpSync(join(home, ".config/chromium/NativeMessagingHosts"), join(profile, "NativeMessagingHosts"), { recursive: true });
@@ -483,7 +484,7 @@ const tests = {
   },
   async "stays connected when an answer is longer than a browser takes in one message"() {
     // Past 1 MB from the bridge the browser closes it: here a long list of learned requests.
-    const file = join(home, ".fallingfast/learned.json"), was = existsSync(file) ? readFileSync(file) : null;
+    const file = join(userHome, ".fallingfast/learned.json"), was = existsSync(file) ? readFileSync(file) : null;
     const request = "word ".repeat(100).trim(), step = { action: "type", role: "AXTextField", label: "Name", words: [0, 100] };
     mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(file, JSON.stringify({ version: 1, on: true, learned: Array.from({ length: 200 }, (_, i) => ({ id: `big${i}`, request, where: "here", steps: Array(20).fill(step), kept: Date.now() / 1000 })) }));

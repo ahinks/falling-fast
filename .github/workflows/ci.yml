@@ -237,9 +237,12 @@ jobs:
         if: always()
         shell: bash
         run: |
-          (cd scripts/ci/codex/npm && npm ci --ignore-scripts)
-          # Laid out as npm's own folder for programs, %APPDATA%\npm.
-          APPDATA="$(cygpath -w "$PWD/scripts/ci/codex")" python scripts/ci/codex/check.py
+          # In the user's own folder, laid out as %APPDATA%\npm. Drive D: is open
+          # to every user, so a Codex there is refused.
+          dir="$(cygpath "$USERPROFILE")/codex-check"
+          mkdir "$dir" && cp -r scripts/ci/codex/npm "$dir/npm"
+          (cd "$dir/npm" && npm ci --ignore-scripts)
+          APPDATA="$(cygpath -w "$dir")" python scripts/ci/codex/check.py
 
   # The tray app (clients/tray, Qt 6.8+) is its own Cargo workspace. Ubuntu's
   # Qt is too old, so Linux builds in an Arch container with Qt 6 and KDE's
