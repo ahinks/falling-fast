@@ -20,7 +20,8 @@
 //!
 //! - A desktop of the assistant's own ([`desk`]): a second X server nobody
 //!   looks at, with its own session bus, where Background mode opens apps and
-//!   has a pointer and a keyboard that are not the user's.
+//!   has a pointer and a keyboard that are not the user's. With KWin and no
+//!   Xvfb it is a second, hidden KWin ([`kwin_desk`]).
 //!
 //! `platform: "linux"` in session.create comes from the client name (core
 //! `platform_of`). User input reaches the session through the core runner's
@@ -49,6 +50,10 @@ pub mod windows;
 pub mod atspi_dbus;
 #[cfg(target_os = "linux")]
 pub mod desk;
+#[cfg(target_os = "linux")]
+pub mod kwin_desk;
+#[cfg(target_os = "linux")]
+pub mod kwin_input;
 #[cfg(target_os = "linux")]
 pub mod portal_dbus;
 #[cfg(all(target_os = "linux", feature = "pipewire"))]

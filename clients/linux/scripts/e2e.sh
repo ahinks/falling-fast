@@ -6,6 +6,8 @@
 #
 # Ubuntu packages:
 #   sudo apt-get install -y xvfb openbox at-spi2-core dbus dbus-x11 python3-gi gir1.2-gtk-3.0
+# and, for the hidden KWin test, on a computer with a graphics device:
+#   sudo apt-get install -y kwin-wayland kwin-common xwayland
 #
 # Set FALLINGFAST_PYTHON to a Python with the brain installed to also run the
 # whole client against the brain with the scripted fake model.
@@ -107,5 +109,18 @@ export FALLINGFAST_FIXTURE_STATUS="$SCRATCH/target.json"
 export FALLINGFAST_OTHER_STATUS="$SCRATCH/other.json"
 cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test xvfb_e2e -- --nocapture
 cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test x11_keys -- --nocapture
-XDG_DATA_HOME="$SCRATCH/data" XDG_RUNTIME_DIR="$RUN" \
+XDG_DATA_HOME="$SCRATCH/data" XDG_RUNTIME_DIR="$RUN" FALLINGFAST_OWN_DESKTOP=xvfb \
   cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test own_desktop_e2e -- --nocapture --test-threads=1
+# The same on a hidden KWin (skipped where there is none, or no graphics
+# device). Its apps: one on Wayland and one on KWin's Xwayland.
+mkdir -p "$SCRATCH/kwin/applications" "$SCRATCH/kwin/config"
+cp "$SCRATCH/data/applications/"{quits,list-fixture}.desktop "$SCRATCH/kwin/applications/"
+printf '[Desktop Entry]\nType=Application\nName=Desk Fixture\nExec="%s" "%s" "%s" --name desk-fixture --ask\nStartupWMClass=desk-fixture\n' \
+  "$FIXTURE_PYTHON" "$ROOT/clients/linux/fixtures/gtk_fixture.py" "$SCRATCH/kwin.json" \
+  >"$SCRATCH/kwin/applications/desk-fixture.desktop"
+printf '[Desktop Entry]\nType=Application\nName=X Fixture\nExec=env GDK_BACKEND=x11 "%s" "%s" "%s" --name x-fixture\nStartupWMClass=x-fixture\n' \
+  "$FIXTURE_PYTHON" "$ROOT/clients/linux/fixtures/gtk_fixture.py" "$SCRATCH/kwin.x11.json" \
+  >"$SCRATCH/kwin/applications/x-fixture.desktop"
+XDG_DATA_HOME="$SCRATCH/kwin" XDG_CONFIG_HOME="$SCRATCH/kwin/config" XDG_RUNTIME_DIR="$RUN" \
+  FALLINGFAST_OWN_DESKTOP=kwin FALLINGFAST_DESK_STATUS="$SCRATCH/kwin.json" \
+  cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test kwin_desk_e2e -- --nocapture

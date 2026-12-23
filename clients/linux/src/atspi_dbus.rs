@@ -115,6 +115,13 @@ impl DbusSource {
         DbusSource::through(&session)
     }
 
+    /// Ask for extents from the corner of each window (`kwin_desk`, which
+    /// knows where the windows are).
+    pub fn window_relative(mut self) -> DbusSource {
+        self.coords = COORD_WINDOW;
+        self
+    }
+
     fn through(session: &Connection) -> Result<DbusSource, String> {
         // org.a11y.Status.IsEnabled = true: GTK4 and Qt only expose their
         // trees once an assistive technology is announced. Best effort.
