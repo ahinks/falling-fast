@@ -1,5 +1,8 @@
 # Falling Fast for Windows
 
+**Only want to use it?** [Download the installer](../../README.md#windows). This page is for
+working on the code.
+
 The Windows client: the shared Rust core (`../core`) plus real Windows
 backends. One binary, `fallingfast-windows`, talks to the brain over the loopback
 WebSocket like the macOS app does.

@@ -37,11 +37,20 @@ It runs up to three assistants at once, works with the AI you pick, and shows wh
 | Your computer | What you get today | How |
 |---|---|---|
 | **Arch Linux, CachyOS** | The tray app, the command line and the brain, in one package | The three commands below |
-| **Windows 10 and 11** | An installer (MSI) with the tray app and everything it needs. It is not signed yet, so Windows warns about it | [Build the installer](clients/windows/README.md#packaging), or [the tray app from source](clients/tray/README.md#build-and-test) |
+| **Windows 10 and 11** | An installer (MSI) with the tray app and everything it needs. Nothing to build | [Download and double-click](#windows) |
 | **Other Linux** | The tray app, built from source with Qt 6.8 or newer | [Tray app](clients/tray/README.md#build-and-test) |
 | **Mac** | Not supported. Freefall, the project we started from, has a Mac app | [Freefall](https://github.com/walidboulanouar/freefall) |
 
-On Arch Linux or CachyOS:
+### Windows
+
+1. Download [`FallingFast-windows-x64.msi`](https://github.com/ahinks/falling-fast/releases/latest/download/FallingFast-windows-x64.msi).
+2. Double-click it. It is not signed yet, so Windows warns about it: choose **More info**, then **Run anyway**.
+3. Open **Falling Fast** from the Start menu.
+
+> [!NOTE]
+> The link works once the first release is published. Until then, sign in to GitHub, open the newest [run with a green check](https://github.com/ahinks/falling-fast/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess), download `FallingFast-windows-x64-msi` at the bottom of its page and unzip it.
+
+### Arch Linux and CachyOS
 
 ```bash
 git clone https://github.com/ahinks/falling-fast
