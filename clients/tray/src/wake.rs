@@ -326,11 +326,7 @@ impl Ears {
 
 /// Loudness in dB of full scale, without the microphone's constant offset.
 fn level_db(frame: &[u8]) -> f64 {
-    let samples = || {
-        frame
-            .chunks_exact(2)
-            .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])))
-    };
+    let samples = || frame.as_chunks().0.iter().map(|&b| f64::from(i16::from_le_bytes(b)));
     let n = (frame.len() / 2).max(1) as f64;
     let mean = samples().sum::<f64>() / n;
     let power = samples().map(|s| (s - mean) * (s - mean)).sum::<f64>() / n;
