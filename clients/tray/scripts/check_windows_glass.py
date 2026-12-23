@@ -103,8 +103,9 @@ def main() -> int:
             )
             try:
                 wait(5)
-                app.stdin.write(b"tap\n")
-                app.stdin.flush()
+                if name == "fast":
+                    app.stdin.write(b"tap\n")
+                    app.stdin.flush()
                 for _ in range(40):
                     wait(0.5)
                     if hwnd := window_of(app.pid, title):
@@ -117,19 +118,12 @@ def main() -> int:
                 glass, clear = look(hwnd, pictures / f"{name}.png")
                 print("ok  " if glass and clear else "BAD ", title)
                 failed |= not (glass and clear)
-                # Not judged: what the backdrop does here.
+                # With Windows' backdrop on, this check must see the box.
                 if acrylic(hwnd):
                     wait(1)
-                    look(hwnd, pictures / f"{name}-acrylic.png")
-                    r = wintypes.RECT()
-                    user32.GetWindowRect(hwnd, ctypes.byref(r))
-                    w, h = r.right - r.left, r.bottom - r.top
-                    make = ctypes.windll.gdi32.CreateRoundRectRgn
-                    make.restype = wintypes.HRGN
-                    user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
-                    user32.SetWindowRgn(hwnd, make(68, 44, w - 68, h - 92, 52, 52), True)
-                    wait(1)
-                    look(hwnd, pictures / f"{name}-acrylic-cut.png")
+                    _, clear = look(hwnd, pictures / f"{name}-acrylic.png")
+                    print("BAD  the box was not seen" if clear else "ok   the box would be seen")
+                    failed |= clear
             finally:
                 app.kill()
                 app.wait()

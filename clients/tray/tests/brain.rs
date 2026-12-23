@@ -54,8 +54,6 @@ struct Rig {
 /// it (a listening brain is reused before anything else). A process another
 /// test starts at this moment holds a copy of the listener until it runs its
 /// own program, so the port is free only once nothing answers on it.
-/// A port of this test's own: one that another test was given a moment ago, and
-/// has not bound yet, would connect it to that test's brain.
 fn free_port() -> u16 {
     static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
     loop {
@@ -64,6 +62,9 @@ fn free_port() -> u16 {
         let mut given = GIVEN.lock().unwrap_or_else(|e| e.into_inner());
         if !given.contains(&port) {
             given.push(port);
+            drop(given);
+            drop(listener);
+            wait_until("the port to be free", || !listening(port));
             return port;
         }
     }
