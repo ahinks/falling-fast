@@ -467,7 +467,8 @@ impl Stream {
     }
 
     /// Ask to share again after a "stop sharing", once the person has asked
-    /// for something since. A cancelled dialog stops as that press does.
+    /// for something since. A cancelled dialog stops as that press does;
+    /// another failure is this request's answer (`failed`).
     fn reopen(&mut self) -> Result<(), String> {
         match self.open() {
             Ok(()) => {
@@ -478,8 +479,17 @@ impl Stream {
                 self.portal.stopped.store(true, Ordering::SeqCst);
                 Err(SHARING_STOPPED.into())
             }
-            Err(e) => Err(e),
+            Err(e) => Err(self.fail(e)),
         }
+    }
+
+    /// Keep why this request has no stream, in plain words.
+    fn fail(&mut self, error: String) -> String {
+        let error = plain(error);
+        if error != SHARING_STOPPED {
+            self.failed = Some((self.portal.requests.load(Ordering::SeqCst), error.clone()));
+        }
+        error
     }
 
     /// Forget the choice this stream was opened with: the dialog shows next.
@@ -517,14 +527,10 @@ impl Capture for Stream {
         if self.session.is_some() {
             return Ok(()); // `grab` sees to the rest
         }
-        let opened = if self.ended { self.reopen() } else { self.open() };
-        opened.map_err(|e| {
-            let e = plain(e);
-            if e != SHARING_STOPPED {
-                self.failed = Some((request, e.clone()));
-            }
-            e
-        })
+        if self.ended {
+            return self.reopen();
+        }
+        self.open().map_err(|e| self.fail(e))
     }
 
     fn displays(&self) -> Vec<DisplayInfo> {
@@ -543,11 +549,11 @@ impl Capture for Stream {
     /// a task's first frame reopens it with it, before Drive acts.
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         let request = self.portal.requests.load(Ordering::SeqCst);
-        if self.ended {
-            self.reopen()?;
-        }
         if let Some((_, e)) = self.failed.as_ref().filter(|(at, _)| *at == request) {
             return Err(e.clone());
+        }
+        if self.ended {
+            self.reopen()?;
         }
         let remote = self.session.as_ref().is_some_and(|s| s.remote);
         if self.portal.wants_remote(self.app)
@@ -555,9 +561,7 @@ impl Capture for Stream {
             && !self.portal.stopped.load(Ordering::SeqCst)
             && let Err(e) = self.open()
         {
-            let e = plain(e);
-            self.failed = Some((request, e.clone()));
-            return Err(e);
+            return Err(self.fail(e));
         }
         let not_open = || "the screen sharing session is not open".to_string();
         let frame = self.session.as_mut().ok_or_else(not_open)?.capture.grab(display, plan);
@@ -1051,6 +1055,8 @@ mod tests {
         *fake.fail.lock().unwrap() = Some("portal: timed out".into());
         assert!(source.grab(1, &plan()).is_err());
         let asked = fake.asks().len();
+        assert_eq!(source.ready(), Err("portal: timed out".into()));
+        assert_eq!(fake.asks().len(), asked, "asked once for this request");
         portal.new_request();
         *fake.fail.lock().unwrap() = Some("portal: timed out".into());
         for _ in 0..3 {

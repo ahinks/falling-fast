@@ -265,6 +265,18 @@ Item {
             compare(learned.count, 1);
             compare(learned.signalArguments[0][0], "a1");
             compare(learned.signalArguments[0][2], "Monthly report");
+            // Clicking elsewhere ends it as Enter does.
+            typed.focus = false;
+            learned.clear();
+            typed.forceActiveFocus();
+            typed.text = "Weekly";
+            const back = JSON.parse(JSON.stringify(moved));
+            back.learned.learned.reverse();
+            show(back);
+            typed.focus = false;
+            compare(learned.count, 1);
+            compare(learned.signalArguments[0][0], "b2");
+            compare(learned.signalArguments[0][2], "Weekly");
             show(JSON.parse(JSON.stringify(view)));
             learned.clear();
             waitForRendering(window);

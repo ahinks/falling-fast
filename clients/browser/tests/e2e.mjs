@@ -197,7 +197,9 @@ const tests = {
     // The one it presses there itself is its own still.
     await start(["press #1", 'done "opened"']);
     await finished();
-    const after = await panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent));
+    const names = () => panel.evaluate(() => [...document.querySelectorAll("#tabs .name")].map((b) => b.textContent));
+    await until("its title, once the page has loaded", async () => (await names()).includes("prices"));
+    const after = await names();
     await clear();
     await panel.evaluate(() => [...document.querySelectorAll("#tabs button")].find((b) => b.textContent === "Take back")?.click());
     await you.goto(at("yours"));

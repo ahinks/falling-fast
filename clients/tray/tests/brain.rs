@@ -54,14 +54,16 @@ struct Rig {
 /// it (a listening brain is reused before anything else). A process another
 /// test starts at this moment holds a copy of the listener until it runs its
 /// own program, so the port is free only once nothing answers on it.
+/// A port of this test's own: one that another test was given a moment ago, and
+/// has not bound yet, would connect it to that test's brain.
 fn free_port() -> u16 {
     static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
-    let mut given = GIVEN.lock().unwrap();
     loop {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let mut given = GIVEN.lock().unwrap_or_else(|e| e.into_inner());
         if !given.contains(&port) {
             given.push(port);
-            wait_until("a free port", || !listening(port));
             return port;
         }
     }
