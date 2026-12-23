@@ -8,6 +8,7 @@ const HOST = "io.github.ahinks.fallingfast";
 const TARGET = "Falling Fast tabs"; // what the brain calls the app it works in
 const MOST = 3; // helpers at once, as in the tray
 const VIEW = 1280; // pictures are at most this wide
+const PAGE_MS = 10000; // a page that answers nothing this long is stuck, or shows a box
 const FIREFOX = typeof browser !== "undefined" && !chrome.debugger;
 const WORDS = new Set(["say", "note", "task", "done"]); // lines that do nothing here
 const now = () => performance.now() / 1000;
@@ -21,6 +22,8 @@ const helpers = [];
 let chosen = null; // the one the panel shows
 let learned = null; // what may be repeated without a model: one list for all
 const front = new Map(); // window -> [tab in front, the one before it]
+let recent = []; // windows, the one you were in last first
+const inFront = (id) => { if (id >= 0) recent = [id, ...recent.filter((w) => w !== id)].slice(0, 4); };
 const panels = new Set();
 const ownerOf = (tabId) => helpers.find((h) => h.s.tabs.has(tabId));
 const input = FIREFOX ? new ScriptInput(inPage) : new DebuggerInput(
@@ -34,22 +37,31 @@ const loaded = (async () => {
   Object.assign(settings, await chrome.storage.local.get(settings));
   // Your tab, before you switch to another: a tab a page opens must go behind it.
   for (const t of await chrome.tabs.query({ active: true })) if (!front.has(t.windowId)) front.set(t.windowId, [t.id]);
+  const last = await chrome.windows.getLastFocused().catch(() => null);
+  if (last && !recent.length) inFront(last.id);
   const { kept } = await chrome.storage.session.get("kept");
   for (const k of kept?.helpers || []) {
     const { s } = helper(k.n);
-    for (const [id, t] of k.tabs) if (await chrome.tabs.get(id).catch(() => null)) s.tabs.set(id, t);
+    for (const [id, t] of k.tabs) {
+      if (!(await chrome.tabs.get(id).catch(() => null))) continue;
+      s.tabs.set(id, t);
+      // Put to sleep or restarted mid-task, this script leaves its debugger on
+      // the tab, and could then not attach to it again.
+      if (!FIREFOX) await chrome.debugger.detach({ tabId: id }).catch(() => {});
+    }
     s.current = s.tabs.has(k.current) ? k.current : [...s.tabs.keys()].at(-1) ?? null;
     s.group = k.group;
     s.title = k.title;
     s.guest = k.guest === true ? "ai" : k.guest || "";
     s.log.unshift(...k.log);
+    if (k.busy) s.log.push({ kind: "error", text: "The browser restarted the extension, so the task stopped." });
   }
   if (!helpers.length) helper(1);
   chosen = helpers.find((h) => h.n === kept?.chosen) || helpers[0];
 })();
 let keeping = "";
 function keep() {
-  const kept = { chosen: chosen.n, helpers: helpers.map(({ n, s }) => ({ n, tabs: [...s.tabs], current: s.current, group: s.group, title: s.title, guest: s.guest, log: s.log.slice(-60) })) };
+  const kept = { chosen: chosen.n, helpers: helpers.map(({ n, s, busy }) => ({ n, busy: busy(), tabs: [...s.tabs], current: s.current, group: s.group, title: s.title, guest: s.guest, log: s.log.slice(-60) })) };
   const now = JSON.stringify(kept);
   if (now !== keeping) { keeping = now; chrome.storage.session.set({ kept }); }
 }
@@ -94,6 +106,7 @@ async function bring(tabId) {
   await chrome.windows.update(tab.windowId, { focused: true });
 }
 
+chrome.windows.onFocusChanged.addListener(inFront);
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   const [is] = front.get(windowId) || [];
   if (is !== tabId) front.set(windowId, [tabId, is]);
@@ -104,7 +117,11 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId,
   const h = ownerOf(sourceTabId);
   if (!h?.busy() || !h.opened(sourceTabId)) return;
   const tab = await chrome.tabs.get(tabId);
+  const from = await chrome.tabs.get(sourceTabId).catch(() => null);
   await h.adopt(tab, true);
+  // In a window of its own: the one you were in comes back over it.
+  const back = from && tab.windowId !== from.windowId && recent.find((id) => id !== tab.windowId);
+  if (typeof back === "number" && !h.follows()) return void (await chrome.windows.update(back, { focused: true }).catch(() => {}));
   const yours = (front.get(tab.windowId) || []).find((id) => id !== undefined && id !== tabId);
   if (tab.active && !h.follows() && yours !== undefined) await chrome.tabs.update(yours, { active: true }).catch(() => {});
 });
@@ -219,6 +236,8 @@ function helper(n) {
   let queue = Promise.resolve(); // commands and looks at the page, one at a time
   let turn = 0; // goes up when a task ends: what it still had to do never runs
   let lastSeen = "", heldButton = null;
+  let seen = null, silent = null; // the tab the model last saw; a tab that did not answer
+  let moved = false; // its tab was taken away: what was planned for it is off
   const openTabs = new Map(); // table -> {n: tab id}
   const halts = new Set(); // page calls to let go of when a box opens
   let acting = false; // a line of its own is at work in the page
@@ -316,9 +335,14 @@ function helper(n) {
     show();
   }
   async function newTab(url) {
-    const tab = await chrome.tabs.create({ url, active: follows() });
+    const tab = await chrome.tabs.create({ url: "about:blank", active: follows() });
     await adopt(tab, true);
-    return tab.id;
+    if (url) await load(tab.id, url);
+  }
+  // Attached before the page loads, so a box it shows at once comes to us.
+  async function load(tabId, url) {
+    await input.attach(tabId);
+    await chrome.tabs.update(tabId, { url });
   }
   async function use(tabId) {
     const tab = await chrome.tabs.get(tabId);
@@ -326,6 +350,7 @@ function helper(n) {
     if (blocked(tab.url)) return log("error", "That site is on your never-touch list.");
     const other = ownerOf(tabId);
     if (other && other !== me) return log("error", `Task ${other.n} works in that tab.`);
+    moved ||= busy() && s.current !== tabId;
     if (s.tabs.has(tabId)) s.current = tabId;
     else await adopt(tab, false);
     show();
@@ -336,7 +361,7 @@ function helper(n) {
     s.tabs.delete(tabId);
     input.forget(tabId);
     if (!FIREFOX) chrome.debugger.detach({ tabId }).catch(() => {});
-    if (s.current === tabId) { s.current = [...s.tabs.keys()].at(-1) ?? null; if (busy()) stop(); }
+    if (s.current === tabId) { s.current = [...s.tabs.keys()].at(-1) ?? null; moved = true; if (busy()) stop(); }
     show();
   }
   async function closeMine() {
@@ -346,7 +371,7 @@ function helper(n) {
   function gone(tabId) { // the tab was closed
     s.tabs.delete(tabId);
     input.forget(tabId);
-    if (s.current === tabId) s.current = [...s.tabs.keys()].at(-1) ?? null;
+    if (s.current === tabId) { s.current = [...s.tabs.keys()].at(-1) ?? null; moved = true; }
     if (!s.tabs.size && busy()) { log("error", "Its tabs were closed, so the task stopped."); stop(); }
     show();
   }
@@ -369,9 +394,10 @@ function helper(n) {
   // answered: the call is let go of, so the line goes on. It answers {}.
   function onPage(tabId, name, ...args) {
     if (s.dialog?.tabId === tabId) return Promise.resolve({});
-    let halt;
+    let halt, timer;
     const box = new Promise((done) => halts.add((halt = (id) => id === tabId && done({}))));
-    return Promise.race([inPage(tabId, name, ...args), box]).finally(() => halts.delete(halt));
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("page_silent")), PAGE_MS); });
+    return Promise.race([inPage(tabId, name, ...args), box, late]).finally(() => { halts.delete(halt); clearTimeout(timer); });
   }
 
   // Waits for the page to load (bounded) and to stop changing.
@@ -401,13 +427,20 @@ function helper(n) {
     if (tabId == null || !port) return;
     const tab = await chrome.tabs.get(tabId);
     const captured = now();
-    let page, image = null;
+    let page = null, image = null;
+    silent = null;
     const barred = blocked(tab.url); // it is on its way out of the tab: never read or pictured
     if (dialog()) page = dialogPage(dialog(), tab);
     else if (barred) page = { url: tab.url, title: "", text: "(a site on the user's never-touch list: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null };
     else if (!web(tab.url)) page = { url: tab.url || "about:blank", title: tab.title, text: "(an empty tab: open an address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null };
     else {
       await input.attach(tabId);
+      silent = await onPage(tabId, "changes").then(() => false, (e) => e.message === "page_silent") ? tabId : null;
+    }
+    if (!page && silent === tabId) {
+      log("error", "The page in its tab does not answer. If it shows a message box, close it there.");
+      page = { url: tab.url, title: tab.title, text: "(this page does not answer: it may show a box only the user can close. Tell them with say, or open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null };
+    } else if (!page) {
       const id = `t${table + 1}`;
       // The browser's own error page, or one it lets no script into: say so, so the task can go on.
       const read = () => onPage(tabId, "read", id).catch(() => ({ url: tab.url, title: tab.title, text: "(this page did not load or cannot be read: open another address)", more: false, controls: [], secrets: [], frames: [], view: [VIEW, 800], picture: false, focus: null }));
@@ -447,11 +480,12 @@ function helper(n) {
     send("ax.elements", {
       table: id, frame_seq: seq, frame: size, truncated: page.controls.length >= 130,
       elements: [...others, ...page.controls.map(({ rect, ...c }) => ({ ...c, ...box(rect, size) }))],
-      page: { url: page.url.slice(0, 500), title: page.title || "", text: page.text, more: page.more, picture: page.picture || (!image && !barred && web(tab.url) && !dialog()) },
+      page: { url: page.url.slice(0, 500), title: page.title || "", text: page.text, more: page.more, picture: page.picture || (!image && !barred && silent !== tabId && web(tab.url) && !dialog()) },
     });
     const [x, y] = input.mouse.get(tabId) || [0, 0];
     send("client.state", { held: heldButton ? [`mouse_${heldButton}`] : [], frontmost_app: TARGET, pointer: { x: x * scale, y: y * scale }, ...(page.focus ? { ax_focus: { ...page.focus, ...(ran ? { after_cmd: ran } : {}) } } : {}) });
-    lastSeen = web(tab.url) && !barred && !dialog() ? await onPage(tabId, "signature").catch(() => "") : "";
+    seen = tabId;
+    lastSeen = web(tab.url) && !barred && silent !== tabId && !dialog() ? await onPage(tabId, "signature").catch(() => "") : "";
   }
   const box = ([x, y, w, h], [W, H]) => {
     const l = Math.max(0, Math.floor(x * scale)), t = Math.max(0, Math.floor(y * scale));
@@ -505,7 +539,7 @@ function helper(n) {
   async function run({ cmd_id, line: raw, parsed, target, element }) {
     let error = null, at = now(), observed = null;
     if (WORDS.has(parsed?.verb)) return send("computer.command.results", { results: [{ cmd_id, ok: true, at }] });
-    const before = Date.now(), was = s.current;
+    const before = Date.now(), was = s.current, to = port;
     try {
       if (!parsed) throw new Error("bad_command: this brain is too old for the extension");
       acting = !["wait", "inspect"].includes(parsed.verb);
@@ -521,9 +555,12 @@ function helper(n) {
     } catch (e) {
       error = String(e?.message || e).slice(0, 200);
       if (/No tab with id|Cannot access|Frame with ID|cannot be scripted|error page/i.test(error)) error = "page_failed";
-      if (s.current != null && (error === "stale_target" || s.current !== was)) await look().catch(() => {});
+      const quiet = error === "page_silent";
+      if (quiet) error = "page_failed";
+      if (s.current != null && (quiet || error === "stale_target" || s.current !== was)) await look().catch(() => {});
     }
     acting = false;
+    if (port !== to) return; // Falling Fast restarted meanwhile: this line is nobody's now
     if (!error) log("step", raw);
     send("computer.command.results", { results: [{ cmd_id, ok: !error, at, ...(error ? { error } : {}), ...(observed ? { observed } : {}) }] });
   }
@@ -535,7 +572,8 @@ function helper(n) {
       if (blocked(url)) throw new Error("blocked_site");
       const cur = s.tabs.get(s.current);
       const at = now();
-      if (cur?.mine && !web(cur.url)) await chrome.tabs.update(s.current, { url }); // its own empty tab
+      moved = false;
+      if (cur?.mine && !web(cur.url)) await load(s.current, url); // its own empty tab
       else await newTab(url);
       await sleep(80); // until the tab says it is loading
       return at;
@@ -549,10 +587,12 @@ function helper(n) {
       if (other !== undefined) {
         if (!s.tabs.has(other)) throw new Error("stale_target");
         s.current = other;
+        moved = false;
         if (follows()) await chrome.tabs.update(other, { active: true });
         return now();
       }
     }
+    if (moved || tabId !== seen) { moved = false; throw new Error("stale_target"); } // it looks again first
     const d = dialog();
     if (d) { // only its buttons, by number or with return and escape
       // A line planned before the box was shown must not answer it.
@@ -650,7 +690,7 @@ function helper(n) {
     line(async () => {
       if (dialog()) return dialog().shown ? undefined : look();
       const tab = s.current != null && (await chrome.tabs.get(s.current).catch(() => null));
-      if (tab && web(tab.url) && (await onPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
+      if (tab && web(tab.url) && tab.id !== silent && (await onPage(tab.id, "signature").catch(() => lastSeen)) !== lastSeen) await look();
     }).finally(() => (peeking = false));
   }
 
@@ -677,10 +717,11 @@ function helper(n) {
     let done = false;
     s.guest = from;
     s.offer = null;
+    moved = false;
     s.title = text.slice(0, 80);
     log(from === "tray" ? "you" : "guest", text);
     await line(async () => {
-      if (s.current == null) await newTab("about:blank");
+      if (s.current == null) await newTab();
       await look();
       send("handover.reply", { request_id });
       done = true;
@@ -697,13 +738,17 @@ function helper(n) {
     if (s.promised) return log("error", "It is just starting. Try again in a moment.");
     s.guest = "";
     s.offer = null;
+    moved = false;
     s.title = text.trim().slice(0, 80);
     log("you", text.trim());
+    let sent = false;
     await line(async () => {
-      if (s.current == null) await newTab("about:blank");
+      if (s.current == null) await newTab();
       await look();
       send("input.text.append", { text: text.trim() });
+      sent = true;
     });
+    if (!sent) log("error", "It could not look at its tab, so nothing started. Close that tab and ask again.");
   }
 
   async function end() { // the user is done with this helper

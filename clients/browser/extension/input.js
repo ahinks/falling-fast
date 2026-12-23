@@ -48,12 +48,13 @@ export class DebuggerInput {
     if (this.attached.has(tabId)) return;
     await chrome.debugger.attach({ tabId }, "1.3");
     this.attached.add(tabId);
-    await Promise.all([
+    // A tab that already shows a box answers none of these until it is closed.
+    await Promise.race([new Promise((done) => setTimeout(done, 3000)), Promise.all([
       // The page believes it is in front, so it draws and takes keys while hidden.
       this.send(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }),
       this.send(tabId, "Page.enable"), // its alert and confirm boxes come to us, not to the user's screen
       this.send(tabId, "Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => {}),
-    ]);
+    ])]);
   }
   async detach(tabIds) {
     const ids = tabIds.filter((id) => this.attached.delete(id));

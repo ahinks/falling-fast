@@ -20,6 +20,8 @@ const PAGES = {
   form: `<label>Name <input id=a></label><label>City <input id=c></label><label>Plan <select id=p><option>Small<option>Large</select></label><button onclick="out.textContent='Hello '+a.value+' of '+c.value+', '+p.value">Show greeting</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
   yours: `<label>Notes <textarea id=notes></textarea></label>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
+  iconed: `<button style="width:40px;height:40px" onclick="out.textContent='deleted'"><svg aria-label="Delete" width=20 height=20></svg></button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
+  closing: `<p>${"Words. ".repeat(20)}</p>`,
   links: `<a href="/more">More</a><p>${"Words. ".repeat(20)}</p>`,
   more: `<a href="/map" target=_blank><b>Map</b></a><p>${"Words. ".repeat(20)}</p>`,
   shut: `<div id=h></div><script>const r = h.attachShadow({mode:"closed"}); r.innerHTML='<input type=password value=hunter2 style="width:400px;height:60px;background:#f00;border:0">'; r.firstChild.oninput = () => (document.title = "typed")</script><p>${"Words. ".repeat(20)}</p>`,
@@ -136,6 +138,24 @@ const tests = {
       for (let j = 0; j < d.length; j += 4) if (d[j] > 180 && d[j + 1] < 90 && d[j + 2] < 90) n++; return [n, i.naturalWidth]`);
     assert.ok(red[0] < 40 && red[1] > 100, `${red}`);
   },
+  async "asks before a button named only by its icon"() {
+    await start([`open "${at("iconed")}"`, "press #1", 'done "tried"']);
+    await until("asked", `return !document.querySelector("#ask").hidden && document.querySelector("#ask p").textContent.includes("Delete")`);
+    await js(`document.querySelector("#no").click()`);
+    await until("finished", state("Start"));
+    assert.equal(await inTab("iconed", "return document.querySelector('#out').textContent"), "");
+  },
+  async "types nothing into another tab when its own is closed"() {
+    await start([`open "${at("closing")}"`, 'wait 3000\ntype "oops"', 'done "gone"']);
+    await until("waiting", `return [...document.querySelectorAll("#log p")].some((p) => p.textContent.startsWith("open") && p.textContent.includes("closing"))`);
+    for (const h of await call("WebDriver:GetWindowHandles")) {
+      await go(h);
+      if ((await js("return location.href")) === at("closing")) { await call("WebDriver:CloseWindow"); break; }
+    }
+    await go(panel);
+    await until("finished", state("Start"));
+    assert.ok(!(await said()).some((l) => /^step: type "oops/.test(l)));
+  },
   async "works in an open tab you hand over"() {
     await js(`document.querySelector("#mine").open = true`);
     await until("listed", `const li = [...document.querySelectorAll("#mine li")].find((l) => /yours/.test(l.textContent)); li?.querySelector("input").click(); return !!li`);
@@ -189,7 +209,7 @@ process.on('exit', () => { fox.kill(); brain.kill(); });
 let failed = 0;
 for (const [name, test] of Object.entries(tests)) {
   const t0 = Date.now();
-  try { await test(); console.log(`ok   ${name} (${Date.now() - t0} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.message}`); await go(panel).catch(() => {}); }
+  try { await test(); console.log(`ok   ${name} (${Date.now() - t0} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.message.slice(0, 80)} ${JSON.stringify((await said().catch(() => [])).slice(-6))}`); await go(panel).catch(() => {}); }
 }
 fox.kill();
 brain.kill();

@@ -57,15 +57,23 @@
       .map((id) => el.getRootNode().getElementById?.(id)?.textContent || "").join(" ");
 
   const LABEL_SKIP = ["script", "style", "noscript", "template", "select", "textarea"];
-  function shownText(el) {
+  // The words in it. `heard` also gathers the names inside that are read out
+  // but not written there: a label on an icon, a tooltip on an empty part.
+  function shownText(el, heard) {
     let out = "";
     const walk = (n) => {
       if (out.length > 400) return;
       if (n.nodeType === 3) out += n.data;
       else if (n.nodeType === 1 && !LABEL_SKIP.includes(n.localName)) {
+        const from = out.length;
         if (n.localName === "img" || n.localName === "area") out += ` ${n.alt || ""} `;
         else if (n.localName === "title" && n.ownerSVGElement) out += ` ${n.textContent} `;
-        for (const c of n.shadowRoot ? n.shadowRoot.childNodes : n.childNodes) walk(c);
+        const slotted = n.localName === "slot" ? n.assignedNodes() : [];
+        for (const c of slotted.length ? slotted : (n.shadowRoot || n).childNodes) walk(c);
+        if (heard && n !== el) {
+          const name = clean(byIds(n, "aria-labelledby")) || clean(n.getAttribute("aria-label")) || (!out.slice(from).trim() && clean(n.getAttribute("title")));
+          if (name) heard.push(name);
+        }
         out += " ";
       }
     };
@@ -78,10 +86,14 @@
   function names(el, role) {
     const field = role === "AXTextField" || role === "AXSearchField" || role === "AXTextArea" || role === "AXComboBox";
     const aria = clean(byIds(el, "aria-labelledby")) || clean(el.getAttribute("aria-label"));
-    const labels = el.labels ? clean([...el.labels].map(shownText).join(" ")) : "";
+    const inside = [];
+    const labels = el.labels ? clean([...el.labels].map((l) => shownText(l, inside)).join(" ")) : "";
     const typed = field || el.localName === "select";
-    const text = typed ? "" : el.localName === "input" ? clean(el.value || el.alt || (el.type === "submit" ? "Submit" : "")) : shownText(el);
-    const [title, ...rest] = [...new Set([aria, labels, text].filter(Boolean))];
+    const text = typed ? "" : el.localName === "input" ? clean(el.value || el.alt || (el.type === "submit" ? "Submit" : "")) : shownText(el, inside);
+    const written = [aria, labels, text].filter(Boolean);
+    // Only what the written names do not already say, so the list stays short.
+    const extra = inside.filter((n) => !written.some((w) => ` ${w} `.toLowerCase().includes(` ${n} `.toLowerCase())));
+    const [title, ...rest] = [...new Set([...written, ...extra])];
     const out = {};
     if (title) out.title = title;
     if (rest.length) out.label = clean(rest.join(" / "));

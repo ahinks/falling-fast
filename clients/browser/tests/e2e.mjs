@@ -30,6 +30,10 @@ const PAGES = {
   covered: `<button onclick="out.textContent='deleted'">Delete everything</button><p id=out></p><p>${"Words. ".repeat(20)}</p><div id=cover hidden style="position:fixed;inset:0"></div><script>setTimeout(()=>cover.hidden=false,1500)</script>`,
   date: `<label>Day <input type=date id=d></label><p>${"Words. ".repeat(20)}</p>`,
   door: `<label>Secret word <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p>`,
+  iconed: `<style>button{width:40px;height:40px}</style><button onclick="out.textContent+='a'"><svg aria-label="Delete" width=20 height=20></svg></button><button onclick="out.textContent+='b'"><span title="Delete"></span>&nbsp;</button><button onclick="out.textContent+='c'"><img alt="Delete"></button><button onclick="out.textContent+='d'"><span aria-labelledby=w></span>&nbsp;</button><span id=w hidden>Delete</span><button style="width:200px"><svg aria-label="Reply" width=20 height=20></svg>Reply</button><p id=out></p><p>${"Words. ".repeat(20)}</p>`,
+  greets: `<p>${"Words. ".repeat(20)}</p><button>Fine</button><script>alert("Welcome!")</script>`,
+  draft: `<textarea aria-label=Draft autofocus></textarea><p>${"Words. ".repeat(20)}</p>`,
+  sized: `<button onclick="window.open('/map', 'x', 'width=400,height=300')">Details</button><p>${"Words. ".repeat(20)}</p>`,
   numbers: `<body style="margin:0"><input autocomplete="billing cc-number" value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0">`,
   shadowed: `<body style="margin:0"><div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML='<input autocomplete=cc-number value=4111111111111111 style="width:500px;height:100px;font-size:40px;border:0">'</script>`,
   wrapped: `<body style="margin:0"><div onclick="" style="width:600px;height:300px"><input autocomplete=cc-number value="4111111111111111" style="width:500px;height:100px;font-size:40px;border:0"></div>`,
@@ -97,7 +101,7 @@ const ctx = await chromium.launchPersistentContext(profile, { ...(process.env.BR
 ctx.on("dialog", () => {}); // left open: without this Playwright answers them itself
 const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const id = new URL(worker.url()).host;
-const you = ctx.pages()[0];
+let you = ctx.pages()[0];
 await you.goto(at("yours"));
 const panel = await ctx.newPage();
 await panel.goto(`chrome-extension://${id}/panel.html`);
@@ -209,6 +213,94 @@ const tests = {
     await start([`open "${at("shut")}"`, 'press tab\ntype "oops"', 'done "tried"']);
     await finished();
     assert.match(JSON.stringify(logged().filter((e) => e.context).slice(-1)), /secure_field|only the user/);
+  },
+  async "asks before an icon button, however it is named"() {
+    for (const n of [1, 2, 3, 4]) {
+      await start([`open "${at("iconed")}"`, `press #${n}`, 'done "tried"']);
+      assert.match(await answer(false), /Delete/, `button ${n}`);
+      await finished();
+      assert.equal(await ctx.pages().at(-1).textContent("#out"), "", `button ${n}`);
+    }
+    // A name that was right stays as it was.
+    assert.match(logged().filter((e) => "context" in e).at(-1).context, /#5 button "Reply"(?! *\()/);
+  },
+  async "answers a box a page shows while it loads"() {
+    await start([`open "${at("greets")}"`, "press #1", 'done "greeted"']);
+    await finished();
+    assert.match((await said()).at(-1), /^done: greeted/);
+  },
+  async "does not hang on a tab of yours that shows a box, and works after it"() {
+    await you.goto(at("draft"));
+    await handOver("draft");
+    const box = new Promise((r) => you.once("dialog", r));
+    await you.evaluate(() => setTimeout(() => alert("Still there?"), 0));
+    const dialog = await box;
+    // Its first look waits for the page in vain, so the task starts late and is over at once.
+    writeFileSync(scriptFile, 'say "Please close the box."\n');
+    await panel.evaluate(() => { document.querySelector("#text").value = "look at this"; document.querySelector("#composer").requestSubmit(); });
+    await until("answered", async () => (await said()).some((l) => l.startsWith("done: Please close the box")), 25000);
+    assert.ok((await said()).some((l) => /^error: The page in its tab does not answer/.test(l)));
+    await dialog.accept();
+    await start([`open "${at("prices")}"`, 'done "on again"']);
+    await finished();
+    assert.match((await said()).at(-1), /^done: on again/);
+    await panel.evaluate(() => [...document.querySelectorAll("#tabs button")].find((b) => b.textContent === "Take back")?.click());
+    await you.goto(at("yours"));
+  },
+  async "types nothing into another tab when its own is closed"() {
+    await you.goto(at("draft"));
+    await handOver("draft");
+    for (const handedCloses of [false, true]) {
+      // Its own tab goes while a handed one is left, then the handed one while its own is left.
+      await start([`open "${at("form")}"`, handedCloses ? "focus #5" : "focus #1", 'wait 2500\ntype "meant for the tab that went"\npress return', 'done "gone"']);
+      await until("waiting", async () => (await said()).some((l) => l.startsWith(handedCloses ? "step: focus #5" : "step: focus #1")));
+      const spare = handedCloses ? await ctx.newPage() : null;
+      if (handedCloses) await you.close();
+      else await (await page("form")).close();
+      await finished();
+      if (handedCloses) { assert.equal(await (await page("form")).inputValue("#a"), ""); you = spare; await you.goto(at("yours")); }
+      else assert.equal(await you.inputValue("textarea"), "");
+    }
+  },
+  async "gives your window back from one a page opens"() {
+    // Headless keeps every window "focused", so what it asks the browser for is what can be seen.
+    const yours = await worker.evaluate(async () => {
+      const update = chrome.windows.update.bind(chrome.windows);
+      globalThis.fronted = [];
+      chrome.windows.update = (id, o) => (o.focused && fronted.push(id), update(id, o));
+      return (await chrome.windows.getLastFocused()).id;
+    });
+    await start([`open "${at("sized")}"`, "press #1", "wait 500", 'done "opened"']);
+    await finished();
+    await page("map");
+    assert.deepEqual(await worker.evaluate(() => fronted), [yours]);
+  },
+  async "says so and works on after the browser restarts the extension mid-task"() {
+    await start([`open "${at("form")}"`, 'wait 4000\ntype #1 "Ada"', 'done "first"']);
+    await until("waiting", async () => (await said()).some((l) => l.startsWith("step: open")));
+    const cdp = await ctx.newCDPSession(you);
+    await cdp.send("ServiceWorker.enable");
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    await cdp.detach();
+    // The panel loads itself again as its connection drops.
+    await until("told", () => said().then((l) => l.some((x) => /^error: The browser restarted the extension/.test(x)), () => false));
+    await start(['type #1 "Grace"\nwait 500', 'done "second"']);
+    await finished();
+    assert.equal(await (await page("form")).inputValue("#a"), "Grace");
+  },
+  async "says so and works on after Falling Fast restarts mid-task"() {
+    await start([`open "${at("form")}"`, 'wait 4000\ntype #1 "Ada"', 'done "first"']);
+    await until("waiting", async () => (await said()).some((l) => l.startsWith("step: open")));
+    const gone = new Promise((r) => brain.once("exit", r));
+    brain.kill("SIGKILL");
+    await gone;
+    await finished();
+    assert.equal((await said()).at(-1), "error: Falling Fast closed, so the task stopped.");
+    brain = startBrain();
+    brain.stderr.on("data", (d) => (brainLog += d));
+    await start(['type #1 "Grace"\nwait 500', 'done "second"']);
+    await finished();
+    assert.equal(await (await page("form")).inputValue("#a"), "Grace");
   },
   async "works in a tab behind yours while you type"() {
     await you.focus("#notes");
