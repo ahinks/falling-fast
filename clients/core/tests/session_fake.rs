@@ -1508,6 +1508,10 @@ impl Input for OffTargetInput {
     fn release_all(&mut self) -> Result<Vec<String>, String> {
         self.inner.release_all()
     }
+
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.inner.let_go()
+    }
 }
 
 fn off_target_session(client: &str, mode: Mode, error: &'static str) -> (Client<MemTransport>, Brain, FakeHandles) {

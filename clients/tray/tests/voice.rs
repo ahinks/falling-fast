@@ -322,6 +322,9 @@ impl fallingfast_client_core::backend::Input for SendInput {
     ) -> Result<&'static str, String> {
         Ok("test")
     }
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
 }
 
 fn own() -> (Box<dyn Accessibility>, Box<dyn ProcessProbe>) {

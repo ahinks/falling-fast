@@ -1165,6 +1165,11 @@ impl Input for DeskInput {
         Ok("pid-events")
     }
 
+    /// Posted messages hold nothing down.
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
     fn open(&mut self, name: &str) -> Result<String, String> {
         self.desk.open(name)
     }

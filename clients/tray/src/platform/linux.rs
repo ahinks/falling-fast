@@ -621,6 +621,10 @@ impl Input for PortalDrive {
             .as_mut()
             .map_or(Ok(Vec::new()), |r| r.release_all())
     }
+
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        lock(&self.0.remote).as_mut().map_or(Ok(Vec::new()), |r| r.let_go())
+    }
 }
 
 pub fn apps() -> Result<Vec<App>, String> {
@@ -713,6 +717,9 @@ mod tests {
         fn post(&mut self, _e: &[PlannedEvent], _m: Mode, _t: Option<TargetBinding>) -> Result<&'static str, String> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok("hid-events")
+        }
+        fn let_go(&mut self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
         }
     }
 

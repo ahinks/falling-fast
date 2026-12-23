@@ -270,6 +270,9 @@ impl Input for Recorder {
         self.released.lock().expect("released").push(names.clone());
         Ok(names)
     }
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.release_all()
+    }
 }
 
 // ------------------------------------------------------------------ the tray

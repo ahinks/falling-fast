@@ -393,7 +393,7 @@ pub fn drive(
             if !gaps[i] {
                 sleep(ms);
             } else if let Err(e) = pause(ms, held) {
-                let release = release_records(held, screen, layout);
+                let release = let_go_records(held, screen, layout);
                 held.clear();
                 if !release.is_empty() {
                     send(&release);
@@ -426,7 +426,7 @@ pub fn drive(
         }
         if sent < batch.len() {
             let mut release = dangling;
-            release.extend(release_records(held, screen, layout));
+            release.extend(let_go_records(held, screen, layout));
             held.clear();
             if !release.is_empty() {
                 send(&release);

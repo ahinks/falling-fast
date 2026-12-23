@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use fallingfast_client_core::backend::Input;
+use fallingfast_client_core::backend::{Input, STOPPED};
 use fallingfast_client_core::plan::{Held, PlannedEvent};
 use fallingfast_client_core::privacy::TargetBinding;
 use fallingfast_client_core::protocol::Mode;
@@ -212,7 +212,12 @@ fn layout_fn(layout: HKL) -> impl Fn(char) -> Option<i16> {
 }
 
 impl WinInput {
-    fn drive(&mut self, events: &[PlannedEvent], target: Option<TargetBinding>) -> Result<&'static str, String> {
+    fn drive(
+        &mut self,
+        events: &[PlannedEvent],
+        target: Option<TargetBinding>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<&'static str, String> {
         // SAFETY: GetAsyncKeyState only reads key state.
         keys::modifier_guard(
             &|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0,
@@ -268,6 +273,9 @@ impl WinInput {
             &mut |ms| std::thread::sleep(Duration::from_millis(ms)),
             &mut |ms, held| {
                 std::thread::sleep(Duration::from_millis(ms));
+                if !go_on() {
+                    return Err(STOPPED.into());
+                }
                 watch.check(held)
             },
         );
@@ -288,9 +296,22 @@ impl Input for WinInput {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
+        self.post_while(events, mode, target, &|| true)
+    }
+
+    fn post_while(
+        &mut self,
+        events: &[PlannedEvent],
+        mode: Mode,
+        target: Option<TargetBinding>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<&'static str, String> {
+        if !go_on() {
+            return Err(STOPPED.into());
+        }
         match mode {
             Mode::Background => background(events, target.ok_or("no_target_app")?),
-            Mode::Drive => self.drive(events, target),
+            Mode::Drive => self.drive(events, target, go_on),
             Mode::DryRun | Mode::Guide | Mode::Browser => Err("bad_command: nothing is posted in this mode".into()),
         }
     }

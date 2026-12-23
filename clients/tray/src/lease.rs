@@ -150,6 +150,17 @@ impl LeasedInput {
     fn owns(&self, os: &OsInput) -> bool {
         os.owner == Some(Holder::Assistant(self.id))
     }
+
+    /// Lets go of what it holds, with or without a grant now.
+    fn free(&self, how: fn(&mut dyn Input) -> Result<Vec<String>, String>) -> Result<Vec<String>, String> {
+        let mut os = self.inner();
+        if !self.owns(&os) {
+            return Ok(Vec::new());
+        }
+        let released = how(os.backend.as_mut())?;
+        os.owner = None;
+        Ok(released)
+    }
 }
 
 /// How much text goes out between two looks at the lease.
@@ -188,8 +199,9 @@ impl Input for LeasedInput {
 
     /// The lease is checked, not held, while posting: a stop during a post
     /// refuses the next one, as Esc twice does in core. Long text goes out in
-    /// pieces, so a stop also ends it part way; not on Windows, whose backend
-    /// stops at any key of the person's and must watch the whole text for it.
+    /// pieces, so a stop also ends it part way. On Windows it stays whole,
+    /// since that backend must watch all of it for a key of the person's: it
+    /// asks for the lease itself, between characters.
     fn post(
         &mut self,
         events: &[PlannedEvent],
@@ -197,16 +209,16 @@ impl Input for LeasedInput {
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
         let mut via = Ok("");
+        // A poisoned lease refuses: no grant can be trusted.
+        let granted = || self.lease.lock().is_ok_and(|l| l.allows(self.id, mode, target));
         let whole = || vec![events.to_vec()];
         for piece in if cfg!(windows) { whole() } else { pieces(events) } {
-            // A poisoned lease refuses: no grant can be trusted.
-            let granted = self.lease.lock().is_ok_and(|l| l.allows(self.id, mode, target));
-            if !granted {
+            if !granted() {
                 return Err(REFUSED.into());
             }
             let mut os = self.inner();
             os.owner = Some(Holder::Assistant(self.id));
-            via = os.backend.post(&piece, mode, target);
+            via = os.backend.post_while(&piece, mode, target, &granted);
             if via.is_err() {
                 break;
             }
@@ -219,15 +231,12 @@ impl Input for LeasedInput {
         if self.owns(&os) { os.backend.held() } else { Vec::new() }
     }
 
-    /// Lets go of what it holds, with or without a grant now.
     fn release_all(&mut self) -> Result<Vec<String>, String> {
-        let mut os = self.inner();
-        if !self.owns(&os) {
-            return Ok(Vec::new());
-        }
-        let released = os.backend.release_all()?;
-        os.owner = None;
-        Ok(released)
+        self.free(|b| b.release_all())
+    }
+
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.free(|b| b.let_go())
     }
 }
 
@@ -297,6 +306,8 @@ mod tests {
     struct Seen {
         posted: usize,
         held: Held,
+        /// Where a dragged item went back to.
+        back: Vec<PlannedEvent>,
     }
 
     /// A stand-in OS input backend that can cross threads (core's fake
@@ -343,10 +354,90 @@ mod tests {
             seen.held.clear();
             Ok(names)
         }
+        fn let_go(&mut self) -> Result<Vec<String>, String> {
+            let back = self.seen().held.let_go_events();
+            self.seen().back.extend(back);
+            self.release_all()
+        }
     }
 
     fn key_down(key: &str) -> Vec<PlannedEvent> {
         vec![PlannedEvent::KeyDown { key: key.into() }]
+    }
+
+    /// The tray's whole stack in Drive: a stop mid-drag puts the item back
+    /// where it was picked up; a `release all` line drops it where it is.
+    #[test]
+    fn a_stop_mid_drag_reaches_the_device_through_every_wrapper() {
+        use crate::platform::{ByMode, NoInput};
+        use crate::takeover::{Pointer, Tracked};
+        let os = Recorder::default();
+        let by_mode = ByMode {
+            drive: Some(Box::new(os.clone())),
+            other: Box::new(NoInput),
+        };
+        let device = shared_input(Box::new(Tracked::new(Box::new(by_mode), Arc::new(Pointer::default()))));
+        let lease = Arc::new(Mutex::new(Lease::new()));
+        lease.lock().unwrap().request(FIRST, Mode::Drive, None);
+        let mut input = LeasedInput::new(device, lease.clone(), FIRST);
+        let at = |x: f64| PlannedEvent::MouseMove { x, y: 5.0 };
+        let down = PlannedEvent::MouseDown { button: Button::Left };
+        let up = PlannedEvent::MouseUp { button: Button::Left };
+        let drag = [at(10.0), down, at(90.0)];
+        assert!(input.post(&drag, Mode::Drive, None).is_ok());
+        lease.lock().unwrap().stop_all();
+        assert_eq!(input.let_go().map(|n| n.len()), Ok(1));
+        assert_eq!(os.seen().back, [at(10.0), up]);
+        os.seen().back.clear();
+        lease.lock().unwrap().request(FIRST, Mode::Drive, None);
+        assert!(input.post(&drag, Mode::Drive, None).is_ok());
+        assert_eq!(input.release_all().map(|n| n.len()), Ok(1));
+        assert!(os.seen().back.is_empty());
+    }
+
+    /// A backend that types the whole text itself, as on Windows, asks for
+    /// the lease between characters.
+    #[test]
+    fn a_stop_reaches_a_backend_that_is_still_typing() {
+        struct Slow(Arc<Mutex<Lease>>);
+        impl Input for Slow {
+            fn name(&self) -> &'static str {
+                "slow"
+            }
+            fn post(&mut self, _: &[PlannedEvent], _: Mode, _: Option<TargetBinding>) -> Result<&'static str, String> {
+                unreachable!("asked with a way to stop")
+            }
+            fn post_while(
+                &mut self,
+                _: &[PlannedEvent],
+                _: Mode,
+                _: Option<TargetBinding>,
+                go_on: &dyn Fn() -> bool,
+            ) -> Result<&'static str, String> {
+                assert!(go_on());
+                self.0.lock().unwrap().stop_all();
+                if go_on() {
+                    Ok("typed it all")
+                } else {
+                    Err("stopped".into())
+                }
+            }
+            fn let_go(&mut self) -> Result<Vec<String>, String> {
+                Ok(Vec::new())
+            }
+        }
+        use crate::platform::{ByMode, NoInput};
+        use crate::takeover::{Pointer, Tracked};
+        let lease = Arc::new(Mutex::new(Lease::new()));
+        lease.lock().unwrap().request(FIRST, Mode::Drive, None);
+        let by_mode = ByMode {
+            drive: Some(Box::new(Slow(lease.clone()))),
+            other: Box::new(NoInput),
+        };
+        let device = shared_input(Box::new(Tracked::new(Box::new(by_mode), Arc::new(Pointer::default()))));
+        let mut input = LeasedInput::new(device, lease, FIRST);
+        let text = [PlannedEvent::Unicode { text: "hello".into() }];
+        assert_eq!(input.post(&text, Mode::Drive, None), Err("stopped".into()));
     }
 
     /// Text typed into a backend during which the user presses the stop key.
@@ -372,7 +463,7 @@ mod tests {
         fn held(&self) -> Vec<String> {
             Vec::new()
         }
-        fn release_all(&mut self) -> Result<Vec<String>, String> {
+        fn let_go(&mut self) -> Result<Vec<String>, String> {
             Ok(Vec::new())
         }
     }

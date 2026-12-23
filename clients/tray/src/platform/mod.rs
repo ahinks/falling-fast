@@ -189,10 +189,19 @@ impl Input for ByMode {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
+        self.post_while(events, mode, target, &|| true)
+    }
+    fn post_while(
+        &mut self,
+        events: &[PlannedEvent],
+        mode: Mode,
+        target: Option<TargetBinding>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<&'static str, String> {
         match (mode, &mut self.drive) {
-            (Mode::Drive, Some(drive)) => drive.post(events, mode, target),
+            (Mode::Drive, Some(drive)) => drive.post_while(events, mode, target, go_on),
             (Mode::Drive, None) => Err(DRIVE_LOCKED.into()),
-            _ => self.other.post(events, mode, target),
+            _ => self.other.post_while(events, mode, target, go_on),
         }
     }
     fn held(&self) -> Vec<String> {
@@ -200,6 +209,9 @@ impl Input for ByMode {
     }
     fn release_all(&mut self) -> Result<Vec<String>, String> {
         self.drive.as_mut().map_or(Ok(Vec::new()), |d| d.release_all())
+    }
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.drive.as_mut().map_or(Ok(Vec::new()), |d| d.let_go())
     }
 }
 
@@ -215,6 +227,9 @@ impl Input for NoInput {
     }
     fn post(&mut self, _e: &[PlannedEvent], _m: Mode, _t: Option<TargetBinding>) -> Result<&'static str, String> {
         Err("bad_command: this app posts no input here".into())
+    }
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
     }
 }
 
@@ -667,6 +682,9 @@ mod tests {
         }
         fn post(&mut self, _e: &[PlannedEvent], _m: Mode, _t: Option<TargetBinding>) -> Result<&'static str, String> {
             Ok(self.0)
+        }
+        fn let_go(&mut self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
         }
     }
 

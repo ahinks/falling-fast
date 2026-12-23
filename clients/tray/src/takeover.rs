@@ -158,7 +158,17 @@ impl Input for Tracked {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
-        let via = self.inner.post(events, mode, target)?;
+        self.post_while(events, mode, target, &|| true)
+    }
+
+    fn post_while(
+        &mut self,
+        events: &[PlannedEvent],
+        mode: Mode,
+        target: Option<TargetBinding>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<&'static str, String> {
+        let via = self.inner.post_while(events, mode, target, go_on)?;
         let last_move = events.iter().rev().find_map(|e| match e {
             PlannedEvent::MouseMove { x, y } => Some((*x, *y)),
             _ => None,
@@ -180,6 +190,11 @@ impl Input for Tracked {
     fn release_all(&mut self) -> Result<Vec<String>, String> {
         self.pointer.forget();
         self.inner.release_all()
+    }
+
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.pointer.forget();
+        self.inner.let_go()
     }
 }
 
@@ -226,6 +241,9 @@ mod tests {
         }
         fn post(&mut self, _e: &[PlannedEvent], _m: Mode, _t: Option<TargetBinding>) -> Result<&'static str, String> {
             Ok("hid-events")
+        }
+        fn let_go(&mut self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
         }
     }
 

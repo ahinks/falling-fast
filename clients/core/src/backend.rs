@@ -74,6 +74,9 @@ pub trait Accessibility {
     }
 }
 
+/// What `Input::post_while` answers when it was told not to go on.
+pub const STOPPED: &str = "interrupted: stopped";
+
 pub trait Input {
     /// `input_backend` in session.create.
     fn name(&self) -> &'static str;
@@ -85,6 +88,21 @@ pub trait Input {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String>;
+    /// `post`, given up part way through once `go_on` says no (the user
+    /// stopped the task). A backend that types for seconds asks it between
+    /// characters; here it is asked once, before anything goes out.
+    fn post_while(
+        &mut self,
+        events: &[PlannedEvent],
+        mode: Mode,
+        target: Option<TargetBinding>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<&'static str, String> {
+        if !go_on() {
+            return Err(STOPPED.into());
+        }
+        self.post(events, mode, target)
+    }
     /// Keys and buttons the agent holds down now (`plan::Held::names`). A
     /// backend that posts system input tracks them, leaves them out of its
     /// "user holds a modifier" check, and lets go of them in `release_all`.
@@ -101,10 +119,8 @@ pub trait Input {
     /// Let go as a stop does (Esc twice, takeover, a failed post, exit): a
     /// held mouse button first goes back to where it went down
     /// (`Held::let_go_events`), so the control it was dragged onto does not
-    /// fire. Backends that hold a button override it.
-    fn let_go(&mut self) -> Result<Vec<String>, String> {
-        self.release_all()
-    }
+    /// fire. No default: a wrapper that forgot it would drop what is dragged.
+    fn let_go(&mut self) -> Result<Vec<String>, String>;
     /// Start the app of that name, or bring its window to the front; returns
     /// its name. Only a desktop of the assistant's own has it. Errors the
     /// planner can work around: `open_not_found`, `open_in_use` (it runs on

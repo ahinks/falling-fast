@@ -99,6 +99,9 @@ impl Input for ElementsOnly {
             Mode::DryRun | Mode::Guide | Mode::Browser => Err("bad_command: this mode posts nothing".into()),
         }
     }
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// A system input device Drive posts through: XTest (X11) or the
@@ -166,7 +169,7 @@ impl<H: Hid> Input for HidInput<H> {
         self.hid.check(&self.held)?;
         if let Err(e) = self.send_all(events) {
             // Part way through: nothing stays down.
-            let _ = self.release_all();
+            let _ = self.let_go();
             return Err(e);
         }
         Ok("hid-events")
@@ -177,11 +180,21 @@ impl<H: Hid> Input for HidInput<H> {
     }
 
     fn release_all(&mut self) -> Result<Vec<String>, String> {
+        self.release_with(Held::release_events)
+    }
+
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.release_with(Held::let_go_events)
+    }
+}
+
+impl<H: Hid> HidInput<H> {
+    fn release_with(&mut self, events_for: fn(&Held) -> Vec<PlannedEvent>) -> Result<Vec<String>, String> {
         if self.held.is_empty() {
             return Ok(Vec::new());
         }
         let names = self.held.names();
-        let releases = self.held.release_events();
+        let releases = events_for(&self.held);
         self.held.clear();
         let mut failed = None;
         // Each one is tried, so one that fails does not keep the rest down.
@@ -420,5 +433,24 @@ mod tests {
         let r = i.post(&[PlannedEvent::MouseMove { x: 1.0, y: 1.0 }], Mode::Background, None);
         assert_eq!(r, Err(BACKGROUND_REFUSAL.into()));
         assert!(i.post(&[], Mode::Guide, None).is_err());
+    }
+
+    #[test]
+    fn a_stop_mid_drag_puts_the_item_back() {
+        let mut input = HidInput::with(Recording::default());
+        let at = |x: f64| PlannedEvent::MouseMove { x, y: 5.0 };
+        let button = fallingfast_client_core::lines::Button::Left;
+        let drag = [at(10.0), PlannedEvent::MouseDown { button }, at(90.0)];
+        input.post(&drag, Mode::Drive, None).unwrap();
+        let sent = input.hid.sent.len();
+        input.let_go().unwrap();
+        let back = ops(&[at(10.0), PlannedEvent::MouseUp { button }]).unwrap();
+        assert_eq!(input.hid.sent[sent..], back);
+        assert!(input.held().is_empty());
+        // A `release all` line ends the drag where the pointer is.
+        input.post(&drag, Mode::Drive, None).unwrap();
+        let sent = input.hid.sent.len();
+        input.release_all().unwrap();
+        assert_eq!(input.hid.sent[sent..], back[1..]);
     }
 }
