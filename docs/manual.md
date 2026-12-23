@@ -84,7 +84,7 @@ The engine is [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with its 3.3M
 
 In the tray, pick **Background** and turn on **Own desktop**. The assistant then opens apps on a separate desktop that you do not see. Your pointer, your focus and your windows are not touched, and nothing of your screen is captured. The popover shows a small live picture of it; click the picture for a large one.
 
-Linux needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed xorg-server-xvfb openbox`). Windows needs nothing installed. Up to three assistants can work at once, each on its own desktop.
+Linux needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed xorg-server-xvfb openbox`). On KDE Plasma it also works without them: it then uses a second, hidden KWin with Xwayland. Windows needs nothing installed. Up to three assistants can work at once, each on its own desktop.
 
 | Good to know | |
 |---|---|
@@ -92,6 +92,8 @@ Linux needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed 
 | **Turning it off closes its apps** | Work that was not saved there is lost. Closing the assistant or quitting Falling Fast does the same |
 | **Some apps allow one copy** | A browser, an Electron app or LibreOffice that is open on your desktop cannot open there too. It says so. For websites use **Browser** |
 | **Not yet** | Hardware graphics |
+
+The hidden KWin runs apps that need Wayland too. It is experimental: tested in a virtual machine, not yet on a real Plasma desktop. It needs a graphics device, and older X11 apps on it take accented text only into a listed field. With `xorg-server-xvfb` and `openbox` installed those are used instead. `FALLINGFAST_OWN_DESKTOP=kwin` or `xvfb` picks one.
 
 On Windows it can do less:
 
