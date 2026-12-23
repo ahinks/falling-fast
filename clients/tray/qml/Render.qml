@@ -276,6 +276,19 @@ Window {
                         message: "Ollama could not download the model: connection reset"
                     }
                 },
+                browser: {
+                    working: false,
+                    error: "The browser could not be set up: there is no room on the disk.",
+                    steps: [
+                        {
+                            browser: "Edge",
+                            page: "edge://extensions",
+                            press: "turn on Developer mode, press Load unpacked",
+                            pick: "C:\\Program Data\\FallingFast\\browser\\extension\\chrome",
+                            open: "file:///C:/extension/chrome"
+                        }
+                    ]
+                },
                 mcp: {
                     on: true,
                     starting: false,
