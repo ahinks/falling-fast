@@ -168,10 +168,12 @@ not ask for, as for a task from MCP. A client that grants input per request
 `find`, for apps: the client answers `find "words"` as the browser extension
 does. It looks through the elements of the app it is bound to, those scrolled
 out of sight included and secret fields left out, scrolls the first place that
-says the words into view without a press or a change of focus, and reports
+says the words into view, and reports
 `observed.found` (how many places) and `observed.place` (which one is shown).
 The same words again go to the next place. `words_not_found`: none says them.
-`cannot_scroll_to`: the app does not scroll to an item when asked.
+`cannot_scroll_to`: the app does not scroll to an item when asked. It never
+presses anything. On the assistant's own desktop, and where it may take the
+mouse and keyboard, it may move the focus or turn the wheel to get there.
 
 `screen.look`, for watches: the brain sends `screen.look` (`{}`) about every
 15 s while a watch is on, to the session that asked. Capture once and send it

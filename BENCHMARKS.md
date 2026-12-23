@@ -45,6 +45,18 @@ Falling Fast's own numbers, on an Intel(R) Xeon(R) Processor @ 2.30GHz, 4 thread
 
 Rerun: `uv run --no-project scripts/dexter_here.py`. Raw: [`pointer/dexter-cpu-busy.json`](benchmarks/pointer/dexter-cpu-busy.json), [`pointer/dexter-cpu-alone.json`](benchmarks/pointer/dexter-cpu-alone.json).
 
+### Tried and left out: a small text model that picks from the list
+
+It would be faster than looking at the picture, but it presses the wrong thing too often. 150 hard steps on 14 made up screens: 90 name a control on the list, and 60 name none or more than one, where the right thing is to press nothing.
+
+| Model | Right, of 90 | Rightly pressed nothing, of 60 | Wrong presses | Median time |
+|---|---:|---:|---:|---:|
+| Qwen3 0.6B | 0 | 59 | **1** | 0.22 s |
+| Qwen3 1.7B | 6 | 18 | **107** | 0.50 s |
+| Qwen3 4B | 32 | 25 | **83** | 0.89 s |
+
+So Dexter, which sees the picture, stays the local pointer. Raw: [`pointer/text-models.json`](benchmarks/pointer/text-models.json).
+
 ## Handing a browser task over
 
 Falling Fast's own numbers. A big model such as the one in Claude Code can do a browser task itself, step by step, or hand it over with the [skill](skills/falling-fast/SKILL.md). Handed over, it reads one call and one answer: **113 tokens a task instead of 4,983**. The skill and the list of tools add 2,712 once for the whole session, so with them 21 tasks are 5,090 tokens instead of 104,639, **95% less**. The small or local model does the reading instead.

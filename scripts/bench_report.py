@@ -464,6 +464,7 @@ def dexter_table(runs_dir: Path) -> list[str]:
     """How well Dexter-1 points on a processor, by itself and the way the app uses it."""
     app, alone = (json.loads((runs_dir / f"pointer/dexter-cpu-{n}.json").read_text("utf-8")) for n in ("busy", "alone"))
     asked = [r["seconds"] for r in app["rows"] if r["status"] != "listed"]
+    text = json.loads((runs_dir / "pointer/text-models.json").read_text("utf-8"))
 
     def pages(run: dict) -> dict[str, list[bool]]:
         out: dict[str, list[bool]] = {}
@@ -496,6 +497,22 @@ def dexter_table(runs_dir: Path) -> list[str]:
         "Rerun: `uv run --no-project scripts/dexter_here.py`. Raw: "
         "[`pointer/dexter-cpu-busy.json`](benchmarks/pointer/dexter-cpu-busy.json), "
         "[`pointer/dexter-cpu-alone.json`](benchmarks/pointer/dexter-cpu-alone.json).",
+        "",
+        "### Tried and left out: a small text model that picks from the list",
+        "",
+        "It would be faster than looking at the picture, but it presses the wrong thing too often. "
+        f"{text['of']} hard steps on 14 made up screens: {text['answerable']} name a control on the list, and "
+        f"{text['traps']} name none or more than one, where the right thing is to press nothing.",
+        "",
+        f"| Model | Right, of {text['answerable']} | Rightly pressed nothing, of {text['traps']} | Wrong presses | Median time |",
+        "|---|---:|---:|---:|---:|",
+        *(
+            f"| {m['name']} | {m['right']} | {m['left_alone']} | **{m['wrong_presses']}** | {m['median_seconds']:.2f} s |"
+            for m in text["models"]
+        ),
+        "",
+        "So Dexter, which sees the picture, stays the local pointer. "
+        "Raw: [`pointer/text-models.json`](benchmarks/pointer/text-models.json).",
     ]
 
 
