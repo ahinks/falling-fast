@@ -181,7 +181,10 @@ def test_app_and_terminal_ready_offer_both(monkeypatch, capsys, tmp_path):
     assert "Try a request in FallingFast.app" in line and "From this terminal: fallingfast run --text" in line
 
 
-def test_all_good_line():
+def test_all_good_line(monkeypatch):
+    monkeypatch.setattr(cli, "_on_linux", lambda: True)
+    assert "app menu" in cli.all_good_line(False, True)
+    monkeypatch.setattr(cli, "_on_linux", lambda: False)
     assert cli.all_good_line(False, True).startswith("All good. Try a safe dry run: fallingfast run")
     assert "fallingfast run" not in cli.all_good_line(True, False)
     assert cli.all_good_line(True, True).endswith(cli.CLI_TRY)

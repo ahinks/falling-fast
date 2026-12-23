@@ -341,7 +341,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     import httpx
 
     out = []
-    # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this Mac's localhost.
+    # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this computer's localhost.
     async with (
         httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
         httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
@@ -490,6 +490,14 @@ PERM_PANES = {
 }
 
 
+def _on_mac() -> bool:
+    return sys.platform == "darwin"
+
+
+def _on_linux() -> bool:
+    return sys.platform.startswith("linux")
+
+
 def _host_app() -> str:
     """Plain name of the app that owns this terminal's permissions."""
     term = os.environ.get("TERM_PROGRAM", "")
@@ -534,6 +542,8 @@ def all_good_line(has_app: bool, terminal_ready: bool) -> str:
     terminal's grants are notes, not fixes, so `fallingfast run` is suggested only
     when this terminal has them: otherwise it fails here and sends people
     back to granting the terminal."""
+    if _on_linux():
+        return "All good. Open Falling Fast from the app menu, tap Ctrl+Space and type a request."
     if not has_app:
         return f"All good. Try a safe dry run: {CLI_TRY}"
     line = "All good. Try a request in FallingFast.app: hold the talk shortcut, or click its menu bar icon and type."
@@ -578,6 +588,12 @@ def _model_fixes(
             "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
             "For an offline demo run fallingfast run --provider fake:demo --text hi"
         )
+    elif not usable and _on_linux():
+        fixes.append(
+            "No model is reachable from this terminal. Using the tray app? Pick a model and paste its key in its "
+            "Settings; it keeps the key in your keyring and hands it only to the brain it starts. For a brain you "
+            "start here: export OPENROUTER_API_KEY=... (one key, many models) or start Ollama (ollama serve)."
+        )
     elif not usable:
         fixes.append(
             "No model is reachable: no API key in the environment and no local server running. Pick one: "
@@ -620,7 +636,7 @@ def _model_fixes(
         fixes.append(
             f"FallingFast.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
             f"every request in the app fails. Paste the key in Falling Fast > Settings > Models, or pick "
-            "Local there to use Ollama on this Mac with no key."
+            "Local there to use Ollama on this computer with no key."
         )
 
 
@@ -705,22 +721,22 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
         if missing:
             fix = (
                 f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
-                "the voice on this Mac with a local Whisper server: --stt whisper-local (README: Voice that stays on your Mac)."
+                "the voice on this computer with a local Whisper server: --stt whisper-local (docs/manual.md: Voice that stays on your computer)."
             )
         return line, fix
     base = cfg.base_url_unchecked(LOCAL_VENDOR)
     status = asyncio.run((probe or probe_local)(base))
-    line = f"{cfg.stt}, audio stays on this Mac: {status}{lang}"
+    line = f"{cfg.stt}, audio stays on this computer: {status}{lang}"
     if status.startswith("answers"):
         return line, None
     if status.startswith("REFUSED"):
         return line, (
-            f"The local speech-to-text URL is not on this Mac ({base}). Set "
+            f"The local speech-to-text URL is not on this computer ({base}). Set "
             "FALLINGFAST_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:8178/v1."
         )
     return line, (
-        f"Voice is set to stay on this Mac, but no local Whisper server answers at {base}. "
-        f"Start one (README: Voice that stays on your Mac): {LOCAL_STT_START}"
+        f"Voice is set to stay on this computer, but no local Whisper server answers at {base}. "
+        f"Start one (docs/manual.md: Voice that stays on your computer): {LOCAL_STT_START}"
     )
 
 
@@ -802,19 +818,17 @@ def cmd_pointer_time(args) -> int:
     return 0
 
 
-def cmd_doctor(args) -> int:
-    cfg = _config_from_args(args)
-    print(f"fallingfast {__version__} doctor\n")
-    print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for fallingfast run here):")
-    perms = _perm_checks()
-    for name, status, why in perms:
-        print_report(why, first=f"  {name:<17} {status:<14} ", rest=" " * 32)
-    app_lines, app_fixes, has_app = ([], [], False) if sys.platform != "darwin" else app_status.check()
-    if app_lines:
-        print()
-        for line in app_lines:
-            lead = line[: len(line) - len(line.lstrip())]
-            print_report(line.lstrip(), first=lead, rest=lead + "    ")
+def linux_desktop_line(env) -> str:
+    """What the app has to work with here. It asks for the screen itself."""
+    session = {"wayland": "Wayland", "x11": "X11"}.get(env.get("XDG_SESSION_TYPE", ""), "none found from this terminal")
+    desktop = env.get("XDG_CURRENT_DESKTOP") or "unknown desktop"
+    return (
+        f"Desktop session: {session} ({desktop}). The screen, mouse and keyboard belong to the app: open Falling Fast "
+        "from the app menu, and it asks for what it needs."
+    )
+
+
+def print_displays() -> None:
     try:
         from .capture.displays import cursor_position, list_displays
 
@@ -829,6 +843,27 @@ def cmd_doctor(args) -> int:
         print(f"  cursor at ({cx:.0f},{cy:.0f})")
     except Exception as exc:
         print(f"\nDisplays: error {exc}")
+
+
+def cmd_doctor(args) -> int:
+    cfg = _config_from_args(args)
+    print(f"fallingfast {__version__} doctor\n")
+    perms: list[tuple[str, str, str]] = []
+    if _on_linux():
+        print_report(linux_desktop_line(os.environ))
+    else:
+        print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for fallingfast run here):")
+        perms = _perm_checks()
+    for name, status, why in perms:
+        print_report(why, first=f"  {name:<17} {status:<14} ", rest=" " * 32)
+    app_lines, app_fixes, has_app = ([], [], False) if sys.platform != "darwin" else app_status.check()
+    if app_lines:
+        print()
+        for line in app_lines:
+            lead = line[: len(line) - len(line.lstrip())]
+            print_report(line.lstrip(), first=lead, rest=lead + "    ")
+    if not _on_linux():  # there the client reads them, not this Python
+        print_displays()
     print()
     print_report("Provider keys (env var names only, values never printed):")
     for vendor in (
@@ -865,8 +900,10 @@ def cmd_doctor(args) -> int:
     for line in selected_key_report(cfg, *selection):
         print_report(line, rest="  ")
     brain_up = _port_open("127.0.0.1", 8765)
-    if sys.platform == "win32":
-        how = "start with fallingfast serve"
+    if not _on_mac():
+        how = (
+            "the tray app starts one by itself, with the model and key of its own Settings; by hand: fallingfast serve"
+        )
     else:
         how = "FallingFast.app starts one by itself; by hand: fallingfast serve"
     print_report("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"), rest="  ")
@@ -885,7 +922,8 @@ def cmd_doctor(args) -> int:
     print_report(f"Voice (speech-to-text): {voice_line}", rest="  ")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
     print_report(f"ChatGPT plan: {plan_line}", rest="  ")
-    print_report("Agent CLIs signed in on this Mac (their own status command only):")
+    here = "Mac" if _on_mac() else "computer"
+    print_report(f"Agent CLIs signed in on this {here} (their own status command only):")
     for line in agent_accounts_check():
         print_report(line, first="  ", rest="    ")
     keys = {v for v in KEY_ENV_FOR if cfg.api_key(v)}
@@ -1521,7 +1559,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe, deepseek:asr, or parakeet:v3 or "
-        "whisper-local to keep the audio on this Mac (setup: the README section Voice that stays on your Mac)",
+        "whisper-local to keep the audio on this computer (setup: the manual (docs/manual.md) under Voice that stays on your computer)",
     )
     r.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     mode = r.add_mutually_exclusive_group()
@@ -1791,7 +1829,7 @@ def serve_notes(cfg: Config) -> list[str]:
         env = KEY_ENV_FOR.get(key_vendor or "", f"a {key_vendor} key")
         if from_app is not None:
             notes.append(
-                f"model {cfg.provider} needs {env}, which is not saved in FallingFast.app: tasks will fail "
+                f"model {cfg.provider} needs {env}, which is not saved in the app: tasks will fail "
                 "until you paste it in Settings > Models or pick another model"
             )
         elif sys.platform == "win32":
@@ -1811,7 +1849,7 @@ def serve_notes(cfg: Config) -> list[str]:
     elif key_vendor is not None:
         src = cfg.api_key_source(key_vendor)
         supplied = set(filter(None, (from_app or "").split(",")))
-        where = "from FallingFast.app (Keychain)" if src in supplied else "from this environment"
+        where = "from the app's Settings" if src in supplied else "from this environment"
         notes.append(f"model {cfg.provider} uses {src}, {where}")
     from .audio.stt import LOCAL_VENDOR, LocalURLError, language_name, loopback_url
 
@@ -1819,7 +1857,7 @@ def serve_notes(cfg: Config) -> list[str]:
         try:
             notes.append(
                 f"speech-to-text {cfg.stt} at {loopback_url(cfg.base_url_unchecked(LOCAL_VENDOR))}: "
-                "audio stays on this Mac"
+                "audio stays on this computer"
             )
         except LocalURLError as exc:
             notes.append(f"speech-to-text {cfg.stt} is refused: {exc}")
@@ -1838,7 +1876,7 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
     base_prefix = base_prefix or sys.base_prefix
     p = Path(prefix)
     if p.name == "python" and p.parent.name == "brain" and (p.parent / "manifest.json").exists():
-        origin = "bundled in FallingFast.app"
+        origin = "bundled in the app"
     elif prefix != base_prefix:
         origin = f"venv {prefix}"
     elif p.name == "python" and (p.parent / "AppRun").is_file() and (p.parent / "usr/bin/fallingfast-linux").is_file():

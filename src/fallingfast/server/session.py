@@ -588,8 +588,8 @@ class Session:
             # The app names every company these send data to in its disclosure,
             # including for a brain it did not start (public #1250).
             stt=self.cfg.stt,
-            # Speech-to-text runs on this Mac (whisper-local): the app says
-            # "your voice stays on this Mac" only when its brain reports this.
+            # Speech-to-text runs on this computer (whisper-local): the app says
+            # "your voice stays on this computer" only when its brain reports this.
             voice_local=voice_stays_local(self.cfg),
             **({"routines": True} if "routines" in self.capabilities else {}),
             **({"learned": True} if self.learns else {}),
@@ -830,7 +830,7 @@ class Session:
                     "No speech key. See Settings.",
                 ),
                 f"No key for {exc.vendor_label} speech to text. Add it in Settings > Models, or pick "
-                "a speech model on this Mac in Settings > Voice. You can still type.",
+                "a speech model on this computer in Settings > Voice. You can still type.",
                 fallback=True,
             )
         except SpeechOff:
@@ -2238,14 +2238,14 @@ class Session:
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
             # A speech model the brain runs itself does too, with that switch
             # off: name the model then (#1237).
-            why = f"{cfg.stt} is in use on this Mac" if is_local(cfg.stt) else "Voice stays on this Mac is on"
+            why = f"{cfg.stt} is in use on this computer" if is_local(cfg.stt) else "Voice stays on this computer is on"
             await self.emit(
                 "live.state",
                 on=False,
                 provider=spec,
                 error=f"{why}: Live mode would stream your voice to its model",
             )
-            raise ValueError("live mode is off while voice stays on this Mac")
+            raise ValueError("live mode is off while voice stays on this computer")
         # The chosen model first, then the same company's fallbacks (a model
         # out of quota or not served yet). A client other than the app gets a
         # fallback only when the brain's config allows it too.

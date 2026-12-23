@@ -19,6 +19,10 @@ from ..config import load_config
 from ..server import Session, socket_path
 
 Mode = Literal["dry-run", "background", "drive", "guide"]
+# What needs a screen. On Linux only the app has one to offer; a Mac or a
+# Windows PC without the app still gets a dry run from this process.
+SCREEN_OPS = frozenset({"observe", "act", "point", "run_task"})
+NOT_RUNNING = "Falling Fast is not running: ask the user to open it from the app menu, then try again"
 
 
 class Server(MCPServer):
@@ -119,6 +123,8 @@ class Bridge:
         if args.get("place"):
             raise ValueError("Falling Fast is not running: the user opens it, then its side panel in the browser")
         if not self.local:
+            if op in SCREEN_OPS and sys.platform.startswith("linux"):
+                raise ValueError(NOT_RUNNING)
             self.local = Session(load_config())
         return await self.local.call(op, **args)
 

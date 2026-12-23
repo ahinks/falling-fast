@@ -54,7 +54,7 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "lmstudio": "http://localhost:1234/v1",
     "vllm": "http://localhost:8000/v1",
     "openai-compatible": "http://localhost:8000/v1",
-    # Local Whisper server for speech-to-text (README: Voice that stays on your Mac). Loopback only:
+    # Local Whisper server for speech-to-text (docs/manual.md: Voice that stays on your computer). Loopback only:
     # audio/stt.py refuses any other host.
     "whisper-local": "http://127.0.0.1:8178/v1",
 }
@@ -143,7 +143,7 @@ def _is_loopback(host: str | None) -> bool:
     try:
         ip = ipaddress.ip_address(name)
     except ValueError:
-        return False  # any other name may resolve off this Mac
+        return False  # any other name may resolve off this computer
     # ::ffff:127.0.0.1 is 127.0.0.1 (Python 3.11's is_loopback says no).
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
@@ -273,11 +273,11 @@ class Config:
     # crop, so these are crop-relative): refuse any frame lit outside this box
     # (privacy.check). For benches and tests against one fixture app.
     pointer_guard_box: str = ""
-    # ws:// to a host that is not this Mac is refused unless this is set.
+    # ws:// to a host that is not this computer is refused unless this is set.
     dexter_allow_cleartext: bool = False
 
     # voice
-    stt: str = "openai:gpt-4o-mini-transcribe"  # "whisper-local" keeps the audio on this Mac
+    stt: str = "openai:gpt-4o-mini-transcribe"  # "whisper-local" keeps the audio on this computer
     # Spoken language as an ISO 639-1 code ("es", "fr", "pt-BR" -> "pt"); ""
     # = detect. Sent to the transcription call and named in the planner prompt.
     stt_language: str = ""

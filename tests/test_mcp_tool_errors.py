@@ -57,3 +57,31 @@ def test_point_says_the_instruction_is_missing():
 
     text = asyncio.run(run())
     assert "instruction" in text and "invalid command batch" not in text
+
+
+@pytest.mark.parametrize("op", ["observe", "act", "point", "run_task"])
+def test_on_linux_without_the_app_the_answer_says_to_open_it(monkeypatch, op):
+    """It used to be "No module named 'Quartz'": only the app has the screen."""
+    from fallingfast.mcp import NOT_RUNNING, Bridge
+
+    monkeypatch.setattr("fallingfast.mcp.sys.platform", "linux")
+    monkeypatch.setattr("fallingfast.mcp.socket_path", lambda _: "/nonexistent/socket")
+    with pytest.raises(ValueError, match="open it from the app menu") as said:
+        asyncio.run(Bridge().call(op))
+    assert str(said.value) == NOT_RUNNING
+
+
+def test_the_linux_doctor_names_nothing_of_a_mac(monkeypatch, capsys, tmp_path):
+    from fallingfast import cli
+
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    for name in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    assert cli.main(["doctor"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Desktop session: Wayland (KDE)" in out
+    for word in ("Quartz", "FallingFast.app", "Mac", "Keychain", "System Settings"):
+        assert word not in out, word

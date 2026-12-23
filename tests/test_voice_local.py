@@ -231,14 +231,14 @@ def test_local_stt_url_must_be_loopback():
 
 def test_cleartext_override_never_lets_local_stt_leave_the_mac(monkeypatch):
     """FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL relaxes the general provider URL
-    check; voice that stays on this Mac keeps its own loopback-only rule."""
+    check; voice that stays on this computer keeps its own loopback-only rule."""
     monkeypatch.setenv("FALLINGFAST_ALLOW_CLEARTEXT_BASE_URL", "1")
     monkeypatch.setenv("FALLINGFAST_WHISPER_LOCAL_BASE_URL", "http://192.168.1.20:8178/v1")
     cfg = Config(stt="whisper-local")
     with pytest.raises(LocalURLError, match="must listen on 127.0.0.1"):
         make_stt(cfg.stt, cfg)
     line, fix = voice_check(cfg)
-    assert line.endswith("language auto") and "REFUSED" in line and "not on this Mac" in fix
+    assert line.endswith("language auto") and "REFUSED" in line and "not on this computer" in fix
 
 
 def test_run_with_a_remote_local_stt_url_exits_with_a_plain_message(tmp_path, monkeypatch):
@@ -318,7 +318,7 @@ def test_local_transcription_says_what_to_do_when_no_server_runs(offline, monkey
     with pytest.raises(LocalSpeechError, match="No local Whisper server") as exc:
         asyncio.run(make_stt(cfg.stt, cfg).transcribe(b"\0\0" * 1600, 16000))
     assert str(exc.value) == "No local Whisper server. See Settings."
-    assert "the README section Voice that stays on your Mac" in exc.value.detail
+    assert "the manual (docs/manual.md) under Voice that stays on your computer" in exc.value.detail
     assert "Cannot transcribe" not in exc.value.detail
 
 
@@ -420,7 +420,7 @@ def test_gemini_transcription_names_the_language_in_its_prompt():
 def test_doctor_says_whether_the_local_server_answers(offline, whisper):
     cfg = Config(stt="whisper-local", stt_language="es")
     line, fix = voice_check(cfg)
-    assert "audio stays on this Mac" in line and f"answers at {whisper.url}" in line and "Spanish" in line
+    assert "audio stays on this computer" in line and f"answers at {whisper.url}" in line and "Spanish" in line
     assert fix is None
     assert [r["path"] for r in whisper.requests] == ["/v1/models"]  # a GET, no audio sent
 
@@ -445,7 +445,7 @@ def test_doctor_prints_the_voice_line(offline, whisper, capsys, monkeypatch):
     monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])
     assert main(["doctor", "--stt", "whisper-local", "--stt-language", "es"]) == 0
     out = capsys.readouterr().out
-    assert "Voice (speech-to-text): whisper-local, audio stays on this Mac: answers at" in out
+    assert "Voice (speech-to-text): whisper-local, audio stays on this computer: answers at" in out
 
 
 def test_doctor_checks_on_device_stt_models(monkeypatch):
@@ -636,18 +636,18 @@ def test_live_mode_is_refused_while_voice_stays_on_the_mac():
 
     async def run():
         s = Session(Config(stt="whisper-local", live_provider="gemini-live:gemini-4-live"), ws=WS())
-        with pytest.raises(ValueError, match="voice stays on this Mac"):
+        with pytest.raises(ValueError, match="voice stays on this computer"):
             await s.live_start()
         assert s.live is None
         return WS.sent
 
     sent = asyncio.run(run())
     assert sent[-1]["type"] == "live.state" and sent[-1]["data"]["on"] is False
-    assert "Voice stays on this Mac is on" in sent[-1]["data"]["error"]
+    assert "Voice stays on this computer is on" in sent[-1]["data"]["error"]
 
 
 def test_live_refusal_names_the_speech_model_in_use():
-    """#1237: with a speech model on this Mac the "Voice stays on this Mac"
+    """#1237: with a speech model on this computer the "Voice stays on this computer"
     switch can be off, so the refusal names the model instead."""
     from fallingfast.server.session import Session
 
@@ -669,7 +669,7 @@ def test_live_refusal_names_the_speech_model_in_use():
     last = asyncio.run(run())[-1]
     assert last["type"] == "live.state" and last["data"]["on"] is False
     assert "whisper:small" in last["data"]["error"]
-    assert "Voice stays on this Mac" not in last["data"]["error"]
+    assert "Voice stays on this computer" not in last["data"]["error"]
 
 
 def test_instant_commands_never_open_live_while_voice_stays_local():
@@ -691,7 +691,7 @@ def test_instant_commands_never_open_live_while_voice_stays_local():
         assert task and s.job is not None
         await s.job  # no frame here, so it stops with a plain error; it never reaches a model
         assert s.live is None
-        with pytest.raises(ValueError, match="voice stays on this Mac"):
+        with pytest.raises(ValueError, match="voice stays on this computer"):
             await s.receive(json.dumps({"type": "live.start", "data": {}}))
         assert s.live is None
         return WS.sent
@@ -710,7 +710,7 @@ def test_translated_quick_starts_match_the_product(code):
     import re
 
     text = (I18N / f"{code}.md").read_text()
-    assert f"--stt-language {code}" in text and "Voice stays on this Mac" in text
+    assert f"--stt-language {code}" in text and "Voice stays on this computer" in text
     assert "Settings > Voice > Language >" in text and "(../voice.md)" in text and "Esc" in text
     assert "make app" in text and "dry run" in text
     request = re.search(r'--text "([^"]+)"', text).group(1)
@@ -732,7 +732,7 @@ def test_translated_quick_starts_match_the_product(code):
 
 
 def test_session_created_reports_whether_voice_stays_local():
-    """The app says "your voice stays on this Mac" only when its brain says so."""
+    """The app says "your voice stays on this computer" only when its brain says so."""
     from jsonschema import Draft202012Validator
 
     from fallingfast.server.session import Session

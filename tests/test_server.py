@@ -430,6 +430,7 @@ def test_fallback_starts_capture_and_simulates(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("fallingfast.mcp.socket_path", lambda _: "unused")
     monkeypatch.setattr("fallingfast.mcp.load_config", lambda: Config(provider="fake", decider="fake"))
+    monkeypatch.setattr("fallingfast.mcp.SCREEN_OPS", frozenset())  # a computer that has its own capture
     display = DisplayGeometry(1, 0, 0, 128, 96, 1)
     monkeypatch.setattr("fallingfast.capture.displays.pick_display", lambda _: display)
     monkeypatch.setattr("fallingfast.capture.backends.make_backend", lambda *_: None)

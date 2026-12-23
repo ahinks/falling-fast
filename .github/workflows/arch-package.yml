@@ -60,5 +60,8 @@ jobs:
           fallingfast --help >/dev/null
           fallingfast-brain --help >/dev/null
           fallingfast-linux --help >/dev/null
+          fallingfast brain --help >/dev/null
+          fallingfast-brain doctor
+          /opt/fallingfast/python/bin/python3 -I /build/tree/scripts/ci/mcp_hello.py fallingfast mcp
           QT_QPA_PLATFORM=offscreen fallingfast-tray --self-test
           EOF
