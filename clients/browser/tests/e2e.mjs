@@ -335,7 +335,7 @@ const tests = {
     await finished();
     await page("prices");
     assert.equal(await frontTab(), at("yours"));
-    assert.match(await panel.evaluate(() => document.querySelector("#tabs li.current").textContent), /prices/);
+    await until("its tab by name", () => panel.evaluate(() => /prices/.test(document.querySelector("#tabs li.current").textContent)));
     await start([`open "${at("popup")}"`, "press #2", 'done "opened"']); // by script: the browser brings it forward itself
     await finished();
     await page("map");
@@ -383,7 +383,7 @@ const tests = {
   async "goes between its tabs"() {
     await start([`open "${at("prices")}"`, `open "${at("form")}"`, "focus #5", 'done "back"']);
     await finished();
-    assert.match(await panel.evaluate(() => document.querySelector("#tabs li.current").textContent), /prices/);
+    await until("its tab by name", () => panel.evaluate(() => /prices/.test(document.querySelector("#tabs li.current").textContent)));
   },
   async "never reads or fills a password"() {
     const before = logged().length;
@@ -505,7 +505,7 @@ const tests = {
     await answer(true);
     await finished();
     assert.equal(await (await page("tidy")).textContent("#out"), "deleted");
-    assert.equal(await tabs(), "tidy");
+    await until("its tab by name", async () => (await tabs()) === "tidy");
     assert.match((await said()).join(), /^you: clear the list/);
     assert.equal(await frontTab(), at("yours"));
     // A tab one works in is not offered to the other.

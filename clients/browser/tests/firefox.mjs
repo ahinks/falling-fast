@@ -167,12 +167,12 @@ const tests = {
   async "follows links and opens tabs of its own"() {
     await start([`open "${at("links")}"`, "press #1", "press #1", 'done "followed"']);
     await until("finished", state("Start"));
-    assert.match(await js(`return document.querySelector("#tabs li.current").textContent`), /map/);
+    await until("its tab by name", `return /map/.test(document.querySelector("#tabs li.current").textContent)`);
     assert.equal(await front(), at("yours")); // the tab the page opened went behind it
   },
   async "is still there after a pause"() { // Firefox puts idle background pages to sleep
     await sleep(4000);
-    assert.match(await js(`return document.querySelector("#tabs").textContent`), /members/, "its tabs are remembered");
+    await until("its tabs are remembered", `return /members/.test(document.querySelector("#tabs").textContent)`);
     await start([`open "${at("form")}"\nwait 5000`, 'done "awake"']); // nor does it fall asleep at work
     await until("finished", state("Start"));
     assert.match((await said()).at(-1), /^done: awake/);
