@@ -1482,6 +1482,18 @@ fn stop_cuts_a_wait_short_and_drops_what_follows() {
 }
 
 /// Accept a move between refusals. Leave input classification to the session.
+/// None means that nothing is left to read, so voice must not say it.
+#[test]
+fn a_voice_packet_does_not_hide_the_message_behind_it() {
+    let (mut c, mut brain, _) = drive_session();
+    brain.0.send_binary(vec![1, 2, 3]).unwrap();
+    brain.0.send_binary(vec![4]).unwrap();
+    brain.say("say", json!({"text": "after the voice"}));
+    assert!(c.pump(T).unwrap().is_some());
+    assert_eq!(c.said, ["after the voice"]);
+    assert!(c.pump(Duration::ZERO).unwrap().is_none());
+}
+
 /// Types a character every 10 ms and asks in between, as Windows does.
 struct SlowInput(Box<dyn Input>);
 

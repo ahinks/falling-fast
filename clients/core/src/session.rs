@@ -610,16 +610,21 @@ impl<T: Transport> Client<T> {
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
         let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
-        let next = match self.early.pop_front() {
-            Some(m) => Some(m),
-            None => self.t.recv(timeout)?,
-        };
-        let text = match next {
-            // Only when nothing has arrived: a stop already sent comes first.
-            None => return self.run_queue(false).map(|_| None),
-            Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
-            Some(Incoming::Closed) => return Err(closed(self.t.close_reason())),
-            Some(Incoming::Text(t)) => t,
+        let until = Instant::now() + timeout;
+        let text = loop {
+            let next = match self.early.pop_front() {
+                Some(m) => Some(m),
+                None => self.t.recv(left(until))?,
+            };
+            match next {
+                // Only when nothing has arrived: a stop already sent comes first.
+                None => return self.run_queue(false).map(|_| None),
+                // The agent's voice, not played here. None would say that
+                // nothing is left, and what follows would lie unread.
+                Some(Incoming::Binary(_)) => {}
+                Some(Incoming::Closed) => return Err(closed(self.t.close_reason())),
+                Some(Incoming::Text(t)) => break t,
+            }
         };
         let event = BrainEvent::parse(&text)?;
         self.handle(&event)?;
