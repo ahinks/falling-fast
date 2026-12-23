@@ -338,7 +338,7 @@ def error_text(exc: BaseException, limit: int = 300) -> str:
     url = getattr(request, "url", None)
     host = getattr(url, "host", None) if url is not None else None
     # A ProviderError's message is written to be shown as is.
-    text = detail if name == "ProviderError" and detail else f"{name}: {detail}" if detail else name
+    text = detail if name in ("ProviderError", "Declined") and detail else f"{name}: {detail}" if detail else name
     if host and host not in detail:
         text += f" ({host})"
     text = _URL.sub(_url_origin, redact(text))

@@ -52,7 +52,7 @@ def test_a_declined_request_says_so_and_what_to_do(monkeypatch):
     declined = 'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n'
     error = plan(monkeypatch, ROLE + declined + END).error
     assert error.startswith("Say it in other words or pick another model.")
-    assert "the model declined this request (content_filter)" in error
+    assert error.endswith("(the model call failed: the model declined this request (content_filter))")
 
 
 def test_text_can_follow_a_role_and_whitespace_and_end_with_usage(monkeypatch):
