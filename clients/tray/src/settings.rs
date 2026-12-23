@@ -206,7 +206,7 @@ pub const PROVIDERS: [Provider; 8] = [
         vendor: "chatgpt",
         key_account: None,
         default_model: "default",
-        key_hint: "Uses your own Codex CLI (codex login), no API key",
+        key_hint: "No API key. Needs the Codex CLI: npm install -g @openai/codex, then codex login",
     },
     Provider {
         name: "Demo",

@@ -156,30 +156,42 @@ def remove() -> list[str]:
     return done
 
 
-def how_to_add(names: list[str]) -> list[str]:
-    """The step only the person can do, with the folders it needs."""
+def steps(names: list[str]) -> list[dict[str, str]]:
+    """The step only the person can do in each browser, with the folder it needs."""
     made = unpack(folder() / "extension")
-    lines = []
+    out = []
     for b in BROWSERS:
         if b.name not in names:
             continue
         if b.firefox:
-            page, button = "about:debugging#/runtime/this-firefox", "press Load Temporary Add-on"
+            page, press = "about:debugging#/runtime/this-firefox", "press Load Temporary Add-on"
             pick = made["firefox"] / "manifest.json"
         else:
             page = f"{'edge' if b.name == 'Edge' else 'chrome'}://extensions"
-            button, pick = "turn on Developer mode, press Load unpacked", made["chrome"]
-        lines += [f"  {b.name}: open {page}, {button} and pick", f"    {pick}"]
+            press, pick = "turn on Developer mode, press Load unpacked", made["chrome"]
+        # `open`: the folder to look at, for a file manager.
+        shown = (pick.parent if pick.is_file() else pick).as_uri()
+        out.append({"browser": b.name, "page": page, "press": press, "pick": str(pick), "open": shown})
+    return out
+
+
+def how_to_add(names: list[str]) -> list[str]:
+    lines = []
+    for s in steps(names):
+        lines += [f"  {s['browser']}: open {s['page']}, {s['press']} and pick", f"    {s['pick']}"]
     return lines
 
 
-def main(action: str) -> int:
+def main(action: str, as_json: bool = False) -> int:
     if sys.platform not in ("win32", "linux"):
         print("the browser extension works on Linux and Windows", file=sys.stderr)
         return 1
     names = install() if action == "install" else remove()
     if action == "remove":
         print(f"removed from {', '.join(names)}" if names else "nothing to remove")
+        return 0
+    if as_json:  # the tray's Settings
+        print(json.dumps(steps(names)))
         return 0
     if not names:
         print("no Chrome, Edge, Chromium or Firefox profile found: start the browser once, then run this again")

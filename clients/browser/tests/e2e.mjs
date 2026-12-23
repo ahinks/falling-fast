@@ -70,7 +70,7 @@ Object.assign(PAGES, {
 });
 
 const windows = process.platform === "win32"; // its programs need more of the environment, and find the bridge in the registry
-const env = { ...(windows ? process.env : { PATH: process.env.PATH }), HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
+const env = { ...(windows ? { ...process.env, USERPROFILE: home } : { PATH: process.env.PATH }), HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, ".config"), FALLINGFAST_PORT: String(freePort), FALLINGFAST_FAKE_SCRIPT_FILE: scriptFile, ...Object.fromEntries(["DISPLAY", "XAUTHORITY"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
 mkdirSync(join(home, ".config/chromium"), { recursive: true });
 execFileSync(python, ["-m", "fallingfast", "browser", "install"], { env });
 if (!windows) cpSync(join(home, ".config/chromium/NativeMessagingHosts"), join(profile, "NativeMessagingHosts"), { recursive: true });

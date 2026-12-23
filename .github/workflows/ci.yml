@@ -237,8 +237,9 @@ jobs:
         if: always()
         shell: bash
         run: |
-          npm install --global --ignore-scripts @openai/codex@0.180.0
-          python scripts/ci/check_codex.py
+          (cd scripts/ci/codex/npm && npm ci --ignore-scripts)
+          # Laid out as npm's own folder for programs, %APPDATA%\npm.
+          APPDATA="$(cygpath -w "$PWD/scripts/ci/codex")" python scripts/ci/codex/check.py
 
   # The tray app (clients/tray, Qt 6.8+) is its own Cargo workspace. Ubuntu's
   # Qt is too old, so Linux builds in an Arch container with Qt 6 and KDE's

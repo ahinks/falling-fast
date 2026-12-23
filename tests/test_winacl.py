@@ -72,4 +72,9 @@ def test_a_program_others_can_replace_is_refused(tmp_path, monkeypatch, open_to_
     (tmp_path / "npm").mkdir()
     (tmp_path / "npm/codex.cmd").write_text("@echo off\n")
     exe.unlink()
+    real = Path(chatgpt._npm_dirs(tmp_path / "npm")[0]) / "codex.exe"
+    real.parent.mkdir(parents=True)
+    shutil.copyfile(sys.executable, real)
+    assert chatgpt.find_codex(None, env={"PATH": str(tmp_path / "npm")}, home=tmp_path / "nobody") == str(real)
+    real.unlink()
     assert chatgpt.find_codex(None, env={"PATH": str(tmp_path / "npm")}, home=tmp_path / "nobody") is None

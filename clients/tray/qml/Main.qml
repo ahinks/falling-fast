@@ -377,6 +377,7 @@ Window {
                 onLearnedEdited: (id, what, value) => backend.learnedSet(id, what, value)
                 onLinkRequested: url => Qt.openUrlExternally(url)
                 onSkillRequested: backend.addSkill()
+                onBrowserSetupRequested: backend.browserSetup()
                 onCloseRequested: settingsWindow.hide()
                 onMoveRequested: settingsWindow.startSystemMove()
             }

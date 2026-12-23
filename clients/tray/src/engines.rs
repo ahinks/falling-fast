@@ -788,7 +788,7 @@ impl Dexter {
             self.child = None;
             let tail = std::fs::read_to_string(self.layout.log()).unwrap_or_default();
             let line = tail.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
-            return Err(format!("Dexter-1 stopped while starting. {}", line.trim())
+            return Err(format!("Dexter-1 stopped while starting. {}", shortened(line.trim()))
                 .trim()
                 .to_owned());
         }
@@ -1418,6 +1418,16 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
             .map(|dir| dir.join(&file))
             .find(|p| p.is_file())
     })
+}
+
+/// The start of a log line, for a window: an error of a library can fill the
+/// whole page. The log keeps all of it.
+fn shortened(line: &str) -> String {
+    const MOST: usize = 140;
+    match line.char_indices().nth(MOST) {
+        Some((end, _)) => format!("{}…", line[..end].trim_end()),
+        None => line.to_owned(),
+    }
 }
 
 pub(crate) fn no_window(_cmd: &mut Command) {

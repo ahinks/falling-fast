@@ -179,6 +179,12 @@ Item {
     }
 
     SignalSpy {
+        id: browserAsked
+        target: window
+        signalName: "browserSetupRequested"
+    }
+
+    SignalSpy {
         id: skillAsked
         target: window
         signalName: "skillRequested"
@@ -588,6 +594,32 @@ Item {
             compare(child("mcpUrl").text, "http://127.0.0.1:8766/mcp");
             mouseClick(child("copyHeader"));
             compare(copied.signalArguments[3][0], "mcp-header");
+        }
+
+        function test_the_browser_is_set_up_here() {
+            const view = root.sample();
+            show(view);
+            verify(!child("browserUpdate").visible);
+            child("setUpBrowser").clicked();
+            compare(browserAsked.count, 1);
+            view.browser = {
+                working: false,
+                error: "",
+                steps: [
+                    {
+                        browser: "Edge",
+                        page: "edge://extensions",
+                        press: "turn on Developer mode, press Load unpacked",
+                        pick: "/data/chrome",
+                        open: "file:///data/chrome"
+                    }
+                ]
+            };
+            show(view);
+            verify(child("browserHow").text.endsWith("3. Pick this: /data/chrome"));
+            const before = copied.count;
+            child("copyPage-Edge").clicked();
+            compare(copied.signalArguments[before][0], "page:Edge");
         }
 
         function test_a_busy_port_shows_its_copy_with_the_switch_off() {

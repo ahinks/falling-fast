@@ -33,6 +33,7 @@ use serde::Serialize;
 use crate::activity::{self, Activity, Source};
 use crate::assistant::{AssistantEvent, AssistantHandle, Notify, Outcome, Part, Said, on_event, stop_everything};
 use crate::brain::Link;
+use crate::browser_setup;
 use crate::capture::{KnownDisplays, SharedCapture};
 use crate::coordinator::{AssistantId, AssistantState, Coordinator, ModeChange, Route};
 use crate::cue;
@@ -2039,6 +2040,10 @@ pub mod qobject {
         #[qinvokable]
         fn add_skill(self: Pin<&mut AssistantsModel>);
 
+        /// "Set up" for the browser extension (browser_setup.rs).
+        #[qinvokable]
+        fn browser_setup(self: Pin<&mut AssistantsModel>);
+
         /// "Test now": times every Dexter server again.
         #[qinvokable]
         fn test_pointer(self: Pin<&mut AssistantsModel>);
@@ -2955,6 +2960,21 @@ impl qobject::AssistantsModel {
         let why = skill::add(skill::claude_folder().as_deref()).err();
         self.as_mut().rust_mut().controller.say(why.as_deref().unwrap_or(""));
         self.publish_settings();
+    }
+
+    fn browser_setup(mut self: Pin<&mut Self>) {
+        let Some(command) = self.as_mut().rust_mut().controller.browser_job() else {
+            return;
+        };
+        self.as_mut().publish_settings();
+        let qt = self.qt_thread();
+        thread::spawn(move || {
+            let result = browser_setup::run(&command);
+            let _ = qt.queue(move |mut model| {
+                model.as_mut().rust_mut().controller.browser_done(result);
+                model.publish_settings();
+            });
+        });
     }
 
     fn shutdown(mut self: Pin<&mut Self>) {

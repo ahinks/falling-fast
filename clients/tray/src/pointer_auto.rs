@@ -112,7 +112,8 @@ fn choose_dexter(timings: &[(Candidate, Result<f64, String>)], limit_ms: f64) ->
     Choice::None(match (any_answered, parts.is_empty()) {
         (_, true) => "no Dexter server to try".into(),
         (true, _) => format!("no Dexter fast enough ({})", parts.join(", ")),
-        (false, _) => format!("no Dexter answered ({})", parts.join(", ")),
+        // Why, for each, stands below it in Settings.
+        (false, _) => "no Dexter answered".into(),
     })
 }
 
@@ -346,7 +347,7 @@ mod tests {
         let silent = choose(&timings(&[("this PC", Err("cannot reach"))]), LIMIT_MS);
         assert_eq!(
             status_line(&silent),
-            "Off: no Dexter answered (this PC: cannot reach). Normal clicking is used."
+            "Off: no Dexter answered. Normal clicking is used."
         );
     }
 

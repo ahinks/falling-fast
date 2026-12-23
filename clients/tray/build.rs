@@ -27,6 +27,7 @@ const QML: &[&str] = &[
     "qml/GlassField.qml",
     "qml/GlassToggle.qml",
     "qml/KeyRow.qml",
+    "qml/BrowserSetup.qml",
     "qml/OtherAis.qml",
     "qml/SettingsWindow.qml",
     "qml/Activity.qml",

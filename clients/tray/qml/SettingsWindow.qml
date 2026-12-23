@@ -31,6 +31,7 @@ Item {
     signal engineRemoveRequested(string kind)
     signal linkRequested(string url)
     signal skillRequested
+    signal browserSetupRequested
     // What it learned: `what` is "on", "auto", "name" or "remove"; `id` is
     // empty for all of it.
     signal learnedEdited(string id, string what, string value)
@@ -518,6 +519,21 @@ Item {
                 onCancelRequested: kind => settings.engineCancelRequested(kind)
                 onRemoveRequested: kind => settings.engineRemoveRequested(kind)
                 onLinkOpened: url => settings.linkRequested(url)
+            }
+
+            // ---------------------------------------------------------- Browser
+            Heading {
+                text: "Browser"
+            }
+
+            BrowserSetup {
+                objectName: "browserSetup"
+                Layout.fillWidth: true
+                theme: settings.theme
+                setup: settings.view.browser || ({})
+                onSetupRequested: settings.browserSetupRequested()
+                onCopyRequested: kind => settings.copyRequested(kind)
+                onLinkRequested: url => settings.linkRequested(url)
             }
 
             // ---------------------------------------------------------- Other AIs

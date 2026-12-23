@@ -221,5 +221,9 @@ def test_install_finds_a_new_firefox_and_lays_out_the_extension(tmp_path, monkey
     assert "gecko" not in (folders[0] / "manifest.json").read_text() and "gecko" in folders[1].read_text()
     assert not stale.exists() and (folders[0] / "icons/128.png").is_file()
     assert not list(folders[0].glob("manifest.firefox.json"))
+    assert install.main("install", as_json=True) == 0  # what the tray's Settings shows
+    edge, firefox = json.loads(capsys.readouterr().out)
+    assert (edge["browser"], edge["page"], edge["pick"]) == ("Edge", "edge://extensions", str(folders[0]))
+    assert firefox["pick"] == str(folders[1]) and firefox["open"] == folders[1].parent.as_uri()
     assert install.main("remove") == 0
     assert not folders[0].exists()

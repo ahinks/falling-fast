@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use fallingfast_client_core::privacy::{self, Hiding};
 use serde_json::{Value, json};
 
+use crate::browser_setup::{self, BrowserSetup};
 use crate::mcp_server::{self, McpClient, McpError, McpServer};
 use crate::pointer_auto::{self, Choice, Timings};
 use crate::secrets::Secrets;
@@ -112,6 +113,7 @@ pub struct SettingsController {
     test_again: bool,
     timings: Timings,
     choice: Option<Choice>,
+    browser: BrowserSetup,
 }
 
 impl SettingsController {
@@ -132,6 +134,7 @@ impl SettingsController {
             test_again: false,
             timings: Timings::default(),
             choice: None,
+            browser: BrowserSetup::default(),
         }
     }
 
@@ -226,6 +229,7 @@ impl SettingsController {
                 "hermes_link": mcp_server::hermes_link(&self.fallingfast),
                 "skill": skill::state(skill::claude_folder().as_deref()),
             },
+            "browser": self.browser.view(),
             "hidden_apps": s.hidden_apps,
             "speak_replies": s.speak_replies,
             "confirmations": s.confirmations,
@@ -606,8 +610,27 @@ impl SettingsController {
                 Some(token) if !token.is_empty() => Ok(format!("Authorization: Bearer {token}")),
                 _ => Err("Turn the HTTP server on first.".into()),
             },
-            _ => Err("There is nothing to copy there.".into()),
+            _ => self
+                .browser
+                .copy(kind)
+                .ok_or_else(|| "There is nothing to copy there.".into()),
         }
+    }
+
+    // ------------------------------------------------------------ browser
+
+    /// The command that sets the browsers up, for the thread that runs it;
+    /// None while one runs.
+    pub fn browser_job(&mut self) -> Option<Vec<String>> {
+        if self.browser == BrowserSetup::Working {
+            return None;
+        }
+        self.browser = BrowserSetup::Working;
+        Some(self.fallingfast.clone())
+    }
+
+    pub fn browser_done(&mut self, result: Result<Vec<browser_setup::Step>, String>) {
+        self.browser = result.map_or_else(BrowserSetup::Failed, BrowserSetup::Ready);
     }
 
     // ------------------------------------------------------------ HTTP server for other apps

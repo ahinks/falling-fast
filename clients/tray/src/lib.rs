@@ -9,6 +9,7 @@ pub mod app;
 pub mod assistant;
 pub mod bench;
 pub mod brain;
+pub mod browser_setup;
 pub mod capture;
 pub mod coordinator;
 pub mod copied;

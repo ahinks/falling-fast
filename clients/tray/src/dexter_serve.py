@@ -25,7 +25,10 @@ def main() -> None:
         threads, set_threads = torch.get_num_threads(), torch.set_num_threads
         torch.set_num_threads = lambda _one: set_threads(threads)
     # The server asks for the newest model; it gets the one that was checked.
-    model = Path(snapshot_download(repo_id=repo, revision=revision, cache_dir=cache, local_files_only=True))
+    # The install leaves .gitattributes out, and newer versions of huggingface_hub
+    # refuse a model that misses a file they were not told about.
+    have = {"cache_dir": cache, "local_files_only": True, "ignore_patterns": [".gitattributes"]}
+    model = Path(snapshot_download(repo_id=repo, revision=revision, **have))
     server.download_model_dir = lambda: model
     options = ["--host", "127.0.0.1", "--port", port, "--device", device, "--keep-running"]
     server.main(["serve", *options], prog_name="dexter-server")

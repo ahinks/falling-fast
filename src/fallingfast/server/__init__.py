@@ -95,7 +95,10 @@ NOT_TAKEN = {
 BROWSER_WAIT_S = 70  # time to open the browser; without its bridge the extension tries each minute
 BROWSER_SAY_S = 3  # that long before asking the user to open it
 OPEN_BROWSER = "Your browser is not connected yet. Open it, and I will start there."
-NO_BROWSER = "Your browser did not connect. Open it, and check that the Falling Fast extension is on."
+NO_BROWSER = (
+    "Your browser did not connect. Is it open, with the Falling Fast extension on? "
+    "To add the extension, open Settings, find Browser and press Set up."
+)
 NOT_TAKEN_FROM_YOU = {
     "off": "Your browser does not take tasks from the tray. Turn that on in its Falling Fast panel, under Tray and other AIs.",
     "busy": "All three helpers in your browser are working. Wait for one to finish, or stop one.",

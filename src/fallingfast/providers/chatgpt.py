@@ -183,15 +183,21 @@ def program(name: str) -> str:
     return f"{name}.exe" if WINDOWS else name
 
 
+def _npm_dirs(prefix: Path) -> list[str]:
+    """Where the real program is when npm keeps its programs in `prefix`."""
+    npm = prefix / "node_modules/@openai"
+    return [
+        str(packages / f"codex-win32-{cpu}" / "vendor" / f"{target}-pc-windows-msvc" / "bin")
+        for cpu, target in (("x64", "x86_64"), ("arm64", "aarch64"))
+        for packages in (npm / "codex/node_modules/@openai", npm)
+    ]
+
+
 def _windows_dirs(home: Path, env: Mapping[str, str]) -> list[str]:
-    """Codex's own installer, then npm's packages, which hold the real program."""
+    """Codex's own installer, then npm's usual folder."""
     local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
-    npm = Path(env.get("APPDATA") or home / "AppData/Roaming") / "npm/node_modules/@openai"
-    dirs = [str(local / "Programs/OpenAI/Codex/bin"), str(home / ".local/bin")]
-    for cpu, target in (("x64", "x86_64"), ("arm64", "aarch64")):
-        for packages in (npm / "codex/node_modules/@openai", npm):
-            dirs.append(str(packages / f"codex-win32-{cpu}" / "vendor" / f"{target}-pc-windows-msvc" / "bin"))
-    return dirs
+    roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
+    return [str(local / "Programs/OpenAI/Codex/bin"), str(home / ".local/bin"), *_npm_dirs(roaming / "npm")]
 
 
 def _candidate_dirs(home: Path) -> list[str]:
@@ -267,6 +273,8 @@ def _path_dirs(env: dict[str, str]) -> list[str]:
         if not entry or not os.path.isabs(entry) or os.path.realpath(entry) == cwd:
             continue
         out.append(entry)
+        if WINDOWS and os.path.isfile(os.path.join(entry, "codex.cmd")):
+            out += _npm_dirs(Path(entry))  # npm with a folder of its own
     return out
 
 

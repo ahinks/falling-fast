@@ -10,21 +10,23 @@ You need Falling Fast [on this computer](../../README.md#install), with a model 
 
 **1. Open each browser you want to use it in once**, so it has a profile.
 
-**2. Connect them:**
+**2. Connect them:** in the Falling Fast tray, open **Settings**, find **Browser** and press **Set up**. It shows the steps for each browser, with buttons to copy what you need.
+
+Without the tray app, this does the same:
 
 ```bash
 fallingfast browser install
 ```
 
-It prints a folder for each browser it found. With the AppImage, the command is `./FallingFast.AppImage browser install` (use the name of your file).
+It prints a folder for each browser. With the AppImage, the command is `./FallingFast.AppImage browser install` (use the name of your file).
 
 **3. Add the extension:**
 
 | Browser | Steps |
 |---|---|
-| Chrome | Open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and pick the folder it printed |
+| Chrome | Open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and pick the folder it shows |
 | Edge | The same at `edge://extensions` |
-| Firefox | Open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and pick the `manifest.json` it printed. Firefox forgets it when it closes, until we have a signed package |
+| Firefox | Open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and pick the `manifest.json` it shows. Firefox forgets it when it closes, until we have a signed package |
 
 The folder is hidden in file pickers, so paste its path. On Linux, press **Ctrl+L** first.
 

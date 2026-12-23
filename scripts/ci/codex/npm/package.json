@@ -1,0 +1,8 @@
+{
+  "name": "falling-fast-codex-check",
+  "private": true,
+  "description": "The Codex CLI that scripts/ci/codex/check.py tests with (CI only)",
+  "dependencies": {
+    "@openai/codex": "0.180.0"
+  }
+}
