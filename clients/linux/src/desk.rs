@@ -56,6 +56,8 @@ const NEEDS: [(&str, &str); 4] = [
     ("setpriv", "util-linux"),
 ];
 const START_WAIT: Duration = Duration::from_secs(10);
+/// KWin is a much larger program than Xvfb and openbox.
+const KWIN_START_WAIT: Duration = Duration::from_secs(30);
 /// How long `open` waits for the app's window. A slow start goes on after
 /// that; the next picture shows it.
 const WINDOW_WAIT: Duration = Duration::from_secs(8);
@@ -211,6 +213,15 @@ impl Link {
         match self {
             Link::X(x) => x.activate(id.parse().map_err(|_| "not a window id")?),
             Link::Kwin(kwin) => kwin.activate(id),
+        }
+    }
+
+    /// Whether every window has its place. Xvfb's manager places a window
+    /// before it shows it.
+    fn settled(&self) -> bool {
+        match self {
+            Link::X(_) => true,
+            Link::Kwin(kwin) => kwin.windows().iter().all(|w| w.settled),
         }
     }
 
@@ -423,7 +434,7 @@ impl Desk {
         let started = self.spawn(cmd)?;
         let (deadline, mut gone) = (Instant::now() + WINDOW_WAIT, None::<Instant>);
         while Instant::now() < deadline {
-            if link.windows().iter().any(|w| !before.contains(&w.id)) {
+            if link.windows().iter().any(|w| !before.contains(&w.id)) && link.settled() {
                 return Ok(app.name.clone());
             }
             if gone.is_none() && started.gone() {
@@ -738,10 +749,16 @@ struct Base {
     _parts: Vec<Group>,
     /// Xwayland's socket, removed once KWin is gone.
     _socket: Option<XSocket>,
+    /// Keeps KWin's pointer and keyboard there.
+    _input: Option<FakeInput>,
 }
 
 fn base(kind: Kind, folder: &Folder) -> Result<Base, String> {
-    let deadline = Instant::now() + START_WAIT;
+    let deadline = Instant::now()
+        + match kind {
+            Kind::Xvfb => START_WAIT,
+            Kind::Kwin => KWIN_START_WAIT,
+        };
     let cookie = random()?;
     folder.write("Xauthority", &xauthority(&cookie))?;
     match kind {
@@ -772,13 +789,14 @@ fn kwin_base(folder: &Folder, id: [u8; 16], deadline: Instant) -> Result<Base, S
     let (_, bus) = bus_address(folder);
     let display = socket.display;
     let daemon = bus_daemon(&bus, |d| dress(d, &Seat::Kwin(kwin_desk::Seat::coming(display)), &bus))?;
-    let (seat, kwin) = kwin_desk::start(folder, &socket, listener, &bus, deadline)?;
+    let (seat, kwin, input) = kwin_desk::start(folder, &socket, listener, &bus, deadline)?;
     Ok(Base {
         seat: Seat::Kwin(seat),
         id,
         bus,
         _parts: vec![kwin, daemon],
         _socket: Some(socket),
+        _input: Some(input),
     })
 }
 
@@ -827,6 +845,7 @@ fn xvfb_base(folder: &Folder, cookie: [u8; 16], deadline: Instant) -> Result<Bas
         bus,
         _parts: vec![wm, daemon, x],
         _socket: None,
+        _input: None,
     })
 }
 

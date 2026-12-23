@@ -9,6 +9,14 @@ function clean(value) {
     return String(value === undefined || value === null ? "" : value).replace(/[\t\n\r]/g, " ");
 }
 
+// Whether a window that is to fill the screen does so yet. Until then what
+// the app says of its elements and where KWin has the window disagree.
+function settled(w) {
+    const s = workspace.virtualScreenSize;
+    const g = w.frameGeometry;
+    return !(w.normalWindow && !w.transient && w.maximizable) || (g.width >= s.width && g.height >= s.height);
+}
+
 function report() {
     const lines = [];
     for (const w of workspace.stackingOrder) {
@@ -17,7 +25,7 @@ function report() {
         }
         const g = w.clientGeometry;
         lines.push([w.internalId, w.pid, Math.round(g.x), Math.round(g.y), Math.round(g.width),
-            Math.round(g.height), w === workspace.activeWindow ? 1 : 0, w.resourceClass, w.resourceName,
+            Math.round(g.height), w === workspace.activeWindow ? 1 : 0, settled(w) ? 1 : 0, w.resourceClass, w.resourceName,
             w.desktopFileName, w.caption].map(clean).join("\t"));
     }
     callDBus(OWNER, "/org/fallingfast/Desk", "org.fallingfast.Desk", "Report", lines.join("\n"));

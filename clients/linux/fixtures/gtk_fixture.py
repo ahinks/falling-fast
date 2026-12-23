@@ -1,12 +1,13 @@
 """GTK 3 fixture app for the Linux end-to-end test (Xvfb, at-spi2-core).
 
-    python3 gtk_fixture.py STATUS_FILE [--name NAME] [--color HEX] [--at X Y]
+    python3 gtk_fixture.py STATUS_FILE [--name NAME] [--color HEX] [--at X Y] [--ask]
 
 One window filled with one colour, holding a "Name" entry, a password entry
 prefilled with a secret, a "Press me" button, a
 ticked "Remember me" box and a counter label. Every
 change is written to STATUS_FILE as JSON, so the test can check what the
 client did without reading the screen. The password is never written out.
+With --ask, an "Ask me" button opens a small dialog with a "Yes" button.
 """
 
 import argparse
@@ -26,6 +27,7 @@ def main():
     p.add_argument("--name", default="fallingfast-fixture")
     p.add_argument("--color", default="#2050c0")
     p.add_argument("--at", nargs=2, type=int, default=[100, 100])
+    p.add_argument("--ask", action="store_true")
     a = p.parse_args()
 
     # Before GTK starts: WM_CLASS and the AT-SPI application name come from it.
@@ -84,6 +86,23 @@ def main():
     button.connect("focus-in-event", focused, "Press me")
     for w in (name, password, button, remember, counter):
         box.pack_start(w, False, False, 0)
+    if a.ask:
+
+        def ask(_):
+            dialog = Gtk.Dialog(title="Sure?", transient_for=win, modal=True)
+            dialog.add_button("Yes", Gtk.ResponseType.YES)
+
+            def answer(d, response):
+                state["answered"] = response == Gtk.ResponseType.YES
+                save()
+                d.destroy()
+
+            dialog.connect("response", answer)
+            dialog.show_all()
+
+        asker = Gtk.Button(label="Ask me")
+        asker.connect("clicked", ask)
+        box.pack_start(asker, False, False, 0)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
     save()

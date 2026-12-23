@@ -32,6 +32,7 @@ use zbus::zvariant::{Fd, OwnedValue, Value};
 
 use crate::atspi::{NodeInfo, ObjRef, Source};
 use crate::desk::{Desk, Folder, Group, SIZE, tied};
+use crate::kwin_input::FakeInput;
 use crate::pixels::{self, Canvas, PixelFormat};
 use crate::proc::ProcProbe;
 
@@ -72,6 +73,8 @@ pub struct Window {
     /// Where its content is on the screen: `[x, y, w, h]`.
     pub rect: [i32; 4],
     pub active: bool,
+    /// It has the size it is to have, so its place is right.
+    pub settled: bool,
     /// The names it can be known by: class, name, desktop file.
     pub classes: Vec<String>,
     pub caption: String,
@@ -87,7 +90,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn parse(report: &str) -> Vec<Window> {
     let line = |l: &str| {
         let f: Vec<&str> = l.split('\t').collect();
-        let [id, pid, x, y, w, h, active, class, name, file, caption] = f[..] else {
+        let [id, pid, x, y, w, h, active, settled, class, name, file, caption] = f[..] else {
             return None;
         };
         let n = |s: &str| s.parse::<i32>().ok();
@@ -96,6 +99,7 @@ fn parse(report: &str) -> Vec<Window> {
             pid: pid.parse().ok()?,
             rect: [n(x)?, n(y)?, n(w)?, n(h)?],
             active: active == "1",
+            settled: settled == "1",
             classes: [class, name, file]
                 .into_iter()
                 .filter(|c| !c.is_empty())
@@ -394,6 +398,7 @@ impl<S: Source> Source for Placed<S> {
                 self.inner
                     .pid(&obj.bus)
                     .and_then(|pid| matching(&windows, pid, &info.name, own.map(|e| [e[2], e[3]])))
+                    .filter(|w| w.settled)
                     // A toolkit that counts its shadow says so in the window's own corner.
                     .map(|w| {
                         let [x, y] = own.map_or([0, 0], |e| [e[0], e[1]]);
@@ -488,13 +493,16 @@ fn command(folder: &Folder, x: &XSocket, listener: UnixListener, bus: &str) -> R
 }
 
 /// Start KWin on the bus at `bus` and wait until it reports its windows.
+/// The input device returned is to be kept as long as the desktop: a KWin
+/// without a screen has no pointer or keyboard until one is there, and an app
+/// that started before would miss the first click.
 pub(crate) fn start(
     folder: &Folder,
     x: &XSocket,
     listener: UnixListener,
     bus: &str,
     deadline: Instant,
-) -> Result<(Seat, Group), String> {
+) -> Result<(Seat, Group, FakeInput), String> {
     let windows = Windows::default();
     let conn = loop {
         let tried = zbus::blocking::connection::Builder::address(bus)
@@ -528,7 +536,8 @@ pub(crate) fn start(
     let owner = seat.conn()?.unique_name().ok_or("no bus name")?;
     seat.run("fallingfast-desk", &SCRIPT.replacen("@OWNER@", owner, 1))?;
     up(&|s| lock(&s.windows).is_some())?;
-    Ok((seat, group))
+    let input = FakeInput::connect(&seat.wayland())?;
+    Ok((seat, group, input))
 }
 
 /// Claim what has to be there before anything is started on it.
@@ -551,10 +560,10 @@ mod tests {
 
     #[test]
     fn a_report_is_read_line_by_line() {
-        let got = parse("{a}\t12\t0\t0\t1280\t800\t1\torg.ff.A\ta\t\tOne two\nbroken\t1\n");
+        let got = parse("{a}\t12\t0\t0\t1280\t800\t1\t0\torg.ff.A\ta\t\tOne two\nbroken\t1\n");
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].rect, [0, 0, 1280, 800]);
-        assert!(got[0].active);
+        assert!(got[0].active && !got[0].settled);
         assert_eq!(got[0].classes, ["org.ff.A", "a"]);
         assert_eq!(got[0].caption, "One two");
         assert_eq!(parse(""), vec![]);
