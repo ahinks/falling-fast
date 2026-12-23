@@ -188,7 +188,8 @@ impl Input for LeasedInput {
 
     /// The lease is checked, not held, while posting: a stop during a post
     /// refuses the next one, as Esc twice does in core. Long text goes out in
-    /// pieces, so a stop also ends it part way.
+    /// pieces, so a stop also ends it part way; not on Windows, whose backend
+    /// stops at any key of the person's and must watch the whole text for it.
     fn post(
         &mut self,
         events: &[PlannedEvent],
@@ -196,7 +197,8 @@ impl Input for LeasedInput {
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
         let mut via = Ok("");
-        for piece in pieces(events) {
+        let whole = || vec![events.to_vec()];
+        for piece in if cfg!(windows) { whole() } else { pieces(events) } {
             // A poisoned lease refuses: no grant can be trusted.
             let granted = self.lease.lock().is_ok_and(|l| l.allows(self.id, mode, target));
             if !granted {
@@ -348,8 +350,10 @@ mod tests {
     }
 
     /// Text typed into a backend during which the user presses the stop key.
+    #[cfg(not(windows))]
     struct StoppedAt(Arc<Mutex<Lease>>, Arc<Mutex<String>>);
 
+    #[cfg(not(windows))]
     impl Input for StoppedAt {
         fn name(&self) -> &'static str {
             "stopped"
@@ -373,6 +377,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn a_stop_ends_long_text_part_way() {
         let lease = Arc::new(Mutex::new(Lease::new()));

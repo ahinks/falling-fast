@@ -783,12 +783,23 @@ Item {
                     spacing: 6
 
                     GlassField {
+                        id: learnedName
+                        // The entry whose name is being typed: the list may
+                        // get another order meanwhile.
+                        property var held: ({})
+                        Connections {
+                            target: learnedName.inputItem
+                            function onActiveFocusChanged() {
+                                if (learnedName.inputItem.activeFocus)
+                                    learnedName.held = row.modelData;
+                            }
+                        }
                         objectName: "learnedName-" + row.index
                         Layout.fillWidth: true
                         theme: settings.theme
                         accessibleName: "Name for: " + row.modelData.request
                         value: row.modelData.name || row.modelData.request
-                        onCommitted: text => settings.learnedEdited(row.modelData.id, "name", text.trim() === row.modelData.request ? "" : text.trim())
+                        onCommitted: text => settings.learnedEdited(held.id, "name", text.trim() === held.request ? "" : text.trim())
                     }
 
                     Note {

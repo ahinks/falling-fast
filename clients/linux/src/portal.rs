@@ -318,13 +318,17 @@ pub fn not_ready(error: &str) -> bool {
 /// Tries for a portal that is not ready: a minute, `READY_EVERY` apart.
 pub const READY_TRIES: usize = 30;
 pub const READY_EVERY: Duration = Duration::from_secs(2);
+/// A caller that wants to hear of a wait hears after this many tries: by
+/// then it is no portal that comes up with the desktop, or one that lacks
+/// the interface.
+pub const TELL_AFTER: usize = 5;
 /// Further tries for a caller that reports the minute's failure and goes on
 /// waiting: ten minutes, `LATE_EVERY` apart.
 pub const LATE_TRIES: usize = 20;
 pub const LATE_EVERY: Duration = Duration::from_secs(30);
 
 /// `attempt`, again while the portal is not ready, up to `tries` in all.
-/// With `late`, it is then told once and the slower tries follow.
+/// With `late`, it is told once after `TELL_AFTER`, and slower tries follow.
 pub fn when_ready<T>(
     tries: usize,
     late: Option<&dyn Fn()>,
@@ -336,7 +340,7 @@ pub fn when_ready<T>(
     loop {
         match attempt() {
             Err(e) if not_ready(&e) && tried < all => {
-                if tried == tries
+                if tried == tries.min(TELL_AFTER)
                     && let Some(late) = late
                 {
                     late();
@@ -561,7 +565,7 @@ mod tests {
         assert_eq!((got, slept, told), (Ok(4), vec![READY_EVERY; 3], 0));
         let (got, tried, _, _) = run(usize::MAX, false);
         assert_eq!((got, tried), (Err(absent()), READY_TRIES));
-        // After a minute the caller says so, and a later try still works.
+        // Told once after a few tries, and a later one still works.
         let (got, _, slept, told) = run(READY_TRIES + 2, true);
         assert_eq!((got, told), (Ok(READY_TRIES + 2), 1));
         assert_eq!(slept.last(), Some(&LATE_EVERY));

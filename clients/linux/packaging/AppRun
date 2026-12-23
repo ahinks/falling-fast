@@ -83,10 +83,8 @@ unset FALLINGFAST_OWNER_TOKEN FALLINGFAST_OWNER_BRAIN
 # A brain already listens: the client uses it. If it is another Falling Fast's
 # brain, which serves only the Falling Fast that started it, the client says so in
 # plain words and exits 3 (close the other Falling Fast first).
-running=0
-if listening; then
-  running=1
-  [ "$interactive" = 1 ] || exec "$CLIENT" "$@"
+if [ "$interactive" = 0 ] && listening; then
+  exec "$CLIENT" "$@"
 fi
 BRAIN=
 CLIENT_PID=
@@ -110,7 +108,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-if [ "$running" = 0 ]; then
+start_brain() {
   # A fresh 32-byte owner token for the brain started here. The brain reads it
   # once; the client proves it holds the same token and checks the brain's
   # answer before anything is sent, so a program that only holds the port gets
@@ -132,7 +130,7 @@ if [ "$running" = 0 ]; then
     fi
     sleep 0.1
   done
-fi
+}
 # Wait in the shell so it can run a signal trap without waiting for a foreground client.
 # Save stdin before the shell gives the asynchronous command /dev/null.
 client() {
@@ -145,6 +143,7 @@ client() {
   CLIENT_PID=
 }
 if [ "$interactive" = 0 ]; then
+  start_brain
   client "$@"
   exit "$status"
 fi
@@ -152,5 +151,12 @@ while :; do
   printf '\nWhat should Falling Fast do? (dry-run unless you passed --mode; empty line quits)\n> '
   IFS= read -r task || break
   [ -n "$task" ] || break
-  client "$@" --text "$task" --seconds 120
+  # Another Falling Fast may have closed since the last task, or this brain
+  # have ended: each task starts one if none is there.
+  if ! listening; then
+    # Not the last brain's token, should its place be taken meanwhile.
+    unset FALLINGFAST_OWNER_TOKEN FALLINGFAST_OWNER_BRAIN
+    start_brain
+  fi
+  client --seconds 120 "$@" --text "$task"
 done

@@ -78,5 +78,5 @@ while :; do
   printf '\nWhat should Falling Fast do? (dry-run unless you passed --mode; empty line quits)\n> '
   IFS= read -r task || break
   [ -n "$task" ] || break
-  "$CLIENT" "$@" --text "$task" --seconds 120 || true
+  "$CLIENT" --seconds 120 "$@" --text "$task" || true
 done

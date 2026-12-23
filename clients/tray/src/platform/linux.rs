@@ -385,9 +385,9 @@ struct Stream {
     /// The app's name: its window choice is kept under it.
     name: Option<String>,
     session: Option<Session>,
-    /// A reopen the user refused: kept until the stream closes, so the
-    /// dialog does not come back on every frame.
-    failed: Option<String>,
+    /// A reopen the user refused, and the request it was for: the dialog
+    /// does not come back on that request's every frame.
+    failed: Option<(u64, String)>,
     /// The person stopped sharing this stream. Its session is kept for the
     /// screen's size until it is asked for again.
     ended: bool,
@@ -504,6 +504,29 @@ impl Drop for Stream {
 }
 
 impl Capture for Stream {
+    /// A reopen that failed left no session, so no bounds either: this
+    /// request opens it, or says why not.
+    fn ready(&mut self) -> Result<(), String> {
+        let request = self.portal.requests.load(Ordering::SeqCst);
+        if let Some((at, e)) = &self.failed {
+            if *at == request {
+                return Err(e.clone());
+            }
+            self.failed = None;
+        }
+        if self.session.is_some() {
+            return Ok(()); // `grab` sees to the rest
+        }
+        let opened = if self.ended { self.reopen() } else { self.open() };
+        opened.map_err(|e| {
+            let e = plain(e);
+            if e != SHARING_STOPPED {
+                self.failed = Some((request, e.clone()));
+            }
+            e
+        })
+    }
+
     fn displays(&self) -> Vec<DisplayInfo> {
         self.capture().map(|c| c.displays()).unwrap_or_default()
     }
@@ -523,7 +546,7 @@ impl Capture for Stream {
         if self.ended {
             self.reopen()?;
         }
-        if let Some(e) = &self.failed {
+        if let Some((_, e)) = self.failed.as_ref().filter(|(at, _)| *at == request) {
             return Err(e.clone());
         }
         let remote = self.session.as_ref().is_some_and(|s| s.remote);
@@ -532,7 +555,8 @@ impl Capture for Stream {
             && !self.portal.stopped.load(Ordering::SeqCst)
             && let Err(e) = self.open()
         {
-            self.failed = Some(e.clone());
+            let e = plain(e);
+            self.failed = Some((request, e.clone()));
             return Err(e);
         }
         let not_open = || "the screen sharing session is not open".to_string();
@@ -1020,6 +1044,25 @@ mod tests {
         assert!(source.grab(1, &plan()).is_ok());
         assert_eq!(fake.asks().len(), 3);
 
+        // The desktop fails to share again: the reason, once a request, and
+        // the next request asks again.
+        fake.stop_sharing();
+        portal.new_request();
+        *fake.fail.lock().unwrap() = Some("portal: timed out".into());
+        assert!(source.grab(1, &plan()).is_err());
+        let asked = fake.asks().len();
+        portal.new_request();
+        *fake.fail.lock().unwrap() = Some("portal: timed out".into());
+        for _ in 0..3 {
+            assert_eq!(source.ready(), Err("portal: timed out".into()));
+        }
+        assert_eq!(fake.asks().len(), asked + 1);
+        *fake.fail.lock().unwrap() = None;
+        portal.new_request();
+        assert_eq!(source.ready(), Ok(()));
+        assert!(source.grab(1, &plan()).is_ok());
+        let asked = fake.asks().len();
+
         // Cancelling that dialog is a stop too.
         fake.stop_sharing();
         portal.new_request();
@@ -1027,7 +1070,7 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(source.grab(1, &plan()).err().as_deref(), Some(SHARING_STOPPED));
         }
-        assert_eq!(fake.asks().len(), 4);
+        assert_eq!(fake.asks().len(), asked + 1);
     }
 
     #[test]

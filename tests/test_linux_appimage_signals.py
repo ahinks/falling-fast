@@ -154,7 +154,7 @@ def test_apprun_in_a_terminal_asks_for_tasks_until_an_empty_line(appdir):
     assert os.waitstatus_to_exitcode(status) == 0, said
     assert said.count(b"What should Falling Fast do?") == 3
     asked = (appdir / "client.args").read_text().splitlines()
-    assert asked == ["--text first task --seconds 120", "--text second task --seconds 120"]
+    assert asked == ["--seconds 120 --text first task", "--seconds 120 --text second task"]
     assert (appdir / "brain.stopped").exists()
 
 

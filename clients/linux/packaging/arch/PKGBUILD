@@ -47,7 +47,7 @@ source=("$_pkgname::git+https://github.com/ahinks/falling-fast.git#branch=main"
         'fallingfast-tray.desktop')
 sha256sums=('SKIP'
             '6774c7f49ee21c1723f7ac91961a5bf9f3ee3ae6e4d82ff58bd358958b546461'
-            '30a973af1ab31cbd0b918eba02628e7b57fc399c4fd64fc2be4436fa142c6ddd'
+            '21ab8ec1956f60d4d7cbba9c82ed70b9b8bfc6e74fa05714c61801b2f3086e1e'
             '29b3d6c6effa55874fdaca629dabb9e30f2f0adadcce1c6e367daa3cdf18176c'
             '44ac00c6db92296dc18f025277076fe7e3c96086d72a50dbcf9a54764d916ea2'
             '61418660c23a9ced2b99f6f8674cbaea7deeaff7b3e245b2f593e17e73b32072')

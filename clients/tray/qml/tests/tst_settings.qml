@@ -246,6 +246,26 @@ Item {
             show(JSON.parse(JSON.stringify(view)));
             compare(child("learnedName-0"), name, "not built anew");
             verify(child("learnedSteps-0").text.indexOf("3 replays") >= 0);
+            // Another entry comes first while a name is typed: it goes to
+            // the one it was typed for.
+            const moved = JSON.parse(JSON.stringify(view));
+            moved.learned.learned.push(Object.assign({}, moved.learned.learned[0], {
+                id: "b2",
+                request: "something else"
+            }));
+            show(JSON.parse(JSON.stringify(moved)));
+            learned.clear();
+            const typed = child("learnedName-0").inputItem;
+            typed.forceActiveFocus();
+            typed.text = "Monthly report";
+            moved.learned.learned.reverse();
+            show(moved);
+            compare(typed.text, "Monthly report");
+            keyClick(Qt.Key_Return);
+            compare(learned.count, 1);
+            compare(learned.signalArguments[0][0], "a1");
+            compare(learned.signalArguments[0][2], "Monthly report");
+            show(JSON.parse(JSON.stringify(view)));
             learned.clear();
             waitForRendering(window);
             mouseClick(child("learnedAuto"));
