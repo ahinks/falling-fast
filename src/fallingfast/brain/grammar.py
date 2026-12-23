@@ -124,6 +124,7 @@ def planner_grammar(
     app_client: bool = False,
     draw: bool = True,
     browser: bool = False,
+    find: bool = False,
     own_desktop: bool = False,
 ) -> str:
     """The reply grammar for one turn. `elements`: the turn's table, or None."""
@@ -158,7 +159,7 @@ def planner_grammar(
     offer(f'"say " {quoted("said", "char*")}', f'"note " {quoted("noted", "char*")}', '"inspect " xy " " w " " h')
     if not guide:
         rules["done"] = f'"done " {quoted("summary", "char*")}'
-        _acting(rules, offer, quoted, words, ids=ids, enabled=enabled, browser=browser)
+        _acting(rules, offer, quoted, words, ids=ids, enabled=enabled, browser=browser, find=find)
         if not browser:
             offer(f'"task add " {words("new-task", 500)}', '"task " ("activate " | "done ") [0-9]{1,9}')
             if pointer:
@@ -202,7 +203,7 @@ def planner_grammar(
     return "".join(f"{name} ::= {body}\n" for name, body in {"root": root, **rules}.items())
 
 
-def _acting(rules, offer, quoted, words, *, ids: list[int], enabled: list[int], browser: bool) -> None:
+def _acting(rules, offer, quoted, words, *, ids: list[int], enabled: list[int], browser: bool, find: bool) -> None:
     alone, chord, mods = _keys()
     rules["key"] = _any(alone)
     rules["chord-key"] = _any(chord)
@@ -228,7 +229,7 @@ def _acting(rules, offer, quoted, words, *, ids: list[int], enabled: list[int], 
     )
     if not browser:
         offer('"hold " modifier', '"release " modifier')
-    else:
+    if find:
         offer(f'"find " {words("sought", MAX_FIND_CHARS)}')
     # `click #N` is not in the prompt, but the parser takes it and models write
     # it: left out, the grammar would turn it into a click at made-up numbers.

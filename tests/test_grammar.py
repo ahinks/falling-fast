@@ -167,10 +167,10 @@ SESSIONS = {
     "plain": {},
     "linux": {"platform": "linux", "app_client": True, "elements": True},
     "mac app": {"platform": "macos", "app_client": True, "elements": True, "pointer": True},
-    "own desktop": {"platform": "linux", "own_desktop": True, "elements": True},
+    "own desktop": {"platform": "linux", "own_desktop": True, "find": True, "elements": True},
     "no drawing": {"platform": "windows", "draw": False},
     "grid": {"space": "norm1000", "elements": True},
-    "browser": {"browser": True, "elements": True},
+    "browser": {"browser": True, "find": True, "elements": True},
     "guide": {"guide": True, "elements": True, "platform": "linux"},
     "old guide": {"guide": True, "draw": False, "elements": True, "platform": "macos"},
 }
@@ -199,7 +199,7 @@ def test_every_sampled_reply_parses(kind):
                 height=h,
                 space=kw.get("space", "pixels"),
                 elements=elements,
-                browser=kw.get("browser", False),
+                find=kw.get("find", False),
             )
             lines = reply.removesuffix("\n").split("\n")
             assert len(lines) <= limit

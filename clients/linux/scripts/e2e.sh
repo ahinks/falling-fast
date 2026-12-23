@@ -97,6 +97,8 @@ mkdir -p "$SCRATCH/data/applications"
 printf '[Desktop Entry]\nType=Application\nName=Desk Fixture\nExec="%s" "%s" "%s" --name desk-fixture %%U\nStartupWMClass=desk-fixture\n' \
   "$FIXTURE_PYTHON" "$ROOT/clients/linux/fixtures/gtk_fixture.py" "$SCRATCH/desk.json" \
   >"$SCRATCH/data/applications/desk-fixture.desktop"
+printf '[Desktop Entry]\nType=Application\nName=List Fixture\nExec="%s" "%s"\nStartupWMClass=list-fixture\n' \
+  "$FIXTURE_PYTHON" "$ROOT/clients/linux/fixtures/list_fixture.py" >"$SCRATCH/data/applications/list-fixture.desktop"
 printf '[Desktop Entry]\nType=Application\nName=Quits At Once\nExec=true\n' >"$SCRATCH/data/applications/quits.desktop"
 export FALLINGFAST_DESK_STATUS="$SCRATCH/desk.json"
 
@@ -106,4 +108,4 @@ export FALLINGFAST_OTHER_STATUS="$SCRATCH/other.json"
 cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test xvfb_e2e -- --nocapture
 cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test x11_keys -- --nocapture
 XDG_DATA_HOME="$SCRATCH/data" XDG_RUNTIME_DIR="$RUN" \
-  cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test own_desktop_e2e -- --nocapture
+  cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p fallingfast-linux --test own_desktop_e2e -- --nocapture --test-threads=1

@@ -418,7 +418,9 @@ RECOVERY_HINTS = {
     "a month as YYYY-MM, a week as YYYY-Www, a colour as #rrggbb and a slider as a number in its range.",
     "not_a_field": "that control does not take text. Press it, or use another one from this turn's list.",
     "page_failed": "the page did not load. Check the address, or try another site.",
-    "words_not_found": "those words are not on this page. Try fewer or other words, or another page.",
+    "words_not_found": "those words are not here. Try fewer or other words, another page, or scroll: a long list may "
+    "name only the rows it shows.",
+    "cannot_scroll_to": "this app does not scroll to its items when asked. Use scroll.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
@@ -438,9 +440,13 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    if not isinstance(error, str):
         return None
-    return RECOVERY_HINTS.get(error.split(":")[0].strip())
+    code = error.split(":")[0].strip()
+    # A search that comes up empty touched nothing, in Drive as well.
+    if mode not in ("background", "dry-run") and code not in ("words_not_found", "cannot_scroll_to"):
+        return None
+    return RECOVERY_HINTS.get(code)
 
 
 def client_to_session(at, frame):
@@ -719,8 +725,8 @@ class SessionBrain(Brain):
             n = getattr(c, "args", {}).get("el")
             if n is not None and listed is not None and listed is not table and not listed.same(n, table):
                 raise ValueError(f"#{n} is not what it was in the list you saw: call fallingfast_observe again")
-        if any(c.verb == "find" for c in commands) and not self.cfg.browser:
-            raise ValueError("find works only on a web page, in the browser")
+        if any(c.verb == "find" for c in commands) and not self.cfg.find:
+            raise ValueError("find works on web pages and in apps that list their controls, and this is neither")
         if any(c.verb == "until" for c in commands):
             raise ValueError("until works only inside a task")
         self.task = "Direct commands"

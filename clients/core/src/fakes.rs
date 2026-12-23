@@ -96,6 +96,7 @@ impl Accessibility for FakeAccessibility {
             AxAction::Press => "ax-press",
             AxAction::Focus => "ax-focus",
             AxAction::Insert(_) => "ax-insert",
+            AxAction::Show { .. } => "ax-show",
         })
     }
     fn front(&mut self) -> Option<(TargetBinding, String)> {

@@ -168,6 +168,10 @@ TEXT_FIRST_PROMPT = """
 Most turns come without a screenshot: the app's elements are listed instead, and you work from them. To see the app (a picture, a layout, text that is not listed), write inspect for the whole view and stop; the next turn has the screenshot. In a turn without one, write no coordinates except those listed for an element.
 """
 
+FIND_PROMPT = """
+find "words"              (bring the place in this app that says those words into view, even far down a list, and again for the next place; quicker than scrolling. Stop after it: the next turn shows it)
+"""
+
 ELEMENT_PROMPT = """
 Element commands (this turn lists the app's accessibility elements as #N):
 press #N                  (press a button, link, checkbox, tab or menu item; on a text field it focuses it)
@@ -317,6 +321,7 @@ def system_prompt(
     browser: bool = False,
     own_desktop: bool = False,
     text_first: bool = False,
+    find: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -338,6 +343,8 @@ def system_prompt(
     browser: the browser extension's tabs, read as text first (BROWSER_PROMPT).
     own_desktop: the client's screen is a desktop of the assistant's own.
     text_first: some turns have the element table and no screenshot.
+    find: the client can scroll an app to words in it (BROWSER_PROMPT always
+    has it).
     """
     if browser:
         prompt = BROWSER_PROMPT
@@ -365,6 +372,8 @@ def system_prompt(
         el = (GUIDE_ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
         return prompt + el + seen + _language_hint(language)
     el = (ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
+    if find:  # on every turn too, for the same reason
+        el += FIND_PROMPT
     if text_first:  # on every turn, with or without a table, so providers can cache it
         el += TEXT_FIRST_PROMPT
     return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)

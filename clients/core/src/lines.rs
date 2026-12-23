@@ -85,6 +85,10 @@ pub enum Line {
     },
     /// Open or bring forward an app, or open a folder, by name. Posts no input
     /// events, but it acts.
+    /// `find "words"`: bring the place of the app that says them into view.
+    Find {
+        words: String,
+    },
     Open {
         target: String,
     },
@@ -108,6 +112,7 @@ pub enum Ink {
 pub const MAX_TYPE_CHARS: usize = 2_000;
 pub const MAX_WAIT_MS: u64 = 10_000;
 pub const MAX_OPEN_CHARS: usize = 200;
+pub const MAX_FIND_CHARS: usize = 120;
 
 impl Line {
     pub fn is_element(&self) -> bool {
@@ -348,6 +353,14 @@ pub fn parse(line: &str) -> Result<Line, String> {
             }
             Line::Open { target }
         }
+        "find" => {
+            let words = unquote(quoted)?;
+            if words.trim().is_empty() || words.chars().count() > MAX_FIND_CHARS || words.chars().any(char::is_control)
+            {
+                return Err("find needs the words to look for".into());
+            }
+            Line::Find { words }
+        }
         "circle" => match (int(toks.next())?, int(toks.next())?, int(toks.next())?) {
             (x, y, r) if r > 0 => Line::Ink(Ink::Circle { x, y, r }),
             _ => return Err("circle needs a positive R".into()),
@@ -547,6 +560,16 @@ mod tests {
             }
         );
         assert!(open.posts_input(), "open acts, so the mode gate applies");
+    }
+
+    #[test]
+    fn parses_find() {
+        let find = parse(r#"find "Invoice 2087""#).unwrap();
+        let words = "Invoice 2087".into();
+        assert_eq!(find, Line::Find { words });
+        assert!(find.posts_input(), "it scrolls the app, so the mode gate applies");
+        assert!(parse(r#"find "  ""#).is_err());
+        assert!(parse(&format!(r#"find "{}""#, "a".repeat(MAX_FIND_CHARS + 1))).is_err());
     }
 
     #[test]

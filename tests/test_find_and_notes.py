@@ -17,15 +17,20 @@ def test_find_takes_a_few_quoted_words():
         assert isinstance(parse_line(bad), Rejected), bad
 
 
-@pytest.mark.parametrize("browser", [True, False])
-def test_only_a_page_can_be_searched(browser):
-    parser = LineParser(width=100, height=100, browser=browser)
-    assert len(parser.feed('find "opening hours"\n')) == browser
-    assert ('find "words"' in system_prompt(browser=browser)) == browser
+@pytest.mark.parametrize("find", [True, False])
+def test_find_is_for_clients_that_have_it(find):
+    parser = LineParser(width=100, height=100, find=find)
+    assert len(parser.feed('find "opening hours"\n')) == find
+    assert ('find "words"' in system_prompt(platform="linux", elements=True, find=find)) == find
+    assert 'find "words"' in system_prompt(browser=True)
+    assert 'find "words"' not in system_prompt(platform="linux", guide=True, find=find)
 
 
 def test_words_that_are_not_there_do_not_end_the_task():
-    assert "not on this page" in recoverable("words_not_found", "background")
+    for mode in ("background", "drive"):
+        assert "not here" in recoverable("words_not_found", mode)
+        assert "Use scroll" in recoverable("cannot_scroll_to", mode)
+    assert recoverable("stale_target", "drive") is None
 
 
 def context(notes):

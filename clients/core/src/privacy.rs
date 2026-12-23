@@ -393,6 +393,8 @@ pub struct AxNode {
     pub dialog: bool,
     /// A text field known to hold one line; false when it may hold more.
     pub single_line: bool,
+    /// Out of sight, as the app says: only in `Accessibility::whole_tree`.
+    pub hidden: bool,
     pub children: Vec<AxNode>,
 }
 
@@ -528,6 +530,136 @@ pub fn element_table_with_windows(
         })
         .collect();
     (table, windows, truncated)
+}
+
+/// A place in the app that says the words `find` looks for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub element: AxElement,
+    hidden: bool,
+    /// The nearest thing around it that shows only a part of what it holds,
+    /// this place not included: a list, a page.
+    clip: Option<[i64; 4]>,
+    /// How many places before it have the same names.
+    nth: usize,
+}
+
+/// GTK 3 places what is out of sight at i32::MIN.
+const FAR: i64 = 10_000_000;
+
+impl Place {
+    fn centre(&self) -> [i64; 2] {
+        centre([self.element.x, self.element.y, self.element.w, self.element.h])
+    }
+    pub fn in_view(&self) -> bool {
+        !self.hidden && self.clip.is_none()
+    }
+    /// A point to turn the wheel at, and how far this is from its middle.
+    /// None where the app does not say, or where it is not scrolled away.
+    pub fn off(&self) -> Option<(i64, i64, [i64; 2])> {
+        let c = self.clip?;
+        let (at, me) = (centre(c), self.centre());
+        let off = std::array::from_fn(|i| {
+            let half = c[i + 2] / 2;
+            let d = me[i] - at[i];
+            if d.abs() < half { 0 } else { d }
+        });
+        (off != [0, 0] && off.iter().all(|d| d.abs() < FAR)).then_some((at[0], at[1], off))
+    }
+    /// [`off`](Self::off) in one number: below or right is positive.
+    pub fn away(&self) -> i64 {
+        self.off().map_or(0, |(_, _, d)| d[0] + d[1])
+    }
+    /// The same place in a later look at the app.
+    pub fn same(&self, other: &Place) -> bool {
+        let names = |p: &Place| {
+            (
+                p.element.title.clone(),
+                p.element.label.clone(),
+                p.element.placeholder.clone(),
+            )
+        };
+        self.element.role == other.element.role && self.nth == other.nth && names(self) == names(other)
+    }
+}
+
+fn centre(r: [i64; 4]) -> [i64; 2] {
+    [r[0].saturating_add(r[2] / 2), r[1].saturating_add(r[3] / 2)]
+}
+
+fn holds(r: [i64; 4], p: [i64; 2]) -> bool {
+    (0..2).all(|i| p[i] >= r[i] && p[i] < r[i].saturating_add(r[i + 2]))
+}
+
+/// The places of the app that say `words`, in the app's own order, with those
+/// scrolled out of sight. Under the table's rules: only the bound app, never a
+/// secret field. A place says itself once: text inside a control that says the
+/// same is not another one.
+pub fn places(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2], words: &str) -> Vec<Place> {
+    fn fold(s: &str) -> String {
+        s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    }
+    struct Look<'a> {
+        binding: TargetBinding,
+        want: &'a str,
+        around: Vec<[i64; 4]>,
+        out: Vec<Place>,
+    }
+    fn walk(n: &AxNode, l: &mut Look) {
+        if n.secure || n.owner != Some(l.binding) {
+            return; // the whole subtree
+        }
+        let role = n.role.as_str();
+        let listed = CONTROLS.contains(&role) || CONTENT.contains(&role);
+        let says = |s: &Option<String>| s.as_deref().is_some_and(|s| fold(s).contains(l.want));
+        if listed && (says(&n.title) || says(&n.label) || says(&n.placeholder)) {
+            let element = AxElement {
+                role: n.role.clone(),
+                title: n.title.clone(),
+                label: n.label.clone(),
+                placeholder: n.placeholder.clone(),
+                id: n.id.clone(),
+                x: n.rect[0],
+                y: n.rect[1],
+                w: n.rect[2],
+                h: n.rect[3],
+                ..Default::default()
+            };
+            let at = centre(n.rect);
+            let mut place = Place {
+                element,
+                hidden: n.hidden,
+                clip: l.around.iter().rev().find(|r| !holds(**r, at)).copied(),
+                nth: 0,
+            };
+            place.nth = l
+                .out
+                .iter()
+                .filter(|p| Place { nth: 0, ..(*p).clone() }.same(&place))
+                .count();
+            l.out.push(place);
+            return;
+        }
+        let framed = n.rect[2] > 0 && n.rect[3] > 0 && n.rect.iter().all(|v| v.abs() < FAR);
+        if framed {
+            l.around.push(n.rect);
+        }
+        n.children.iter().for_each(|c| walk(c, l));
+        if framed {
+            l.around.pop();
+        }
+    }
+    let want = fold(words);
+    let mut l = Look {
+        binding,
+        want: &want,
+        around: vec![[0, 0, i64::from(frame[0]), i64::from(frame[1])]],
+        out: Vec::new(),
+    };
+    if !want.is_empty() {
+        roots.iter().for_each(|r| walk(r, &mut l));
+    }
+    l.out
 }
 
 /// `client.state.frontmost_app`: the target's name when it is frontmost, else

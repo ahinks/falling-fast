@@ -400,6 +400,7 @@ press KEY[+KEY]     hold KEY | release KEY                  wait MS
 hold mouse [left|right|middle] | release mouse
 until "Download complete" 300   until gone "Loading" 30   until change 60   (wait for the screen, seconds)
 inspect X Y W H     say "short spoken reply"                done "summary"
+find "Invoice 2087"  (scroll to those words, on a web page or in an app that lists its controls)
 task add "..." | task activate ID | task done ID | note "..."
 point "Click the \"Apply\" button"   (pointer lane, when configured)
 find "opening hours"                                        (browser: jump to these words, again for the next place)

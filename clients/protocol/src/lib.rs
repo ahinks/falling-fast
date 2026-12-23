@@ -132,6 +132,10 @@ pub const LEARNED: &str = "learned";
 /// Capability: Background shows and acts on a desktop of the assistant's own,
 /// not the user's.
 pub const OWN_DESKTOP: &str = "own_desktop";
+/// Opt-in: the client answers `find "words"` in an app: it brings the place
+/// that says them into view, also when that is scrolled out of sight.
+pub const FIND: &str = "find";
+
 /// It lists what is scheduled, shows notices and submits due requests itself.
 pub const SCHEDULE: &str = "schedule";
 /// It sends one frame when a watch asks (`screen.look`).

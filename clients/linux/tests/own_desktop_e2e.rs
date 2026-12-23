@@ -8,13 +8,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Backends, Input};
 use fallingfast_client_core::plan::PlannedEvent;
 use fallingfast_client_core::privacy::{CaptureScope, element_table, plan_capture};
 use fallingfast_client_core::protocol::Mode;
+use fallingfast_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
+use fallingfast_client_core::{Client, ClientConfig};
 use fallingfast_linux::desk::{Desk, DeskAx, DeskInput, SIZE, available};
+use fallingfast_linux::proc::ProcProbe;
 use fallingfast_linux::x11::X11;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -172,4 +175,80 @@ fn an_app_runs_where_the_user_does_not() {
     assert_eq!(Arc::strong_count(&desk), 1);
     drop(desk);
     wait_for("the last folder to go", || folders().is_empty());
+}
+
+/// The whole client on a desktop of its own: a row far down a real list comes
+/// into view, and into the elements the model gets.
+#[test]
+fn find_reaches_a_row_far_down_a_list() {
+    if std::env::var("FALLINGFAST_LINUX_E2E").as_deref() != Ok("1") {
+        eprintln!("skipped: run clients/linux/scripts/e2e.sh (sets FALLINGFAST_LINUX_E2E=1)");
+        return;
+    }
+    let desk = Desk::new();
+    let backends = Backends {
+        capture: desk.capture().unwrap(),
+        ax: Box::new(DeskAx::new(desk.clone())),
+        input: Box::new(DeskInput::new(desk.clone())),
+        probe: Box::new(ProcProbe),
+    };
+    let mut cfg = ClientConfig::new("fallingfast-linux/e2e");
+    cfg.mode = Mode::Background;
+    cfg.own_desktop = true;
+    let (client_end, mut brain) = mem_pair();
+    let say = |brain: &mut MemTransport, kind: &str, data: Value| {
+        let env = json!({"type": kind, "id": "e", "session": "s", "ts": 1.0, "data": data});
+        brain.send_text(env.to_string()).unwrap();
+    };
+    say(&mut brain, "session.created", json!({"session": "s", "brain": "test"}));
+    let mut client = Client::new(cfg, client_end, backends);
+    client.start(Duration::from_secs(1)).unwrap();
+    // What the brain got last, of one kind.
+    let last = |brain: &mut MemTransport, kind: &str| {
+        let mut got = Value::Null;
+        while let Some(m) = brain.recv(Duration::from_millis(20)).unwrap() {
+            if let Incoming::Text(t) = m
+                && let Ok(v) = serde_json::from_str::<Value>(&t)
+                && v["type"] == kind
+            {
+                got = v["data"].clone();
+            }
+        }
+        got
+    };
+    let mut seq = 0;
+    let mut look = |client: &mut Client<MemTransport>, brain: &mut MemTransport| {
+        assert!(client.capture_once().unwrap());
+        seq += 1;
+        (seq, last(brain, "ax.elements")["elements"].to_string())
+    };
+    let run = |client: &mut Client<MemTransport>, brain: &mut MemTransport, seq: i32, line: &str| {
+        let cmds = json!([{"cmd_id": "c1", "line": line, "frame_seq": seq, "mode": "background"}]);
+        say(brain, "computer.commands", json!({ "cmds": cmds }));
+        client.pump(Duration::from_millis(200)).unwrap();
+        last(brain, "computer.command.results")["results"][0].clone()
+    };
+    let (at, _) = look(&mut client, &mut brain);
+    // Another toolkit's list by hand: the name of its .desktop file.
+    let app = std::env::var("FALLINGFAST_LIST_APP").unwrap_or("List Fixture".into());
+    let r = run(&mut client, &mut brain, at, &format!("open \"{app}\""));
+    assert_eq!(r["observed"]["open"], "app", "{r}");
+    let mut now = (0, String::new());
+    wait_for("the first rows", || {
+        now = look(&mut client, &mut brain);
+        now.1.contains("Invoice 1\"")
+    });
+    assert!(!now.1.contains("Invoice 150\""), "{}", now.1);
+    for row in [150, 3, 199] {
+        let begun = Instant::now();
+        let r = run(&mut client, &mut brain, now.0, &format!("find \"invoice {row}\""));
+        eprintln!("row {row}: {} ms", begun.elapsed().as_millis());
+        assert_eq!(r["observed"]["via"], "ax-show", "{r}");
+        wait_for("the row", || {
+            now = look(&mut client, &mut brain);
+            now.1.contains(&format!("Invoice {row}\""))
+        });
+    }
+    let r = run(&mut client, &mut brain, now.0, "find \"receipt\"");
+    assert_eq!(r["error"], "words_not_found");
 }

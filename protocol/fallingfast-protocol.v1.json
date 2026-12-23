@@ -23,9 +23,9 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide", "browser"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "learned", "handover", "acting.shared", "own_desktop", "schedule", "screen.look"],
-  "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "open_not_found", "open_in_use", "open_no_window", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
-  "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "learned", "handover", "acting.shared", "own_desktop", "schedule", "screen.look", "find"],
+  "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "words_not_found", "cannot_scroll_to", "open_not_found", "open_in_use", "open_no_window", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
+  "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "ax-show", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
     "description": "Drawing on the user's screen: shapes, ink and the written answer card, sent as ordinary computer.commands lines (acknowledged with observed.via overlay, never posting input) in every mode, Guide included. The brain sends the lines below only to clients whose session.create capabilities include draw; without it only point and the four v1 lines (circle X Y R, arrow X1 Y1 X2 Y2, highlight X Y W H, clear) go out. draw.visible: the client lets its drawing layer into the frames it sends, so the model sees its own marks. Coordinates are frame pixels; #N is an element of the named table (WireCommand.element) and the drawing follows that element. The macOS client implements all of it.",
     "lines": [
@@ -165,7 +165,7 @@
         "mode": {"enum": ["dry-run", "background", "drive", "guide", "browser"]},
         "input_backend": {"type": "string", "maxLength": 64},
         "target_app": {"type": ["string", "null"], "maxLength": 256},
-        "capabilities": {"type": "array", "items": {"type": "string"}, "description": "From x-capabilities. acting.shared: this app runs several sessions and hands input to one of them at a time itself. Only sessions that also prove the owner token (owner_nonce, owner_proof) then hold the acting lock together, as one agent on this computer; without the proof it is ignored and the sessions exclude each other. own_desktop: in Background the frames, ax.elements (the app in front) and input are of a desktop of the assistant's own, never of the user's; `open \"Name\"` starts apps there, and no target_app is needed."},
+        "capabilities": {"type": "array", "items": {"type": "string"}, "description": "From x-capabilities. acting.shared: this app runs several sessions and hands input to one of them at a time itself. Only sessions that also prove the owner token (owner_nonce, owner_proof) then hold the acting lock together, as one agent on this computer; without the proof it is ignored and the sessions exclude each other. own_desktop: in Background the frames, ax.elements (the app in front) and input are of a desktop of the assistant's own, never of the user's; `open \"Name\"` starts apps there, and no target_app is needed. find: the client answers `find \"words\"` in an app that sends ax.elements: it scrolls the place that says them into view (observed.found places, showing number observed.place; the same words again go to the next) or refuses with words_not_found or cannot_scroll_to."},
         "drive_consent": {"type": "boolean"},
         "capture": {"enum": ["screen", "app"]},
         "confirmations": {"type": "boolean"},

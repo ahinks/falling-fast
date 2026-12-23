@@ -5,20 +5,25 @@
 //! Never run on real Linux by its author: cross-checked from macOS; the Xvfb
 //! end-to-end test exercises it against at-spi2-core and a GTK app.
 
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::task::Poll;
 use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use zbus::Message;
 use zbus::blocking::Connection;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
-use crate::atspi::{NodeInfo, ObjRef, Source, press_action_index};
+use crate::atspi::{NodeInfo, ObjRef, Source, has_state, press_action_index, state};
 use crate::display::{self, DisplayServer};
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const COMPONENT: &str = "org.a11y.atspi.Component";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const ACTION: &str = "org.a11y.atspi.Action";
@@ -37,6 +42,53 @@ fn e<E: std::fmt::Display>(err: E) -> String {
 pub struct DbusSource {
     conn: Connection,
     coords: u32,
+    /// The children of the element last asked about, which came along.
+    kids: Option<(ObjRef, Vec<ObjRef>)>,
+}
+
+/// What goes with a question.
+#[derive(Clone, Copy)]
+enum Ask {
+    Nothing,
+    Number(u32),
+    /// A property of the Accessible interface.
+    Prop(&'static str),
+}
+
+type Answer<'a> = Pin<Box<dyn Future<Output = zbus::Result<Message>> + 'a>>;
+
+/// Questions sent before the first answer is waited for.
+const AT_ONCE: usize = 32;
+
+/// Wait for all of them, in their order.
+async fn together(mut asked: Vec<Answer<'_>>) -> Vec<zbus::Result<Message>> {
+    let mut got: Vec<_> = asked.iter().map(|_| None).collect();
+    poll_fn(|cx| {
+        for (f, g) in asked.iter_mut().zip(&mut got).filter(|(_, g)| g.is_none()) {
+            if let Poll::Ready(answer) = f.as_mut().poll(cx) {
+                *g = Some(answer);
+            }
+        }
+        if got.iter().all(Option::is_some) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    got.into_iter().flatten().collect()
+}
+
+fn read<R: DeserializeOwned + Type>(answer: Result<Message, String>) -> Result<R, String> {
+    answer?.body().deserialize::<R>().map_err(e)
+}
+
+fn refs(kids: Vec<(String, OwnedObjectPath)>) -> Vec<ObjRef> {
+    let one = |(bus, path): (String, OwnedObjectPath)| ObjRef {
+        bus,
+        path: path.as_str().to_string(),
+    };
+    kids.into_iter().map(one).collect()
 }
 
 impl DbusSource {
@@ -93,6 +145,7 @@ impl DbusSource {
         Ok(DbusSource {
             conn,
             coords: COORD_SCREEN,
+            kids: None,
         })
     }
 
@@ -109,12 +162,37 @@ impl DbusSource {
             .map_err(e)
     }
 
+    fn send<'a>(&'a self, o: &'a ObjRef, iface: &'static str, method: &'static str, with: Ask) -> Answer<'a> {
+        let (conn, dest, path) = (self.conn.inner(), Some(o.bus.as_str()), o.path.as_str());
+        Box::pin(async move {
+            match with {
+                Ask::Nothing => conn.call_method(dest, path, Some(iface), method, &()).await,
+                Ask::Number(n) => conn.call_method(dest, path, Some(iface), method, &(n,)).await,
+                Ask::Prop(p) => {
+                    conn.call_method(dest, path, Some(iface), method, &(ACCESSIBLE, p))
+                        .await
+                }
+            }
+        })
+    }
+
+    fn ask(&self, o: &ObjRef, all: &[(&'static str, &'static str, Ask)]) -> Vec<Result<Message, String>> {
+        let asked = all
+            .iter()
+            .map(|(iface, method, with)| self.send(o, iface, method, *with))
+            .collect();
+        zbus::block_on(together(asked))
+            .into_iter()
+            .map(|a| a.map_err(e))
+            .collect()
+    }
+
     fn prop<T>(&self, dest: &str, path: &str, iface: &str, name: &str) -> Result<T, String>
     where
         T: TryFrom<OwnedValue>,
         T::Error: std::fmt::Display,
     {
-        let v: OwnedValue = self.call(dest, path, "org.freedesktop.DBus.Properties", "Get", &(iface, name))?;
+        let v: OwnedValue = self.call(dest, path, PROPERTIES, "Get", &(iface, name))?;
         T::try_from(v).map_err(e)
     }
 
@@ -160,36 +238,61 @@ impl Source for DbusSource {
         .ok()
     }
 
+    /// All asked at once: one at a time, a window of a few hundred elements
+    /// took most of a second to read.
     fn info(&mut self, o: &ObjRef) -> Result<NodeInfo, String> {
-        let (b, p) = (o.bus.as_str(), o.path.as_str());
-        let interfaces: Vec<String> = self.call(b, p, ACCESSIBLE, "GetInterfaces", &())?;
-        let extents = if interfaces.iter().any(|i| i == COMPONENT) {
-            self.call::<_, (i32, i32, i32, i32)>(b, p, COMPONENT, "GetExtents", &(self.coords,))
-                .ok()
-                .map(|(x, y, w, h)| [x, y, w, h])
-        } else {
-            None
+        let prop = |name| (PROPERTIES, "Get", Ask::Prop(name));
+        let mut got = self
+            .ask(
+                o,
+                &[
+                    (ACCESSIBLE, "GetState", Ask::Nothing),
+                    (ACCESSIBLE, "GetRole", Ask::Nothing),
+                    (ACCESSIBLE, "GetRoleName", Ask::Nothing),
+                    (ACCESSIBLE, "GetInterfaces", Ask::Nothing),
+                    (ACCESSIBLE, "GetChildren", Ask::Nothing),
+                    (COMPONENT, "GetExtents", Ask::Number(self.coords)),
+                    prop("Name"),
+                    prop("Description"),
+                ],
+            )
+            .into_iter();
+        let mut next = || got.next().ok_or_else(|| "at-spi: no answer".to_string())?;
+        let mut info = NodeInfo {
+            states: read(next())?,
+            role: read(next())?,
+            role_name: read(next())?,
+            interfaces: read(next())?,
+            ..Default::default()
         };
-        Ok(NodeInfo {
-            role: self.call(b, p, ACCESSIBLE, "GetRole", &())?,
-            role_name: self.call(b, p, ACCESSIBLE, "GetRoleName", &())?,
-            name: self.prop(b, p, ACCESSIBLE, "Name").unwrap_or_default(),
-            description: self.prop(b, p, ACCESSIBLE, "Description").unwrap_or_default(),
-            states: self.call(b, p, ACCESSIBLE, "GetState", &())?,
-            interfaces,
-            extents,
-        })
+        self.kids = read::<Vec<(String, OwnedObjectPath)>>(next())
+            .ok()
+            .map(|k| (o.clone(), refs(k)));
+        let at = read::<(i32, i32, i32, i32)>(next()).ok();
+        info.extents = at.filter(|_| info.has("Component")).map(|(x, y, w, h)| [x, y, w, h]);
+        let mut text = || read::<OwnedValue>(next()).and_then(|v| String::try_from(v).map_err(e));
+        info.name = text().unwrap_or_default();
+        info.description = text().unwrap_or_default();
+        Ok(info)
     }
 
     fn children(&mut self, o: &ObjRef) -> Result<Vec<ObjRef>, String> {
-        let kids: Vec<(String, OwnedObjectPath)> = self.call(&o.bus, &o.path, ACCESSIBLE, "GetChildren", &())?;
-        Ok(kids
-            .into_iter()
-            .map(|(bus, path)| ObjRef {
-                bus,
-                path: path.as_str().to_string(),
-            })
-            .collect())
+        if let Some((_, kids)) = self.kids.take_if(|(of, _)| of == o) {
+            return Ok(kids);
+        }
+        Ok(refs(self.call(&o.bus, &o.path, ACCESSIBLE, "GetChildren", &())?))
+    }
+
+    fn shows(&mut self, all: &[ObjRef]) -> bool {
+        all.chunks(AT_ONCE).any(|some| {
+            let asked = some
+                .iter()
+                .map(|o| self.send(o, ACCESSIBLE, "GetState", Ask::Nothing))
+                .collect();
+            zbus::block_on(together(asked))
+                .into_iter()
+                .any(|s| read(s.map_err(e)).is_ok_and(|s: Vec<u32>| has_state(&s, state::SHOWING)))
+        })
     }
 
     fn text(&mut self, o: &ObjRef, max: i32) -> Option<String> {
@@ -233,6 +336,36 @@ impl Source for DbusSource {
         } else {
             Err("bad_command: focus was refused".into())
         }
+    }
+
+    fn show(&mut self, o: &ObjRef, focus: bool) -> Result<(), String> {
+        const ANYWHERE: u32 = 6; // AtspiScrollType
+        const NEAR: usize = 3; // a row takes the focus, not the text in it
+        if let Ok(true) = self.call(&o.bus, &o.path, COMPONENT, "ScrollTo", &(ANYWHERE,)) {
+            return Ok(());
+        }
+        // Where the app says how far away it is, the wheel does it better.
+        let placed = |s: &mut Self| {
+            let r: Result<(i32, i32, i32, i32), _> = s.call(&o.bus, &o.path, COMPONENT, "GetExtents", &(s.coords,));
+            r.is_ok_and(|r| r.0 != i32::MIN && r.1 != i32::MIN)
+        };
+        let mut at = o.clone();
+        for _ in 0..NEAR {
+            if !focus || placed(self) {
+                break;
+            }
+            if self.grab_focus(&at).is_ok() {
+                std::thread::sleep(Duration::from_millis(100));
+                if placed(self) {
+                    return Ok(());
+                }
+            }
+            match self.prop::<(String, OwnedObjectPath)>(&at.bus, &at.path, ACCESSIBLE, "Parent") {
+                Ok((bus, path)) if bus == o.bus => at.path = path.as_str().to_string(),
+                _ => break,
+            }
+        }
+        Err("cannot_scroll_to".into())
     }
 
     fn insert_text(&mut self, o: &ObjRef, text: &str) -> Result<(), String> {

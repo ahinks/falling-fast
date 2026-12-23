@@ -16,8 +16,9 @@ One command per line; a line is executed as soon as its newline arrives.
     copy X Y W H        (copy that part of the screenshot to the clipboard as
                          an image; the brain crops the frame, the client only
                          puts the picture on the clipboard)
-    find "words"        (browser tabs only: scroll to those words on the page;
-                         the same line again goes to the next place)
+    find "words"        (browser tabs, and clients with the `find` capability:
+                         scroll to those words on the page or in the app; the
+                         same line again goes to the next place)
     press #N | click #N  type #N "text"  focus #N   (act on element N of the
                                                      accessibility table)
     point X Y ["label"] | point #N ["label"]        (Guide: show, never act)
@@ -673,7 +674,7 @@ class LineParser:
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
-    browser: bool = False  # the extension's tabs: `find` works only there
+    find: bool = False  # the client has `find`: its prompt offers it
 
     def __post_init__(self) -> None:
         if self.space not in COORDINATE_SPACES:
@@ -711,8 +712,8 @@ class LineParser:
                 p = grid_to_frame(p, self.width, self.height)
         else:
             p = parse_line(line, width=self.width, height=self.height, index=self.count, elements=self.elements)
-        if isinstance(p, Command) and p.verb == "find" and not self.browser:
-            p = None  # only a page can be searched, and only its prompt offers it
+        if isinstance(p, Command) and p.verb == "find" and not self.find:
+            p = None
         if p is None:
             if stripped:
                 self.prose.append(stripped)

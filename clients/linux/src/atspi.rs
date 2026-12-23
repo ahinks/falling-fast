@@ -117,6 +117,8 @@ pub struct Accessible {
     pub enabled: bool,
     /// Component.GetExtents mapped to frame pixels by the backend.
     pub rect: [i64; 4],
+    /// Not SHOWING: scrolled away, or in a tab that is not in front.
+    pub hidden: bool,
     /// A dialog, alert or file chooser by its numeric role (`is_dialog`);
     /// the role name is checked in `to_ax` too.
     pub dialog: bool,
@@ -144,6 +146,7 @@ pub fn to_ax(a: &Accessible, app: TargetBinding) -> AxNode {
         rect: a.rect,
         dialog: !secure && (a.dialog || is_dialog_name(&a.role_name)),
         single_line: !secure && role == "field" && a.single_line,
+        hidden: a.hidden,
         children: if secure {
             Vec::new()
         } else {
@@ -215,6 +218,11 @@ pub trait Source {
     /// with none of them is refused: action 0 could be anything.
     fn do_action(&mut self, obj: &ObjRef, preferred: &[&str]) -> Result<(), String>;
     fn grab_focus(&mut self, obj: &ObjRef) -> Result<(), String>;
+    /// Whether any of these has the SHOWING state.
+    fn shows(&mut self, all: &[ObjRef]) -> bool;
+    /// Component.ScrollTo, else the focus where that is allowed: GTK 3
+    /// scrolls to what has it. `cannot_scroll_to` when it stays out of sight.
+    fn show(&mut self, obj: &ObjRef, focus: bool) -> Result<(), String>;
     /// EditableText.InsertText at the caret (the end when there is none).
     fn insert_text(&mut self, obj: &ObjRef, text: &str) -> Result<(), String>;
 }
@@ -297,6 +305,8 @@ struct Walk<'a> {
     buses: HashMap<String, bool>,
     region: [f64; 4],
     frame: [u32; 2],
+    /// With what is out of sight.
+    whole: bool,
     nodes: usize,
     listed: Vec<Listed>,
 }
@@ -315,6 +325,17 @@ impl Walk<'_> {
         ok
     }
 
+    /// In the frame, or somewhere the app does not say.
+    fn may_show(&self, info: &NodeInfo) -> bool {
+        info.extents.is_some_and(|e| {
+            if e[0] == i32::MIN {
+                return e[2] > 0 && e[3] > 0;
+            }
+            let r = to_frame(e, self.region, self.frame);
+            (0..2).all(|i| r[i + 2] > 0 && r[i] < i64::from(self.frame[i]) && r[i].saturating_add(r[i + 2]) > 0)
+        })
+    }
+
     fn node(&mut self, obj: &ObjRef, depth: usize) -> Option<Accessible> {
         if depth > MAX_DEPTH || self.nodes >= MAX_NODES {
             return None;
@@ -323,7 +344,14 @@ impl Walk<'_> {
         let info = self.src.info(obj).ok()?;
         // The application root has no SHOWING state; below it, hidden
         // subtrees (other tabs, closed menus) are skipped.
-        if depth > 0 && !has_state(&info.states, state::SHOWING) {
+        let mut hidden = depth > 0 && !has_state(&info.states, state::SHOWING);
+        if hidden && !info.secure() && has_state(&info.states, state::VISIBLE) && self.may_show(&info) {
+            // GTK 3 says so of the whole area around a list once that is
+            // scrolled, but not of the rows in it that show.
+            let kids = self.src.children(obj).unwrap_or_default();
+            hidden = !self.src.shows(&kids);
+        }
+        if hidden && !self.whole {
             return None;
         }
         let secure = info.secure();
@@ -355,6 +383,7 @@ impl Walk<'_> {
             text,
             enabled,
             rect,
+            hidden,
             dialog: !secure && is_dialog(info.role, &info.role_name),
             placeholder: placeholder.as_deref().and_then(some),
             single_line: field
@@ -392,6 +421,7 @@ pub fn read_tree(
     probe: &dyn ProcessProbe,
     region: [f64; 4],
     frame: [u32; 2],
+    whole: bool,
 ) -> Result<(Vec<AxNode>, Vec<Listed>), String> {
     let apps = target_apps(src, target, probe)?;
     let buses = apps.iter().map(|a| (a.bus.clone(), true)).collect();
@@ -402,6 +432,7 @@ pub fn read_tree(
         buses,
         region,
         frame,
+        whole,
         nodes: 0,
         listed: Vec::new(),
     };
@@ -790,6 +821,17 @@ pub mod tests {
             self.acted.push(("focus".into(), o.clone()));
             Ok(())
         }
+        fn shows(&mut self, all: &[ObjRef]) -> bool {
+            all.iter().any(|o| {
+                self.nodes
+                    .get(o)
+                    .is_some_and(|n| has_state(&n.0.states, state::SHOWING))
+            })
+        }
+        fn show(&mut self, o: &ObjRef, _focus: bool) -> Result<(), String> {
+            self.acted.push(("show".into(), o.clone()));
+            Ok(())
+        }
         fn insert_text(&mut self, o: &ObjRef, text: &str) -> Result<(), String> {
             self.acted.push((format!("insert {text}"), o.clone()));
             Ok(())
@@ -809,7 +851,15 @@ pub mod tests {
         let target = TargetBinding { pid: 10, start_time: 7 };
         let probe = Alive(HashMap::from([(10, 7), (20, 9)]));
         // Frame shows global [100,100,400,300] at 800x600 (scale 2).
-        let (roots, listed) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [800, 600]).unwrap();
+        let (roots, listed) = read_tree(
+            &mut bus,
+            target,
+            &probe,
+            [100.0, 100.0, 400.0, 300.0],
+            [800, 600],
+            false,
+        )
+        .unwrap();
         assert!(
             bus.info_reads.iter().all(|o| o.bus != ":1.9"),
             "the other app's objects are never read, even embedded"
@@ -861,7 +911,7 @@ pub mod tests {
             pid: 10,
             start_time: 99,
         };
-        let (roots, listed) = read_tree(&mut bus, reused, &probe, [0.0, 0.0, 10.0, 10.0], [10, 10]).unwrap();
+        let (roots, listed) = read_tree(&mut bus, reused, &probe, [0.0, 0.0, 10.0, 10.0], [10, 10], false).unwrap();
         assert!(roots.is_empty() && listed.is_empty() && bus.info_reads.is_empty());
     }
 
@@ -878,7 +928,15 @@ pub mod tests {
             for path in ["/name", "/pw", "/go"] {
                 bus.nodes.get_mut(&obj(":1.5", path)).unwrap().0.states = states.clone();
             }
-            let (roots, _) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [800, 600]).unwrap();
+            let (roots, _) = read_tree(
+                &mut bus,
+                target,
+                &probe,
+                [100.0, 100.0, 400.0, 300.0],
+                [800, 600],
+                false,
+            )
+            .unwrap();
             let (table, _) = element_table(&roots, target, [800, 600]);
             assert!(table.iter().any(|e| e.placeholder.as_deref() == Some("Your name")));
             table
@@ -903,7 +961,15 @@ pub mod tests {
             for b in bits {
                 info.states[(b / 32) as usize] |= 1 << (b % 32);
             }
-            let (roots, _) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [800, 600]).unwrap();
+            let (roots, _) = read_tree(
+                &mut bus,
+                target,
+                &probe,
+                [100.0, 100.0, 400.0, 300.0],
+                [800, 600],
+                false,
+            )
+            .unwrap();
             let (table, _) = element_table(&roots, target, [800, 600]);
             let go = table.into_iter().find(|e| e.title.as_deref() == Some("Go")).unwrap();
             (go.role, go.value)
@@ -962,7 +1028,15 @@ pub mod tests {
             .push(obj(":1.5", "/dlg"));
         let target = TargetBinding { pid: 10, start_time: 7 };
         let probe = Alive(HashMap::from([(10, 7)]));
-        let (roots, _) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [400, 300]).unwrap();
+        let (roots, _) = read_tree(
+            &mut bus,
+            target,
+            &probe,
+            [100.0, 100.0, 400.0, 300.0],
+            [400, 300],
+            false,
+        )
+        .unwrap();
         let (table, _) = element_table(&roots, target, [400, 300]);
         let dialog = |t: &str| {
             table
@@ -996,7 +1070,7 @@ pub mod tests {
         };
         let listed = |mut bus: FakeBus, size: [u32; 2]| {
             let region = [0.0, 0.0, size[0] as f64, size[1] as f64];
-            let (roots, _) = read_tree(&mut bus, target, &probe, region, size).unwrap();
+            let (roots, _) = read_tree(&mut bus, target, &probe, region, size, false).unwrap();
             let (table, _) = element_table(&roots, target, size);
             table
                 .into_iter()

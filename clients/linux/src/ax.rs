@@ -27,12 +27,28 @@ impl<S: Source> AtspiAx<S> {
     }
 }
 
-impl<S: Source> Accessibility for AtspiAx<S> {
-    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
-        let (roots, listed) = atspi::read_tree(&mut self.src, target, self.probe.as_ref(), region, frame)?;
+impl<S: Source> AtspiAx<S> {
+    fn read(
+        &mut self,
+        target: TargetBinding,
+        region: [f64; 4],
+        frame: [u32; 2],
+        whole: bool,
+    ) -> Result<Vec<AxNode>, String> {
+        let (roots, listed) = atspi::read_tree(&mut self.src, target, self.probe.as_ref(), region, frame, whole)?;
         self.listed = listed;
         self.last_target = Some(target);
         Ok(roots)
+    }
+}
+
+impl<S: Source> Accessibility for AtspiAx<S> {
+    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.read(target, region, frame, false)
+    }
+
+    fn whole_tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.read(target, region, frame, true)
     }
 
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
@@ -57,6 +73,7 @@ impl<S: Source> Accessibility for AtspiAx<S> {
             AxAction::Press => self.src.do_action(&found, &PRESS_ACTIONS).map(|_| "ax-press"),
             AxAction::Focus => self.src.grab_focus(&found).map(|_| "ax-focus"),
             AxAction::Insert(text) => self.src.insert_text(&found, text).map(|_| "ax-insert"),
+            AxAction::Show { focus } => self.src.show(&found, *focus).map(|_| "ax-show"),
         }
     }
 }

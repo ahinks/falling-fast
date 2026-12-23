@@ -96,6 +96,16 @@ def test_the_brain_skips_the_pointer_and_still_passes_the_gate():
     assert step.extra["verdict"] in ("allow", "confirm")
 
 
+def test_a_toggle_of_the_same_name_and_one_behind_the_dialog_are_not_it():
+    """Both were pressed on screens the rules had not seen before."""
+    twice = table(el("AXButton", "Shuffle"), el("AXCheckBox", "Shuffle", 100, 700))
+    assert line_for("Click the Shuffle button", twice) is None
+    assert line_for("Click the Mute button", table(el("AXCheckBox", "Mute"))) == "press #1"
+    behind = el("AXTextField", "Search")
+    assert line_for("Click the Search field in the dialog", table(behind)) is None
+    assert line_for("Click the Search field in the dialog", table({**behind, "dialog": "Print"})) == "focus #1"
+
+
 def test_the_brain_moves_a_near_miss_onto_the_checkbox():
     pointer = ScriptedPointer(["click 143 76"])
     boxes = table(el("AXCheckBox", "", 140, 60, 13, 13), el("AXRow", "Ana", 100, 50, 300, 40))

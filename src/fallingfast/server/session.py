@@ -1267,6 +1267,7 @@ class Session:
                 draw="draw" in self.capabilities and not self.local,
                 draw_visible="draw.visible" in self.capabilities and not self.local,
                 browser=self.browser,
+                find=self.browser or (self.reads_elements and "find" in self.capabilities),
                 text_first=self.text_first(cfg),
                 # Its page changes only when it acts: nothing to watch for.
                 replan_check=False if self.browser else None,

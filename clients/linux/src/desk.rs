@@ -732,6 +732,10 @@ impl Accessibility for DeskAx {
         Ok(read.unwrap_or_default())
     }
 
+    fn whole_tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.ax()?.whole_tree(target, region, frame)
+    }
+
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         self.ax()?.act(target, element, action)
     }

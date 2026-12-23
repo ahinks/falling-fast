@@ -16,7 +16,7 @@ use crate::lines::{self, Ink, Line};
 use crate::media::{self, MediaKind};
 use crate::owner;
 use crate::plan::{self, Mapping};
-use crate::privacy::{self, CaptureScope, FrameGuard, HideList, TargetBinding};
+use crate::privacy::{self, CaptureScope, FrameGuard, HideList, Place, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::transport::{Incoming, Transport};
@@ -186,6 +186,8 @@ pub struct Client<T: Transport> {
     /// The app in front on a desktop of the assistant's own, as of the last
     /// frame: its elements are the table, so they are what `#N` acts on.
     front: Option<(TargetBinding, String)>,
+    /// What `find` last looked for in which app, and the place it showed.
+    found: Option<(TargetBinding, String, usize)>,
     /// The confirmation waiting for the app (`ConfirmPolicy::Ask`).
     pending_confirm: Option<ConfirmRequest>,
     /// Local-only notes (never sent to the brain or a model).
@@ -224,6 +226,7 @@ impl<T: Transport> Client<T> {
             overlay: None,
             learns: false,
             front: None,
+            found: None,
             pending_confirm: None,
             log: Vec::new(),
             said: Vec::new(),
@@ -324,6 +327,7 @@ impl<T: Transport> Client<T> {
         }
         if target_app.is_some() || self.own_desktop() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+            capabilities.push(crate::protocol::FIND.to_string());
         }
         if self.cfg.shared_acting {
             capabilities.push(ACTING_SHARED.to_string());
@@ -802,6 +806,9 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
+        if let Line::Find { words } = &line {
+            return self.find(words);
+        }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self.mapping(seq).ok_or("no_frame_mapping")?;
         let events = plan::plan(&line, &mapping)?;
@@ -899,6 +906,88 @@ impl<T: Transport> Client<T> {
         Ok(json!({ "via": "noop", "open": "app", "opened_app": opened }))
     }
 
+    /// `find "words"`: scroll the app to the place that says them, and to the
+    /// next one when the same words come again. The next picture shows it.
+    fn find(&mut self, words: &str) -> Result<Value, String> {
+        /// Places tried: one in a closed tab can not be scrolled to.
+        const TRIES: usize = 3;
+        let target = self.binding().ok_or("no_target_app")?;
+        if self.cfg.mode == Mode::DryRun {
+            return Ok(json!({ "via": "dry-run", "planned": ["find"] }));
+        }
+        let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
+        let tree = self.b.ax.whole_tree(target, m.region, m.frame)?;
+        let places = privacy::places(&tree, target, m.frame, words);
+        if places.is_empty() {
+            return Err("words_not_found".into());
+        }
+        let first = match &self.found {
+            Some((app, said, at)) if *app == target && said == words => at + 1,
+            _ => 0,
+        };
+        for at in (first..first + places.len().min(TRIES)).map(|i| i % places.len()) {
+            if self.show(target, &m, &places[at], words)? {
+                self.found = Some((target, words.to_string(), at));
+                return Ok(json!({ "via": "ax-show", "found": places.len(), "place": at + 1 }));
+            }
+        }
+        Err("cannot_scroll_to".into())
+    }
+
+    /// Bring `place` into view: by asking the app, else with the wheel over
+    /// what it is in, looking again after each turn of it.
+    fn show(&mut self, target: TargetBinding, m: &Mapping, place: &Place, words: &str) -> Result<bool, String> {
+        const TURNS: usize = 8;
+        const MOST: f64 = 6000.0;
+        const SETTLE: Duration = Duration::from_millis(100);
+        const LONGEST: Duration = Duration::from_secs(4);
+        if place.in_view() {
+            return Ok(true);
+        }
+        let focus = self.cfg.mode == Mode::Drive || self.own_desktop();
+        match self.b.ax.act(target, &place.element, &AxAction::Show { focus }) {
+            Ok(_) => return Ok(true),
+            Err(e) if e == "cannot_scroll_to" => {}
+            Err(e) => return Err(e),
+        }
+        let (mut now, mut scale) = (place.clone(), 1.0);
+        let begun = Instant::now();
+        for _ in 0..TURNS {
+            if begun.elapsed() > LONGEST {
+                break;
+            }
+            let Some((x, y, off)) = now.off() else { break };
+            let line = |d: [f64; 2]| Line::Scroll {
+                x,
+                y,
+                dx: d[0].clamp(-MOST, MOST) as i64,
+                dy: d[1].clamp(-MOST, MOST) as i64,
+            };
+            let asked = off.map(|d| d as f64 * scale);
+            let events = plan::plan(&line(asked), m)?;
+            if self.b.input.post(&events, self.cfg.mode, Some(target)).is_err() {
+                break;
+            }
+            std::thread::sleep(SETTLE);
+            let tree = self.b.ax.whole_tree(target, m.region, m.frame)?;
+            let again = privacy::places(&tree, target, m.frame, words);
+            let Some(next) = again.into_iter().find(|p| p.same(&now)) else {
+                break;
+            };
+            if next.in_view() {
+                return Ok(true);
+            }
+            // Closer, or past it: what the last turn moved says how far to turn.
+            let ([before, after], asked) = ([now.away(), next.away()], (now.away() as f64 * scale).abs().min(MOST));
+            if after.abs() >= before.abs() {
+                break;
+            }
+            scale = (asked / (before - after).abs() as f64).clamp(0.1, 20.0);
+            now = next;
+        }
+        Ok(false)
+    }
+
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
         let target = self.binding().ok_or("no_target_app")?;
         let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
@@ -971,6 +1060,7 @@ impl<T: Transport> Client<T> {
                 AxAction::Press => "press",
                 AxAction::Focus => "focus",
                 AxAction::Insert(_) => "insert",
+                AxAction::Show { .. } => "show",
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }

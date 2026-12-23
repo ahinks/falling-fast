@@ -1,9 +1,11 @@
 //! A whole client session against a scripted brain in memory, with the fake
 //! OS backends. Nothing on this machine is captured or touched.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{AxAction, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
 use fallingfast_client_core::fakes::{self, FakeHandles};
 use fallingfast_client_core::media;
 use fallingfast_client_core::plan::PlannedEvent;
@@ -940,7 +942,7 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
     let create = brain.expect("session.create");
     assert_eq!(
         create["capabilities"],
-        json!(["ax.query", "own_desktop", "ax.elements"])
+        json!(["ax.query", "own_desktop", "ax.elements", "find"])
     );
     assert_eq!(create.get("target_app"), None);
 
@@ -986,6 +988,124 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
         t: 1.0,
     };
     assert_eq!(c.on_user_event(moved).unwrap(), Decision::Ignore);
+}
+
+#[test]
+fn find_scrolls_to_each_place_that_says_the_words() {
+    let find = |words: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("find \"{words}\""), "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    let row = |title: &str, y: i64| AxNode {
+        role: "row".into(),
+        children: vec![button(title, [0, y, 200, 20], true)], // says the same: one place
+        ..button(title, [0, y, 200, 20], true)
+    };
+    let secret = AxNode {
+        secure: true,
+        ..button("Invoice secret", [0, 40, 200, 20], true)
+    };
+    *h.tree.borrow_mut() = vec![row("Invoice  2086", 20), secret, row("INVOICE 2087", 9000)];
+    assert!(c.capture_once().unwrap());
+    for kind in ["media", "media.frame.meta", "ax.elements"] {
+        brain.expect(kind);
+    }
+    for place in [1, 2, 1] {
+        let r = command(&mut brain, &mut c, find("invoice 208", "background"));
+        assert_eq!(r[0]["observed"], json!({"via": "ax-show", "found": 2, "place": place}));
+    }
+    let show = AxAction::Show { focus: false };
+    assert_eq!(
+        *h.acted.borrow(),
+        [("INVOICE 2087".to_string(), show)],
+        "the other is in view"
+    );
+    let r = command(&mut brain, &mut c, find("invoice 2087", "background"));
+    assert_eq!(r[0]["observed"]["place"], json!(1), "other words start again");
+    let r = command(&mut brain, &mut c, find("secret", "background"));
+    assert_eq!(r[0]["error"], json!("words_not_found"));
+    assert!(h.posted.borrow().is_empty());
+}
+
+/// An app that does not scroll when asked, as Qt's: 100 rows of 20 px in a
+/// list 200 px high, moved 7 px by each line of the wheel.
+struct Deaf(Rc<RefCell<Vec<(Mode, PlannedEvent)>>>);
+
+impl Accessibility for Deaf {
+    fn tree(&mut self, _: TargetBinding, _: [f64; 4], _: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        let lines: i64 = self
+            .0
+            .borrow()
+            .iter()
+            .map(|(_, e)| {
+                if let PlannedEvent::Scroll { dy, .. } = e {
+                    *dy as i64
+                } else {
+                    0
+                }
+            })
+            .sum();
+        let top = (-lines * 7).clamp(0, 1800);
+        let row = |i: i64| AxNode {
+            hidden: !(0..200).contains(&(i * 20 - top + 10)),
+            ..button(&format!("Row {i}."), [0, 40 + i * 20 - top, 100, 20], true)
+        };
+        let tab = AxNode {
+            hidden: true,
+            ..button("In another tab", [10, 50, 100, 20], true)
+        };
+        Ok(vec![AxNode {
+            role: "group".into(),
+            owner: Some(APP),
+            rect: [0, 40, 100, 200],
+            children: (0..100).map(row).chain([tab]).collect(),
+            ..Default::default()
+        }])
+    }
+    fn act(&mut self, _: TargetBinding, _: &AxElement, _: &AxAction) -> Result<&'static str, String> {
+        Err("cannot_scroll_to".into())
+    }
+}
+
+#[test]
+fn find_turns_the_wheel_where_the_app_does_not_scroll_by_itself() {
+    let (client_end, brain_end) = mem_pair();
+    let (mut backends, h) = fakes::backends(Some(APP));
+    backends.ax = Box::new(Deaf(h.posted.clone()));
+    let mut cfg = ClientConfig::new("fallingfast-test/0.1");
+    cfg.mode = Mode::Background;
+    cfg.scope = CaptureScope::Private {
+        display: 1,
+        binding: APP,
+        name: "FixtureApp".into(),
+    };
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "fallingfast/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    assert!(c.capture_once().unwrap());
+    for kind in ["session.create", "media", "media.frame.meta", "ax.elements"] {
+        brain.expect(kind);
+    }
+    let find = |words: &str| json!([{"cmd_id": "c1", "line": format!("find \"{words}\""), "frame_seq": 1, "mode": "background"}]);
+    let shown = |h: &FakeHandles, words: &str| {
+        let tree = Deaf(h.posted.clone()).tree(APP, [0.0; 4], [0; 2]).unwrap();
+        let row = tree[0]
+            .children
+            .iter()
+            .find(|r| r.title.as_deref() == Some(words))
+            .unwrap();
+        !row.hidden
+    };
+    for words in ["Row 90.", "Row 3.", "Row 99."] {
+        let r = command(&mut brain, &mut c, find(words));
+        assert_eq!(r[0]["observed"], json!({"via": "ax-show", "found": 1, "place": 1}));
+        assert!(shown(&h, words), "{words}");
+    }
+    let turns = h.posted.borrow().len();
+    let r = command(&mut brain, &mut c, find("Row 97."));
+    assert_eq!(r[0]["observed"]["via"], json!("ax-show"));
+    let r = command(&mut brain, &mut c, find("in another tab"));
+    assert_eq!(r[0]["error"], json!("cannot_scroll_to"));
+    assert_eq!(h.posted.borrow().len(), turns, "in view already, or nothing to scroll");
 }
 
 #[test]

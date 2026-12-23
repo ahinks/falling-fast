@@ -38,6 +38,11 @@ pub enum AxAction {
     Press,
     Focus,
     Insert(String),
+    /// Scroll it into view, pressing nothing. `focus`: it may take the
+    /// focus, for apps that only scroll to what has it.
+    Show {
+        focus: bool,
+    },
 }
 
 pub trait Accessibility {
@@ -45,8 +50,12 @@ pub trait Accessibility {
     /// that shows `region` at `frame` size. Reads only that process.
     /// Windows: UI Automation. Linux: AT-SPI.
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String>;
+    /// [`tree`](Self::tree) with what is out of sight too, marked `hidden`.
+    fn whole_tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.tree(target, region, frame)
+    }
     /// Act on an element without the pointer (invoke, focus, set value).
-    /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.
+    /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value, ax-show.
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
     /// The app in front with its name, on a desktop of the assistant's own
     /// (`ClientConfig::own_desktop`). Never asked on the user's.

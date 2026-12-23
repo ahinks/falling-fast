@@ -280,6 +280,8 @@ pub enum UiaAct {
     /// LegacyIAccessiblePattern.DoDefaultAction: the last press fallback.
     DefaultAction,
     Focus,
+    /// ScrollItemPattern.ScrollIntoView.
+    Show,
     /// ValuePattern.SetValue with the whole new value.
     SetValue(String),
 }
@@ -290,6 +292,7 @@ impl UiaAct {
         match self {
             UiaAct::Invoke | UiaAct::Toggle | UiaAct::Select | UiaAct::Expand | UiaAct::DefaultAction => "ax-press",
             UiaAct::Focus => "ax-focus",
+            UiaAct::Show => "ax-show",
             UiaAct::SetValue(_) => "ax-value",
         }
     }
@@ -314,7 +317,7 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
             AxAction::Focus => true,
             // Press on a field plans to Focus (below): same refusal.
             AxAction::Press => matches!(role(e.control_type), "field" | "combobox" | "document"),
-            AxAction::Insert(_) => false,
+            AxAction::Insert(_) | AxAction::Show { .. } => false,
         };
         if wants_focus {
             return Err("background_focus: focusing would steal the foreground in Background mode; use coordinates or Drive mode".into());
@@ -324,6 +327,7 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
     let field = matches!(role(e.control_type), "field" | "combobox" | "document");
     Ok(match action {
         AxAction::Focus => UiaAct::Focus,
+        AxAction::Show { .. } => UiaAct::Show,
         // "press #N" on a text field only focuses it (the planner prompt says
         // so), even when the field also offers an action of its own.
         AxAction::Press if role(e.control_type) == "field" => UiaAct::Focus,

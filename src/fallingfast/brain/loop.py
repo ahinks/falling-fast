@@ -253,6 +253,8 @@ class BrainConfig:
     # gets the screenshot only when the text says too little, when it asks
     # (`inspect`), or after something it did had no effect.
     browser: bool = False
+    # The client answers `find "words"`: a page, or an app that lists its elements.
+    find: bool = False
     # An app's own list of controls in place of the screenshot, on turns where
     # it says enough (ElementTable.says_enough). The planner can ask for the
     # screenshot, and gets it after something it did had no effect.
@@ -1941,6 +1943,7 @@ class Brain:
             browser=self.cfg.browser,
             own_desktop=self.cfg.own_desktop,
             text_first=self.cfg.text_first,
+            find=self.cfg.find,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
@@ -1964,7 +1967,7 @@ class Brain:
             height=frame.height,
             space=self.space,
             elements=table if table else None,
-            browser=self.cfg.browser,
+            find=self.cfg.find,
         )
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
@@ -2008,6 +2011,7 @@ class Brain:
                 app_client=self.cfg.app_client,
                 draw=self.cfg.draw,
                 browser=self.cfg.browser,
+                find=self.cfg.find,
                 own_desktop=self.cfg.own_desktop,
             )
         stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens, **held)

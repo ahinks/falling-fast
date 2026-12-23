@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import re
 
-from ..commands import element_name, element_role
+from ..commands import element_dialog, element_name, element_role
 from ..elements import CONTENT_ROLES, ElementTable
 
 _KINDS = {
-    "button": {"button", "menubutton", "popupbutton"},
+    # A button that stays down is listed as a checkbox.
+    "button": {"button", "menubutton", "popupbutton", "checkbox", "switch"},
     "icon": {"button", "menubutton", "popupbutton"},
     "link": {"link"},
     "tab": {"tab", "radiobutton"},
@@ -35,7 +36,7 @@ _STEP = re.compile(
     rf"(?:(?P<before>{_KIND})(?: (?:called|named|labell?ed|for))? )?"
     rf"(?:[\"“](?P<quoted>[^\"“”]+)[\"”]|(?P<plain>[^\"“”]+?))(?: (?P<after>{_KIND}))?"
     # Where it is says nothing new about the only control of that name.
-    r"(?: (?:in the [^\"“”]+|(?:on|at) the (?:left|right|top|bottom)(?: of the [a-z]+)?))?\.?",
+    r"(?: (?:in the (?P<where>[^\"“”]+)|(?:on|at) the (?:left|right|top|bottom)(?: of the [a-z]+)?))?\.?",
     re.I,
 )
 NEAR_PX = 12  # how far beside a small control a pointer may land and still mean it
@@ -60,6 +61,8 @@ def line_for(instruction: str, table: ElementTable | None) -> str | None:
         if _fold(element_name(el)) == want and element_role(el) not in CONTENT_ROLES
     ]
     named = [x for x in named if kind is None or x[2] in kind]
+    if re.search(r"\b(?:dialog|pop-?up|window|sheet)\b", m["where"] or "", re.I):  # not the one behind it
+        named = [x for x in named if element_dialog(x[1])]
     if len(named) != 1 or named[0][1].get("enabled") is False:
         return None
     n, el, role = named[0]

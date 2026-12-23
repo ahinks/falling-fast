@@ -211,6 +211,10 @@ impl Accessibility for LeasedAccessibility {
         self.inner.tree(target, region, frame)
     }
 
+    fn whole_tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.inner.whole_tree(target, region, frame)
+    }
+
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         // A poisoned lease refuses, as for `LeasedInput`.
         if !self.lease.lock().is_ok_and(|l| l.allows_app(self.id, target)) {
