@@ -83,8 +83,9 @@ def rows(x, y, left=(0, 0, 0, 0), right=0, scroll=0):
 class FakeDexter:
     """Speaks protocol 106. Answers each requested obs with the next scripted step."""
 
-    def __init__(self, steps, capture=None):
+    def __init__(self, steps, capture=None, smallest=None):
         self.steps = list(steps)
+        self.smallest = smallest  # what the real server asks of a screen: (800, 608)
         self.capture = capture if capture is not None else Rect(50, 40, 300, 220)
         self.seen = []  # (type, detail)
         self.obs_sizes = set()
@@ -97,7 +98,11 @@ class FakeDexter:
             if kind == "config":
                 await ws.send(pack("server_config", **SERVER_CONFIG))
             elif kind == "view":
-                await ws.send(pack("view_set", capture=self.capture.to_map()))
+                screen = raw["display"]
+                if self.smallest and (screen["w"] < self.smallest[0] or screen["h"] < self.smallest[1]):
+                    await ws.send(pack("view_refused", reason="the capture fits none of the served grids"))
+                else:
+                    await ws.send(pack("view_set", capture=self.capture.to_map()))
             elif kind == "warmup":
                 self.obs_sizes.add(Image.open(BytesIO(raw["frame"])).size)
                 await ws.send(pack("warmup_done"))

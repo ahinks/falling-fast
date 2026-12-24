@@ -38,6 +38,7 @@ from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
 from ..providers import backup_provider, get_provider
+from ..providers.base import ProviderError
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
@@ -611,7 +612,9 @@ class Session:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log(f"provider warm-up skipped: {type(exc).__name__}")
+            # ProviderError scrubs keys from its text; other errors may not.
+            why = str(exc).split("\n", 1)[0][:200] if isinstance(exc, ProviderError) else type(exc).__name__
+            log(f"provider warm-up skipped: {why}")
 
     def media(self, msg):
         kind, ts, seq = HEADER.unpack_from(msg)

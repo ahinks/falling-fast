@@ -3354,9 +3354,17 @@ impl qobject::AssistantsModel {
                 (Some(d), Some(_), None) => engines::start_shared(d).err(),
                 _ => None,
             };
-            let mut dexter = pointer_auto::time_all(&command, &secrets, &candidates, pointer_auto::TIMEOUT);
+            let limit = engines::timing_limit(installed.as_ref());
+            let mut dexter = pointer_auto::time_all(&command, &secrets, &candidates, limit);
+            let mut measured = None;
             for (candidate, result) in &mut dexter {
-                if candidate.url != settings::LOOPBACK_DEXTER_URL || result.is_ok() {
+                if candidate.url != settings::LOOPBACK_DEXTER_URL {
+                    continue;
+                }
+                if let Ok(ms) = result {
+                    if installed.as_ref().is_some_and(|i| i.step_ms.is_none()) {
+                        measured = Some(*ms);
+                    }
                     continue;
                 }
                 if let Some(ms) = slow_here {
@@ -3364,6 +3372,9 @@ impl qobject::AssistantsModel {
                 } else if let Some(why) = &start_error {
                     *result = Err(why.clone());
                 }
+            }
+            if let (Some(ms), Some(d)) = (measured, &server) {
+                lock_dexter(d).record_step_ms(ms);
             }
             let mut timings = Timings { dexter, local: None };
             if !spec.is_empty() && matches!(pointer_auto::choose(&timings, pointer_auto::LIMIT_MS), Choice::None(_)) {
@@ -3379,7 +3390,12 @@ impl qobject::AssistantsModel {
             if !ours && let Some(d) = &server {
                 lock_dexter(d).stop();
             }
-            let _ = qt.queue(move |model| model.timed(timings));
+            let _ = qt.queue(move |mut model| {
+                if let Some(ms) = measured {
+                    model.as_mut().rust_mut().engines.dexter_measured(ms);
+                }
+                model.timed(timings);
+            });
         });
     }
 

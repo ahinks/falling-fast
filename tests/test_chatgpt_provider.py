@@ -895,3 +895,53 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
         f"\nDONE CHECK: {len(cmds)} dry-run command(s) {[c['line'] for c in cmds]}, "
         f"{len(safety)} safety check(s) allow, final state {final['state']}"
     )
+
+
+# ---- the model's name as people write it
+CATALOG = [  # as Codex 0.180.0 lists them
+    {"id": "gpt-6.3-astra", "model": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "hidden": False},
+    {"id": "gpt-6-astra", "model": "gpt-6-astra", "displayName": "GPT-6-Astra", "hidden": False},
+    {"id": "secret", "model": "secret", "displayName": "Not for the list", "hidden": True},
+]
+
+
+def ask_name(name, answer=None):
+    """(the ID Codex is asked for, how often the list was read)."""
+
+    async def go():
+        client = chatgpt.CodexClient(MemoryTransport())
+        asked = []
+
+        async def request(method, params, timeout=60):
+            asked.append(method)
+            if isinstance(answer, Exception):
+                raise answer
+            return {"data": CATALOG if answer is None else answer, "nextCursor": None}
+
+        client.request = request
+        first = await client.model_id(name)
+        assert await client.model_id(name) == first
+        return first, asked
+
+    return asyncio.run(go())
+
+
+def test_a_display_name_becomes_the_id_and_the_list_is_read_once():
+    assert ask_name("Astra 6.3") == ("gpt-6.3-astra", ["model/list"])
+    assert ask_name("GPT 6.3 Astra")[0] == ask_name("GPT-6.3-Astra")[0] == "gpt-6.3-astra"
+    assert ask_name("Astra 6")[0] == "gpt-6-astra"
+
+
+def test_an_id_goes_as_it_is_without_asking():
+    assert ask_name("gpt-6.3-astra") == ("gpt-6.3-astra", [])
+
+
+def test_an_unknown_name_says_what_the_plan_lists():
+    with pytest.raises(ProviderError, match='no model named "Tara 9".*GPT-6.3-Astra, GPT-6-Astra.*"default"') as e:
+        ask_name("Tara 9")
+    assert "Not for the list" not in str(e.value)
+
+
+def test_a_codex_without_a_usable_list_gets_the_name_as_typed():
+    assert ask_name("Astra 6.3", ProviderError("no such method"))[0] == "Astra 6.3"
+    assert ask_name("Astra 6.3", [])[0] == "Astra 6.3"

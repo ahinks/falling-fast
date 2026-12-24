@@ -119,6 +119,8 @@ def main() -> None:
                 break
             except OSError:
                 time.sleep(1)
+        print("The speed test the app runs:", flush=True)
+        run(python(brain), "-m", "fallingfast", "pointer-time", "--url", f"ws://127.0.0.1:{port}/ws")
         results = []
         for mode in (["--no-hurry"], []):
             out = HOME / f"result-{args.on}{'-no-hurry' if mode else '-busy'}.json"

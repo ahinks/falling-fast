@@ -654,6 +654,16 @@ pub fn record_step_ms(layout: &Layout, ms: f64) -> Result<(), String> {
     write_marker(layout, &done)
 }
 
+/// How long a check of the servers may take: longer once while the Dexter
+/// installed here was never timed, so a slow PC gets its number and not
+/// "no answer".
+pub fn timing_limit(installed: Option<&Installed>) -> Duration {
+    match installed {
+        Some(done) if done.step_ms.is_none() => FIRST_TIMING,
+        _ => pointer_auto::TIMEOUT,
+    }
+}
+
 /// Removes a folder, trying again for a moment (Windows keeps a file busy
 /// for a little after its process ended).
 pub(crate) fn remove_dir(dir: &Path) {
@@ -718,6 +728,11 @@ impl Dexter {
 
     pub fn installed(&self) -> Option<Installed> {
         installed(&self.layout)
+    }
+
+    /// Keeps the time of one step for the next starts.
+    pub fn record_step_ms(&self, ms: f64) {
+        let _ = record_step_ms(&self.layout, ms);
     }
 
     pub fn running(&mut self) -> bool {
@@ -1283,6 +1298,14 @@ impl Engines {
         v
     }
 
+    /// A later check timed the installed one for the first time.
+    pub fn dexter_measured(&mut self, ms: f64) {
+        if let Some(done) = self.installed.as_mut() {
+            done.step_ms = Some(ms);
+            self.verdict = Some(verdict(Ok(ms)));
+        }
+    }
+
     pub fn dexter_removed(&mut self, result: Result<(), String>) {
         match result {
             Ok(()) => {
@@ -1505,7 +1528,9 @@ mod tests {
         assert_eq!(installed(&layout), None);
         write_marker(&layout, &done).unwrap();
         assert!(seen.lock().unwrap().iter().any(|s| s == "Checking the model"));
+        assert_eq!(timing_limit(installed(&layout).as_ref()), FIRST_TIMING);
         record_step_ms(&layout, 9800.0).unwrap();
+        assert_eq!(timing_limit(installed(&layout).as_ref()), pointer_auto::TIMEOUT);
         assert_eq!(installed(&layout).unwrap().step_ms, Some(9800.0));
         let mut dexter = Dexter::new(layout);
         dexter.remove().unwrap();
@@ -1603,6 +1628,16 @@ mod tests {
         e.dexter_timed(Ok(180.0));
         assert!(!e.view(&s)["dexter"]["too_slow"].as_bool().unwrap());
         assert!(verdict(Err("no answer in 90 s".into())).offers_removal());
+        // An older install that never got its number: more time, once.
+        assert_eq!(timing_limit(None), pointer_auto::TIMEOUT);
+        e.dexter_timed(Err("no answer".into()));
+        e.dexter_measured(8400.0);
+        assert!(
+            e.view(&s)["dexter"]["status"]
+                .as_str()
+                .unwrap()
+                .contains("one step takes 8.4 s")
+        );
         e.dexter_removed(Ok(()));
         assert!(!e.view(&s)["dexter"]["installed"].as_bool().unwrap());
         // A PC without uv is told so instead of failing silently.

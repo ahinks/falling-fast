@@ -27,6 +27,9 @@ pub const LOCAL_LIMIT_MS: f64 = 3000.0;
 /// How long one candidate may take, setup included.
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
+/// How the reason starts when that time ran out.
+const TOO_LATE: &str = "no answer in";
+
 /// A server Auto may use. The loopback one is in no list.
 pub type Candidate = DexterServer;
 
@@ -108,7 +111,11 @@ fn choose_dexter(timings: &[(Candidate, Result<f64, String>)], limit_ms: f64) ->
             Err(why) => format!("{}: {why}", c.name),
         })
         .collect();
-    let any_answered = timings.iter().any(|(_, r)| r.is_ok());
+    // One that ran out of time is there, only slow.
+    let any_answered = timings.iter().any(|(_, r)| match r {
+        Ok(_) => true,
+        Err(why) => why.starts_with(TOO_LATE),
+    });
     Choice::None(match (any_answered, parts.is_empty()) {
         (_, true) => "no Dexter server to try".into(),
         (true, _) => format!("no Dexter fast enough ({})", parts.join(", ")),
@@ -247,7 +254,7 @@ fn run_timing(command: &[String], args: &[&str], env: &[(String, String)], timeo
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("no answer in {} s", timeout.as_secs()));
+                return Err(format!("{TOO_LATE} {} s", timeout.as_secs()));
             }
             Err(e) => return Err(format!("could not run the timing check: {e}")),
         }
@@ -342,6 +349,12 @@ mod tests {
         assert!(line.starts_with("Off: no Dexter fast enough ("), "{line}");
         assert!(
             line.contains("this PC 9.8 s") && line.contains("home 1.2 s") && line.contains("work: no answer in 15 s")
+        );
+        // Too slow to finish is not silence.
+        let late = choose(&timings(&[("this PC", Err("no answer in 15 s"))]), LIMIT_MS);
+        assert_eq!(
+            status_line(&late),
+            "Off: no Dexter fast enough (this PC: no answer in 15 s). Normal clicking is used."
         );
         // Nothing answered at all is said differently.
         let silent = choose(&timings(&[("this PC", Err("cannot reach"))]), LIMIT_MS);

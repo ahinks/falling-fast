@@ -139,7 +139,9 @@ async def probe(url: str, key: str | None = None, timeout: float = 3.0, connect:
     return f"model {cfg.model or 'unnamed'}, {cfg.control_hz} Hz, handshake {ms:.0f} ms"
 
 
-BLANK_SIZES = ((320, 200), (640, 400))  # smallest first: a server that refuses the small view is asked again
+# The made-up screen and window of the speed test. Dexter-1 takes no view under
+# 800x608 (it grows a smaller window to that, if the screen has the room).
+BLANK_SCREEN, BLANK_WINDOW = Rect(0, 0, 1280, 800), Rect(240, 96, 800, 608)
 
 
 async def time_step(url: str, key: str | None = None, connect: Callable | None = None) -> float:
@@ -156,16 +158,10 @@ async def time_step(url: str, key: str | None = None, connect: Callable | None =
         _, cfg = await pointer._expect(ws, {"server_config"}, OPEN_TIMEOUT_S)
         if not cfg.image_on_every_capture or cfg.combine != "play_steps":
             raise PointerError("this dexter-server does not serve a step model")
-        capture = None
-        for width, height in BLANK_SIZES:
-            display = Rect(0, 0, width, height)
-            await ws.send(wire.view(display, display))
-            kind, value = await pointer._expect(ws, {"view_set", "view_refused"}, OPEN_TIMEOUT_S)
-            if kind == "view_set":
-                capture = value
-                break
-        if capture is None:
-            raise PointerError(f"dexter-server refused the blank frame: {value}")
+        await ws.send(wire.view(BLANK_SCREEN, BLANK_WINDOW))
+        kind, capture = await pointer._expect(ws, {"view_set", "view_refused"}, OPEN_TIMEOUT_S)
+        if kind == "view_refused":
+            raise PointerError(f"dexter-server refused the blank frame: {capture}")
         blank = BytesIO()
         Image.new("RGB", (capture.w, capture.h), (235, 235, 235)).save(blank, "JPEG", quality=JPEG_QUALITY)
         jpeg = blank.getvalue()
@@ -178,7 +174,8 @@ async def time_step(url: str, key: str | None = None, connect: Callable | None =
         state = (0.5, 0.5, 0.0, 0.0, 0.0)
         t0 = time.perf_counter()
         await ws.send(wire.obs(sid, jpeg, state, 0, 0.0, True))
-        await pointer._expect(ws, {"actions"}, STEP_TIMEOUT_S)
+        # A processor alone takes 10 s and more. Who asked sets the limit.
+        await pointer._expect(ws, {"actions"}, WARMUP_TIMEOUT_S)
         ms = (time.perf_counter() - t0) * 1000
         try:
             await ws.send(wire.session("session_end", sid))

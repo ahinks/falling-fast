@@ -628,6 +628,35 @@ class CodexClient:
         self.closed = False
         self.account: dict | None = None
         self.loop = asyncio.get_running_loop()
+        self._models: list[dict] | None = None
+
+    async def model_id(self, name: str) -> str:
+        """The ID Codex wants for a model as people write it ("Astra 6.3").
+        What already looks like an ID goes as it is, without asking."""
+        if not re.search(r"[A-Z\s]", name):
+            return name
+        if self._models is None:
+            try:
+                listed = await self.request("model/list", {"includeHidden": True, "limit": 100}, timeout=15)
+            except ProviderError:
+                return name  # an older Codex: it says itself what is wrong with the name
+            rows = listed.get("data") if isinstance(listed, dict) else None
+            self._models = [m for m in rows or [] if isinstance(m, dict) and isinstance(m.get("model"), str)]
+        if not self._models:
+            return name
+
+        def words(text: Any) -> list[str]:
+            # "Astra 6.3" is Codex's "GPT-6.3-Astra".
+            return sorted(set(re.findall(r"[a-z]+|\d+(?:\.\d+)*", str(text or "").lower())) - {"gpt"})
+
+        for m in self._models:
+            if words(name) in [words(m.get(k)) for k in ("id", "model", "displayName")]:
+                return m["model"]
+        offered = ", ".join(str(m.get("displayName") or m["model"])[:40] for m in self._models if not m.get("hidden"))
+        raise ProviderError(
+            f'your ChatGPT plan lists no model named "{name[:80]}". It lists: {offered[:300]}. '
+            'Pick one of them in Settings, or "default".'
+        )
 
     async def start(self) -> None:
         self._reader = asyncio.create_task(self._read_loop())
@@ -853,7 +882,7 @@ class ChatGPTProvider:
         failure here changes nothing: the first request reports it as before."""
         await self._client()
 
-    def _thread_params(self, instructions: str) -> dict:
+    def _thread_params(self, instructions: str, model: str = "") -> dict:
         p: dict[str, Any] = {
             "baseInstructions": instructions,
             "sandbox": "read-only",
@@ -865,8 +894,8 @@ class ChatGPTProvider:
         }
         if self.workdir:
             p["cwd"] = self.workdir
-        if self.model:
-            p["model"] = self.model
+        if model:
+            p["model"] = model
         if self.fast:
             p["serviceTier"] = FAST_TIER
         return p
@@ -882,7 +911,8 @@ class ChatGPTProvider:
         self.timing = StreamTiming()
         client = await self._client()
         instructions, items = build_input(messages, images)
-        started = await client.request("thread/start", self._thread_params(instructions))
+        model = await client.model_id(self.model) if self.model else ""
+        started = await client.request("thread/start", self._thread_params(instructions, model))
         thread_id = str(((started or {}).get("thread") or {}).get("id") or "")
         if not thread_id:
             raise ProviderError("Codex thread/start returned no thread id")

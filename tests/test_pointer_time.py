@@ -10,6 +10,7 @@ from test_pointer import FakeDexter, rows
 from websockets.asyncio.server import serve
 
 from fallingfast.cli import main
+from fallingfast.point.wire import Rect
 
 URL = "ws://127.0.0.1:{port}/ws"
 
@@ -17,7 +18,10 @@ URL = "ws://127.0.0.1:{port}/ws"
 @contextmanager
 def server(steps=None, headers=None):
     """A fake dexter-server on a loopback port, in a thread of its own (the CLI runs its own loop)."""
-    fake = FakeDexter(steps if steps is not None else [(rows(0.5, 0.5), None)])
+    # Dexter-1 serves 800x608, 864x576, 896x544 and 960x512, and refuses less.
+    fake = FakeDexter(
+        steps if steps is not None else [(rows(0.5, 0.5), None)], capture=Rect(240, 96, 800, 608), smallest=(800, 608)
+    )
     ready, box = threading.Event(), {}
 
     async def handler(ws):
@@ -51,9 +55,9 @@ def test_pointer_time_sends_one_blank_frame_and_reports_ms(capsys, monkeypatch):
     assert set(out) == {"ms"} and out["ms"] >= 0
     obs = [d for kind, d in fake.seen if kind == "obs"]
     assert len(obs) == 1 and obs[0]["request"] is True
-    # The smallest view is asked for, and the one blank frame is the size the server set.
-    assert [d["display"]["w"] for kind, d in fake.seen if kind == "view"] == [320]
-    assert fake.obs_sizes == {(300, 220)}
+    # A made-up screen the real server takes; the one blank frame is the size the server set.
+    assert [d["wanted"] for kind, d in fake.seen if kind == "view"] == [{"x": 240, "y": 96, "w": 800, "h": 608}]
+    assert fake.obs_sizes == {(800, 608)}
     assert [k for k, _ in fake.seen] == [
         "config",
         "view",
