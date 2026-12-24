@@ -281,7 +281,7 @@ const tests = {
   },
   async "says so and works on after the browser restarts the extension mid-task"() {
     await start([`open "${at("form")}"`, 'wait 4000\ntype #1 "Ada"', 'done "first"']);
-    await until("waiting", async () => (await said()).some((l) => l.startsWith("step: open")));
+    await until("waiting", async () => (await said()).at(-1) === "step: wait 4000"); // its tab is open
     const cdp = await ctx.newCDPSession(you);
     await cdp.send("ServiceWorker.enable");
     await cdp.send("ServiceWorker.stopAllWorkers");
@@ -294,7 +294,7 @@ const tests = {
   },
   async "says so and works on after Falling Fast restarts mid-task"() {
     await start([`open "${at("form")}"`, 'wait 4000\ntype #1 "Ada"', 'done "first"']);
-    await until("waiting", async () => (await said()).some((l) => l.startsWith("step: open")));
+    await until("waiting", async () => (await said()).at(-1) === "step: wait 4000"); // its tab is open
     const gone = new Promise((r) => brain.once("exit", r));
     brain.kill("SIGKILL");
     await gone;
