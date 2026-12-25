@@ -373,7 +373,7 @@ impl Accessibility for WinAx {
         let live = found.and_then(|e| self.store.get(e.handle));
         // SAFETY: a property of a live element of the target.
         live.and_then(|e| unsafe { e.CurrentFrameworkId() }.ok())
-            .is_some_and(|name| name.to_string() == "Qt")
+            .is_some_and(|name| name == "Qt")
     }
 
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
