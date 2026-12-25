@@ -55,9 +55,12 @@ def install(venv: Path, index: str, done: Path) -> None:
     source = f"{PINS['DEXTER_REPO']}/archive/{PINS['DEXTER_COMMIT']}.tar.gz"
     pip = ("uv", "pip", "install", "--python", python(venv))
     run("uv", "venv", "--clear", "--python", PINS["PYTHON"], str(venv))
-    run(*pip, "--index-url", f"https://download.pytorch.org/whl/{index}", PINS["TORCH"], PINS["TORCHVISION"])
+    torch = [PINS[name + ("_INTEL" if index == "xpu" else "")] for name in ("TORCH", "TORCHVISION")]
+    run(*pip, "--index-url", f"https://download.pytorch.org/whl/{index}", *torch)
+    override = HOME / "override.txt"
+    override.write_text("\n".join(torch), encoding="utf-8")
     parts = [f"dexter-{p} @ {source}#subdirectory=src/{p}" for p in ("interfaces", "server")]
-    run(*pip, "--no-sources", *parts)
+    run(*pip, "--no-sources", "--override", str(override), *parts)
     done.touch()
 
 

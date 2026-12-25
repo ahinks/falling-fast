@@ -6,6 +6,7 @@ pub mod ax;
 pub mod capture;
 pub mod desk;
 pub mod glass;
+pub mod graphics;
 pub mod hotkey;
 pub mod input;
 pub mod jpeg;

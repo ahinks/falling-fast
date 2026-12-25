@@ -473,6 +473,10 @@ def dexter_table(runs_dir: Path) -> list[str]:
         return out
 
     a, b = pages(app), pages(alone)
+    laptop, quiet = (
+        json.loads((runs_dir / f"pointer/dexter-intel-{n}.json").read_text("utf-8")) for n in ("busy", "alone")
+    )
+    looked = [r["seconds"] for r in laptop["rows"] if r["status"] != "listed"]
     return [
         "## Pointing with Dexter-1, without a graphics card",
         "",
@@ -492,11 +496,28 @@ def dexter_table(runs_dir: Path) -> list[str]:
         "- **No tokens.** Pointing this way costs none at any provider.",
         "- **The screens are ours**, and the app's rules were worked out with them, so expect less on apps nobody tried.",
         "- **A processor alone is slow for this.** The two runs are from different versions, so compare the times with "
-        "care. A graphics card or a newer computer is not measured yet.",
+        "care.",
         "",
         "Rerun: `uv run --no-project scripts/dexter_here.py`. Raw: "
         "[`pointer/dexter-cpu-busy.json`](benchmarks/pointer/dexter-cpu-busy.json), "
         "[`pointer/dexter-cpu-alone.json`](benchmarks/pointer/dexter-cpu-alone.json).",
+        "",
+        "### On a laptop's Intel graphics",
+        "",
+        f"The same {laptop['of']} instructions on a laptop without a graphics card, on the graphics built into its "
+        f"processor ({laptop['cpu']}).",
+        "",
+        "| | As in the app, busy computer | By itself, quiet computer |",
+        "|---|---:|---:|",
+        f"| **Right** | **{laptop['hits']} of {laptop['of']}** | {quiet['hits']} of {quiet['of']} |",
+        f"| Median time, all | **{laptop['median_seconds']:.2f} s** | {quiet['median_seconds']:.2f} s |",
+        f"| Median time, when Dexter was asked | {statistics.median(looked):.2f} s | {quiet['median_seconds']:.2f} s |",
+        f"| One look by Dexter | {laptop['median_step_ms'] / 1000:.2f} s | {quiet['median_step_ms'] / 1000:.2f} s |",
+        "",
+        "It needs a newer PyTorch than Dexter-1 asks for: 2.10 hung on this laptop, 2.16 works. The app installs the "
+        "right one. Rerun: `uv run --no-project scripts/dexter_here.py --on intel`. Raw: "
+        "[`pointer/dexter-intel-busy.json`](benchmarks/pointer/dexter-intel-busy.json), "
+        "[`pointer/dexter-intel-alone.json`](benchmarks/pointer/dexter-intel-alone.json).",
         "",
         "### Tried and left out: a small text model that picks from the list",
         "",

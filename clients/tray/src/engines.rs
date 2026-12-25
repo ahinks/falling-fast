@@ -43,6 +43,10 @@ pub const WEIGHTS_REVISION: &str = "af3ca1d275c6dbde87c8848fa14e76214d22e91e";
 /// from the index that fits the hardware elsewhere.
 const TORCH: &str = "torch==2.10.0";
 const TORCHVISION: &str = "torchvision==0.25.0";
+/// 2.10 hangs on the first calculation on Intel's Core Ultra Series 3 graphics
+/// (measured); this one runs, so it takes the place of the server's pins there.
+const TORCH_INTEL: &str = "torch==2.16.0";
+const TORCHVISION_INTEL: &str = "torchvision==0.29.2";
 /// dexter-server needs Python 3.13.
 const PYTHON: &str = "3.13";
 /// Where the server listens (Auto's loopback candidate).
@@ -171,6 +175,7 @@ pub fn weights() -> Vec<Pinned> {
 pub enum Torch {
     Cuda,
     Rocm,
+    Intel,
     Cpu,
 }
 
@@ -179,6 +184,7 @@ impl Torch {
         match self {
             Torch::Cuda => "https://download.pytorch.org/whl/cu128",
             Torch::Rocm => "https://download.pytorch.org/whl/rocm7.1",
+            Torch::Intel => "https://download.pytorch.org/whl/xpu",
             Torch::Cpu => "https://download.pytorch.org/whl/cpu",
         }
     }
@@ -187,6 +193,7 @@ impl Torch {
     pub fn device(self) -> &'static str {
         match self {
             Torch::Cuda | Torch::Rocm => "cuda:0",
+            Torch::Intel => "xpu",
             Torch::Cpu => "cpu",
         }
     }
@@ -195,6 +202,7 @@ impl Torch {
         match self {
             Torch::Cuda => "NVIDIA graphics (CUDA)",
             Torch::Rocm => "AMD graphics (ROCm)",
+            Torch::Intel => "Intel graphics",
             Torch::Cpu => "the processor (CPU)",
         }
     }
@@ -205,7 +213,16 @@ impl Torch {
         match self {
             Torch::Cuda => 3_600_000_000,
             Torch::Rocm => 5_800_000_000,
+            Torch::Intel => 2_000_000_000,
             Torch::Cpu => 600_000_000,
+        }
+    }
+
+    /// The versions of torch and torchvision.
+    fn pins(self) -> [&'static str; 2] {
+        match self {
+            Torch::Intel => [TORCH_INTEL, TORCHVISION_INTEL],
+            _ => [TORCH, TORCHVISION],
         }
     }
 }
@@ -215,6 +232,8 @@ impl Torch {
 pub struct Hardware {
     pub nvidia: bool,
     pub amd: bool,
+    /// Intel graphics that PyTorch runs on (Windows).
+    pub intel: bool,
     pub linux: bool,
 }
 
@@ -238,8 +257,46 @@ impl Hardware {
                         .is_ok_and(|v| v.trim().eq_ignore_ascii_case("0x1002"))
                 })
             });
-        Hardware { nvidia, amd, linux }
+        #[cfg(windows)]
+        let intel = fallingfast_windows::win::graphics::chips()
+            .into_iter()
+            .any(|(vendor, device)| intel_runs_torch(vendor, device));
+        #[cfg(not(windows))]
+        let intel = false;
+        Hardware {
+            nvidia,
+            amd,
+            intel,
+            linux,
+        }
     }
+}
+
+/// The Intel graphics PyTorch's documentation lists: Arc A and B cards, and Core
+/// Ultra H (Series 1 and 2), 200V and Series 3. The numbers are the ones of the
+/// Linux kernel's list (include/drm/intel/pciids.h). Older ones use the processor.
+pub fn intel_runs_torch(vendor: u32, device: u32) -> bool {
+    vendor == 0x8086
+        && matches!(
+            device,
+            0x5690..=0x5697
+                | 0x56a0..=0x56a6
+                | 0x56b0..=0x56b3
+                | 0x56ba..=0x56bf
+                | 0xe202..=0xe223
+                | 0x7d55
+                | 0x7dd5
+                | 0x7d51
+                | 0x7dd1
+                | 0x6420
+                | 0x64a0
+                | 0x64b0
+                | 0xb080..=0xb08f
+                | 0xb090
+                | 0xb0a0
+                | 0xb0a1
+                | 0xb0b0
+        )
 }
 
 pub fn pick_torch(h: &Hardware) -> Torch {
@@ -247,6 +304,8 @@ pub fn pick_torch(h: &Hardware) -> Torch {
         Torch::Cuda
     } else if h.amd && h.linux {
         Torch::Rocm
+    } else if h.intel {
+        Torch::Intel
     } else {
         Torch::Cpu
     }
@@ -342,6 +401,11 @@ impl Layout {
         self.root.join("installed.json")
     }
 
+    /// The versions that take the place of the server's own pins.
+    fn overrides(&self) -> PathBuf {
+        self.root.join("overrides.txt")
+    }
+
     fn log(&self) -> PathBuf {
         self.root.join("server.log")
     }
@@ -396,7 +460,20 @@ impl Plan {
             layout.hub().into(),
         ];
         fetch.extend(weights.iter().map(|w| os(&w.path)));
-        let steps = vec![
+        let [torch_pin, vision_pin] = torch.pins();
+        let mut server = vec![
+            os("pip"),
+            os("install"),
+            os("--python"),
+            python.clone(),
+            os("--no-sources"),
+            os(&format!("dexter-interfaces @ {archive}#subdirectory=src/interfaces")),
+            os(&format!("dexter-server @ {archive}#subdirectory=src/server")),
+        ];
+        if torch == Torch::Intel {
+            server.extend([os("--override"), layout.overrides().into()]);
+        }
+        let mut steps = vec![
             Step {
                 label: "Getting Python".into(),
                 program: uv.clone(),
@@ -414,8 +491,8 @@ impl Plan {
                     python.clone(),
                     os("--index-url"),
                     os(torch.index_url()),
-                    os(TORCH),
-                    os(TORCHVISION),
+                    os(torch_pin),
+                    os(vision_pin),
                 ],
                 watch: Some(layout.root.join("uv-cache")),
                 bytes: torch.runtime_bytes(),
@@ -423,15 +500,7 @@ impl Plan {
             Step {
                 label: "Downloading the Dexter-1 server".into(),
                 program: uv,
-                args: vec![
-                    os("pip"),
-                    os("install"),
-                    os("--python"),
-                    python.clone(),
-                    os("--no-sources"),
-                    os(&format!("dexter-interfaces @ {archive}#subdirectory=src/interfaces")),
-                    os(&format!("dexter-server @ {archive}#subdirectory=src/server")),
-                ],
+                args: server,
                 watch: None,
                 bytes: 0,
             },
@@ -443,6 +512,19 @@ impl Plan {
                 bytes: model_bytes,
             },
         ];
+        if torch == Torch::Intel {
+            // Before the big download: an old driver hangs or fails here.
+            steps.insert(
+                2,
+                Step {
+                    label: "Trying the Intel graphics".into(),
+                    program: layout.python(),
+                    args: vec![os("-I"), os("-c"), os(TRY_INTEL)],
+                    watch: None,
+                    bytes: 0,
+                },
+            );
+        }
         Plan {
             layout,
             torch,
@@ -465,6 +547,27 @@ const SERVE: &str = include_str!("dexter_serve.py");
 const FETCH_WEIGHTS: &str = "import sys\n\
 from huggingface_hub import snapshot_download\n\
 snapshot_download(repo_id=sys.argv[1], revision=sys.argv[2], cache_dir=sys.argv[3], allow_patterns=sys.argv[4:])\n";
+
+/// One small calculation on Intel graphics, given up after two minutes.
+const TRY_INTEL: &str = r#"
+import os, sys, threading
+
+def stop(why):
+    print("The Intel graphics driver did not manage a small calculation. Update it (intel.com, Arc graphics "
+          "driver) and install again. (" + why + ")", file=sys.stderr, flush=True)
+    os._exit(1)
+
+timer = threading.Timer(120, stop, ["no answer"])
+timer.daemon = True
+timer.start()
+try:
+    import torch
+    x = torch.ones(64, 64, device="xpu")
+    assert float((x @ x).sum()) == 64 ** 3
+except BaseException as e:
+    stop(type(e).__name__)
+timer.cancel()
+"#;
 
 /// Runs the plan. On any failure or a cancel the managed folder is removed,
 /// so nothing is left behind; on success it holds a verified install.
@@ -510,6 +613,10 @@ fn run_plan(plan: &Plan, progress: &dyn Fn(Progress), cancel: &Cancel) -> Result
         remove_dir(&layout.root);
     }
     std::fs::create_dir_all(&layout.root).map_err(|e| format!("Could not make {}: {e}", layout.root.display()))?;
+    if plan.torch == Torch::Intel {
+        std::fs::write(layout.overrides(), plan.torch.pins().join("\n"))
+            .map_err(|e| format!("Could not start the install: {e}"))?;
+    }
     for step in &plan.steps {
         run_step(step, layout, progress, cancel)?;
     }
@@ -1372,7 +1479,13 @@ impl Engines {
         let model_bytes: u64 = weights().iter().map(|w| w.size).sum();
         let total = model_bytes + self.torch.runtime_bytes();
         let installed = self.installed.is_some();
+        // Installed for the processor by an app that did not know this PC's graphics.
+        let outgrown = self.installed.as_ref().is_some_and(|i| i.torch == Torch::Cpu) && self.torch != Torch::Cpu;
         let status = match (&self.verdict, installed) {
+            (_, true) if outgrown => format!(
+                "Dexter-1 runs on the processor here. Remove it and install it again to use the {}, which is much faster.",
+                self.torch.label()
+            ),
             (Some(v), true) => v.text(total),
             (None, true) => "Dexter-1 is installed. Auto times it with the other servers.".into(),
             _ => String::new(),
@@ -1389,7 +1502,7 @@ impl Engines {
                 ),
                 "job": job(&self.dexter_job),
                 "status": status,
-                "too_slow": self.verdict.as_ref().is_some_and(Verdict::offers_removal) && installed,
+                "too_slow": (outgrown || self.verdict.as_ref().is_some_and(Verdict::offers_removal)) && installed,
                 // The button is off without uv: say why.
                 "message": if self.dexter_message.is_empty() && self.uv.is_none() && !installed {
                     NO_UV
@@ -1572,7 +1685,21 @@ mod tests {
 
     #[test]
     fn the_hardware_picks_the_torch_build() {
-        let h = |nvidia, amd, linux| Hardware { nvidia, amd, linux };
+        let h = |nvidia, amd, linux| Hardware {
+            nvidia,
+            amd,
+            linux,
+            intel: false,
+        };
+        let intel = Hardware {
+            intel: true,
+            ..Default::default()
+        };
+        assert_eq!(pick_torch(&intel), Torch::Intel);
+        assert_eq!(pick_torch(&Hardware { nvidia: true, ..intel }), Torch::Cuda);
+        assert!(intel_runs_torch(0x8086, 0xb090), "Core Ultra 7 355, measured");
+        assert!(!intel_runs_torch(0x8086, 0x9a49), "Iris Xe is not on PyTorch's list");
+        assert!(!intel_runs_torch(0x1002, 0xb090));
         assert_eq!(pick_torch(&h(true, false, true)), Torch::Cuda);
         assert_eq!(pick_torch(&h(true, false, false)), Torch::Cuda);
         assert_eq!(pick_torch(&h(false, true, true)), Torch::Rocm);
@@ -1585,6 +1712,42 @@ mod tests {
         assert_eq!(Torch::Rocm.device(), "cuda:0");
         assert_eq!(Torch::Cpu.device(), "cpu");
         assert!(Torch::Cuda.index_url().ends_with("/cu128"));
+    }
+
+    #[test]
+    fn intel_graphics_get_their_own_torch_and_are_tried_before_the_model() {
+        let layout = Layout::new(temp("intel"));
+        let plan = Plan::dexter(layout.clone(), "uv".into(), Torch::Intel);
+        let args = |i: usize| -> Vec<String> {
+            let step: &Step = &plan.steps[i];
+            step.args.iter().map(|a| a.to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(plan.steps.len(), 5);
+        assert!(args(1).contains(&TORCH_INTEL.to_owned()) && args(1).iter().any(|a| a.ends_with("/xpu")));
+        assert!(args(2).contains(&TRY_INTEL.to_owned()));
+        assert!(args(3).contains(&layout.overrides().display().to_string()));
+        assert_eq!(plan.torch.device(), "xpu");
+    }
+
+    #[test]
+    fn an_install_for_the_processor_offers_the_graphics_it_did_not_know() {
+        let done = |torch| Installed {
+            commit: DEXTER_COMMIT.into(),
+            revision: WEIGHTS_REVISION.into(),
+            torch,
+            step_ms: Some(690.0),
+        };
+        let s = Settings::default();
+        let old = Engines::new(Torch::Intel, None, None, Some(done(Torch::Cpu))).view(&s);
+        assert!(old["dexter"]["too_slow"].as_bool().unwrap());
+        assert!(
+            old["dexter"]["status"]
+                .as_str()
+                .unwrap()
+                .contains("use the Intel graphics")
+        );
+        let new = Engines::new(Torch::Intel, None, None, Some(done(Torch::Intel))).view(&s);
+        assert!(!new["dexter"]["too_slow"].as_bool().unwrap());
     }
 
     #[test]
@@ -1621,7 +1784,7 @@ mod tests {
         assert!(v["dexter"]["too_slow"].as_bool().unwrap(), "removal offered");
         assert_eq!(
             v["dexter"]["status"],
-            "This PC is too slow for Dexter-1: one step takes 9.8 s, and it needs under 700 ms. Normal clicking is used. Remove it to free 5.1 GB?"
+            "This PC is too slow for Dexter-1: one step takes 9.8 s, and it needs under 1.0 s. Normal clicking is used. Remove it to free 5.1 GB?"
         );
         assert!(!v["dexter"]["job"]["running"].as_bool().unwrap());
         // A fast PC is told it is used, and nothing is offered.

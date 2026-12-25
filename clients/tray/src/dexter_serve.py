@@ -14,6 +14,8 @@ from pathlib import Path
 
 # Idle threads sleep. Spinning ones make a busy computer 30 times slower.
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+# PyTorch's optional kernels want a C compiler on Intel graphics. No PC has to have one.
+os.environ.setdefault("TORCH_DISABLE_NATIVE_JIT", "1")
 
 
 def main() -> None:

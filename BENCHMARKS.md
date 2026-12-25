@@ -41,9 +41,22 @@ Falling Fast's own numbers, on an Intel(R) Xeon(R) Processor @ 2.30GHz, 4 thread
 
 - **No tokens.** Pointing this way costs none at any provider.
 - **The screens are ours**, and the app's rules were worked out with them, so expect less on apps nobody tried.
-- **A processor alone is slow for this.** The two runs are from different versions, so compare the times with care. A graphics card or a newer computer is not measured yet.
+- **A processor alone is slow for this.** The two runs are from different versions, so compare the times with care.
 
 Rerun: `uv run --no-project scripts/dexter_here.py`. Raw: [`pointer/dexter-cpu-busy.json`](benchmarks/pointer/dexter-cpu-busy.json), [`pointer/dexter-cpu-alone.json`](benchmarks/pointer/dexter-cpu-alone.json).
+
+### On a laptop's Intel graphics
+
+The same 29 instructions on a laptop without a graphics card, on the graphics built into its processor (Intel(R) Core(TM) Ultra 7 355, 8 threads).
+
+| | As in the app, busy computer | By itself, quiet computer |
+|---|---:|---:|
+| **Right** | **28 of 29** | 24 of 29 |
+| Median time, all | **0.75 s** | 1.41 s |
+| Median time, when Dexter was asked | 1.46 s | 1.41 s |
+| One look by Dexter | 0.70 s | 0.69 s |
+
+It needs a newer PyTorch than Dexter-1 asks for: 2.10 hung on this laptop, 2.16 works. The app installs the right one. Rerun: `uv run --no-project scripts/dexter_here.py --on intel`. Raw: [`pointer/dexter-intel-busy.json`](benchmarks/pointer/dexter-intel-busy.json), [`pointer/dexter-intel-alone.json`](benchmarks/pointer/dexter-intel-alone.json).
 
 ### Tried and left out: a small text model that picks from the list
 

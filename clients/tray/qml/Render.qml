@@ -256,7 +256,7 @@ Window {
                             step: "",
                             fraction: -1
                         },
-                        status: "This PC is too slow for Dexter-1: one step takes 9.8 s, and it needs under 700 ms. Normal clicking is used. Remove it to free 5.1 GB?",
+                        status: "This PC is too slow for Dexter-1: one step takes 9.8 s, and it needs under 1.0 s. Normal clicking is used. Remove it to free 5.1 GB?",
                         too_slow: true,
                         message: "",
                         can_install: true

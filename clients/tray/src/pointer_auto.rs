@@ -19,8 +19,10 @@ use crate::settings::{
     DexterServer, LOOPBACK_DEXTER_URL, MANAGED_ENV, Settings, THIS_PC, address_refused, dexter_key_account,
 };
 
-/// The slowest step Auto accepts (where Dexter's own card says quality drops).
-pub const LIMIT_MS: f64 = 700.0;
+/// The slowest step Auto accepts. Most targets take one or two steps, so this
+/// is about what asking a cloud model for the click takes, without its tokens.
+/// Slower steps point just as well here (README: 28 of 29 at 0.7 s and at 10 s).
+pub const LIMIT_MS: f64 = 1000.0;
 /// The slowest click Auto accepts from the local vision pointer (one request
 /// per click, so seconds are usable).
 pub const LOCAL_LIMIT_MS: f64 = 3000.0;
@@ -315,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_picks_the_fastest_under_700ms() {
+    fn auto_picks_the_fastest_under_the_limit() {
         let t = timings(&[("this PC", Ok(9800.0)), ("work", Ok(420.0)), ("home-box", Ok(180.0))]);
         let choice = choose(&t, LIMIT_MS);
         let Choice::Server { candidate, ms } = &choice else {
@@ -325,7 +327,7 @@ mod tests {
         assert_eq!(status_line(&choice), "Using home-box, 180 ms per step");
         // Exactly the limit is not under it.
         assert!(matches!(
-            choose(&timings(&[("a", Ok(700.0))]), LIMIT_MS),
+            choose(&timings(&[("a", Ok(LIMIT_MS))]), LIMIT_MS),
             Choice::None(_)
         ));
     }
@@ -404,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_prefers_dexter_under_700ms_over_the_local_pointer() {
+    fn auto_prefers_a_quick_dexter_over_the_local_pointer() {
         let t = tiers(&[("this PC", Ok(9800.0)), ("home-box", Ok(650.0))], Some(Ok(400.0)));
         let Choice::Server { candidate, ms } = choose(&t, LIMIT_MS) else {
             panic!("Dexter first");
