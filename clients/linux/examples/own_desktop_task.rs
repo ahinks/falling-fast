@@ -5,6 +5,8 @@
 //! The real client and the real hidden desktop, without the tray. It prints
 //! each line that ran. Nobody is there to answer, so what asks is not run,
 //! unless OWN_DESKTOP_TASK_SAYS_YES is set; each question is printed either way.
+//! With OWN_DESKTOP_TASK_MORE set, each line on standard input is another task
+//! on the same desktop, until the input ends. SECONDS is the limit for each.
 
 #[cfg(not(target_os = "linux"))]
 fn main() {}
@@ -40,38 +42,63 @@ fn main() -> Result<(), String> {
     let mut c = Client::new(cfg, WsTransport::connect(url, Duration::from_secs(5))?, backends);
     c.start(Duration::from_secs(5))?;
     c.capture_once()?;
-    c.send_text(text)?;
-    let (begun, mut looked, mut end) = (Instant::now(), Instant::now(), "time is up");
-    while begun.elapsed() < limit {
-        match c.pump(Duration::from_millis(50))? {
-            Some(BrainEvent::TaskUpdated(t)) if t.state == "done" => end = "done",
-            Some(BrainEvent::TaskUpdated(t)) if t.state == "stopped" => end = "stopped",
-            _ => {}
+    let (more, tasks) = std::sync::mpsc::channel();
+    if std::env::var_os("OWN_DESKTOP_TASK_MORE").is_some() {
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                let _ = more.send(line);
+            }
+        });
+    } else {
+        drop(more);
+    }
+    let mut text = text.clone();
+    loop {
+        c.send_text(&text)?;
+        let (begun, mut looked, mut end) = (Instant::now(), Instant::now(), "time is up");
+        while begun.elapsed() < limit {
+            match c.pump(Duration::from_millis(50))? {
+                Some(BrainEvent::TaskUpdated(t)) if t.state == "done" => end = "done",
+                Some(BrainEvent::TaskUpdated(t)) if t.state == "stopped" => end = "stopped",
+                _ => {}
+            }
+            if end != "time is up" {
+                break;
+            }
+            if looked.elapsed() >= Duration::from_millis(300) {
+                c.capture_once()?;
+                looked = Instant::now();
+            }
         }
-        if end != "time is up" {
-            break;
+        for r in c.results.drain(..) {
+            // How it was done: `ax-press` on the element itself, `hid-events` with the pointer or keys there.
+            let via = r.observed.as_ref().and_then(|o| o["via"].as_str()).unwrap_or("-");
+            println!(
+                "{} ok={} via={via} {}",
+                r.cmd_id,
+                r.ok,
+                r.error.as_deref().unwrap_or_default()
+            );
         }
-        if looked.elapsed() >= Duration::from_millis(300) {
-            c.capture_once()?;
-            looked = Instant::now();
+        for said in c.said.drain(..) {
+            println!("say: {said}");
         }
+        for line in c.log.drain(..) {
+            println!("log: {line}");
+        }
+        println!("end: {end}");
+        // Its desktop stays as it is until the next one.
+        text = loop {
+            match tasks.recv_timeout(Duration::ZERO) {
+                Ok(next) => break next,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            c.pump(Duration::from_millis(50))?;
+            if looked.elapsed() >= Duration::from_secs(1) {
+                c.capture_once()?;
+                looked = Instant::now();
+            }
+        };
     }
-    for r in &c.results {
-        // How it was done: `ax-press` on the element itself, `hid-events` with the pointer or keys there.
-        let via = r.observed.as_ref().and_then(|o| o["via"].as_str()).unwrap_or("-");
-        println!(
-            "{} ok={} via={via} {}",
-            r.cmd_id,
-            r.ok,
-            r.error.as_deref().unwrap_or_default()
-        );
-    }
-    for said in &c.said {
-        println!("say: {said}");
-    }
-    for line in &c.log {
-        println!("log: {line}");
-    }
-    println!("end: {end}");
-    Ok(())
 }
