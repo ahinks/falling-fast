@@ -102,6 +102,9 @@ def test_leak_patterns(gate):
     assert gate.EMAIL.search(mail) and not gate.EMAIL_OK.search(mail)
     for ok in ("a" + "@" + "example.com", "1+a" + "@" + "users.noreply.github.com"):
         assert gate.EMAIL_OK.search(gate.EMAIL.search(ok).group(0))
+    assert gate.EMAIL_OK.search(gate.EMAIL.search("Sent to a" + "@" + "example.org.").group(0))  # ends a sentence
+    for bad in (mail + ".", "a" + "@" + "example.org.mail.test"):
+        assert not gate.EMAIL_OK.search(gate.EMAIL.search(bad).group(0))
     assert not gate.EMAIL.search("cargo-deny" + "@" + "0.22.1")  # a version, not an address
 
 
