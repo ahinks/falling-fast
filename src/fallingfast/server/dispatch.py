@@ -33,6 +33,7 @@ from ..commands import (
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
+from ..safety.everyday import opens
 from ..safety.gate import MODIFIER_KEYS, UNKNOWN_FOCUS, SafetyGate, _unside
 from ..tasks.learned import Recorder
 from ..tasks.routines import Recording
@@ -235,6 +236,8 @@ class WireGate(SafetyGate):
             return v
         if s.mode != "background" or "ax.query" not in s.capabilities:
             return v
+        if opens(cmd):
+            return self.settle(cmd, v, None, [])
         await asyncio.sleep(min(SHOWS_S, max(0.0, getattr(s, "focus_moved_t", 0.0) + SHOWS_S - time.monotonic())))
         s.ax_app = None
         try:  # not `read_ax`, which gives up after 0.3 s: this is still quicker than asking

@@ -48,6 +48,12 @@ FILES = frozenset(
     """explorer dolphin org.kde.dolphin nautilus org.gnome.nautilus thunar nemo caja pcmanfm pcmanfm-qt""".split()
 )
 EVERYDAY = OFFICE | TEXT | PAINT | CALCULATOR | FILES
+# What `open` calls them. Opening one is ordinary whatever the task is about.
+NAMES = EVERYDAY | frozenset(
+    ["word", "excel", "powerpoint", "microsoft word", "microsoft excel", "microsoft powerpoint", "wordpad", "paint"]
+    + ["libreoffice " + n for n in ("writer", "calc", "impress", "draw", "math")]
+    + ["text editor", "calculator", "files", "file manager", "file explorer", "thunar file manager", "paint.net"]
+)
 
 # A dialog Return could answer with a loss or a page out of the printer.
 # `risky` knows delete, send and pay.
@@ -58,6 +64,12 @@ ANSWERS = re.compile(
     r"替换|覆盖|打印|置き換え|上書き|印刷|바꾸|덮어|인쇄|استبدال|طباعة|बदलें|प्रिंट",
     re.I,
 )
+# A box to open or save a file. Its Trash is a place in the sidebar, and its
+# buttons are folders: only its own words count.
+FILE_BOX = re.compile(
+    r"(?i)\b(file chooser|file name:|look in:|open file|save file|save as|pick files|other locations)"
+)
+PLACES = re.compile(r"(?i)\b(trash|recycle bin)\b")
 # Text that says something to somebody, though the app is no chat: a comment
 # on a shared document, an assistant's box.
 TALKS = re.compile(r"(?i)\b(chat|messag|comment|repl(?:y|ies)|compose|copilot|prompt|assistant)")
@@ -76,6 +88,11 @@ def everyday(app: object) -> bool:
     return isinstance(app, str) and app.strip().lower().removesuffix(".exe") in EVERYDAY
 
 
+def opens(cmd: Command) -> bool:
+    """`open "Calculator"`: one of these apps by its name, no file or page."""
+    return cmd.verb == "open" and " ".join(str(cmd.args.get("text", "")).lower().split()) in NAMES
+
+
 def _asks_about_a_loss(elements: Iterable[dict]) -> bool:
     """An open dialog, by its text or one of its buttons, that Return or a
     key could answer with something that cannot be taken back."""
@@ -83,8 +100,13 @@ def _asks_about_a_loss(elements: Iterable[dict]) -> bool:
         dialog = element_dialog(el)
         if not dialog:
             continue
-        said = [normalize(dialog)]
-        if element_role(el) == "button" and not BACKS_OUT.match(element_name(el)):
+        files = bool(FILE_BOX.search(dialog))
+        said = [normalize(PLACES.sub("", dialog) if files else dialog)]
+        if files and element_role(el) == "text":
+            said.append(
+                normalize(PLACES.sub("", element_name(el)))
+            )  # "a.txt already exists. Replace it?" in the box itself
+        elif not files and element_role(el) == "button" and not BACKS_OUT.match(element_name(el)):
             said.append(normalize(element_name(el)))
         if any(risky(t) or ANSWERS.search(t) for t in said):
             return True
@@ -96,6 +118,8 @@ def ordinary(cmd: Command, app: object, elements: Sequence[dict], targets: Seque
     is ordinary work in `app`. `elements`: what the app shows now. `targets`:
     what the line lands on, as far as known. `typed`: the line typed since the
     last Return, with this command's own text."""
+    if opens(cmd):
+        return True
     if not everyday(app) or not elements:
         return False  # nothing to read: a dialog could be up unseen
     name = str(app).strip().lower().removesuffix(".exe")

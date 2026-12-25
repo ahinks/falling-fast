@@ -117,6 +117,32 @@ def test_the_question_quotes_the_dialog():
     assert text in decide("press return", "slack", shows=[dialog(text, "Replace")])[1][0]
 
 
+PLACES = "File Chooser Widget Recent Home Desktop Trash Other Locations"
+QT_BOX = "Save As Look in: File name: Files of type:"
+
+
+@pytest.mark.parametrize("box, inside", [(PLACES, ("text", "Trash")), (QT_BOX, ("button", "kate-replace"))])
+def test_a_place_in_a_file_box_is_no_question(box, inside):
+    el = {"role": inside[0], "title": inside[1], "dialog": box, "layer": "dialog"}
+    assert not decide("press return", shows=[dialog(box, "Save"), el, PAGE])[1]
+    # Anywhere else the same words are one.
+    assert decide("press return", shows=[dialog("Move to Trash?", "OK"), PAGE])[1]
+
+
+def test_a_file_box_that_says_it_will_replace_asks():
+    for role, name in (("text", "a.txt already exists. Do you want to replace it?"), ("text", "Delete a.txt?")):
+        el = {"role": role, "title": name, "dialog": QT_BOX, "layer": "dialog"}
+        assert decide("press return", shows=[dialog(QT_BOX, "Save"), el])[1]
+    assert decide("press return", shows=[dialog(QT_BOX + " a.txt already exists.", "Save")])[1]
+
+
+def test_opening_one_of_these_apps_by_name_does_not_ask():
+    for name in ("Text Editor", "Calculator", "LibreOffice Calc", "Kate"):
+        assert not decide(f'open "{name}"', None, shows=[], risk=4)[1], name
+    for name in ("Slack", "https://pay.example", "Documents/Kate", "Terminal"):
+        assert decide(f'open "{name}"', None, shows=[], risk=4)[1], name
+
+
 def test_a_plain_dialog_does_not_ask():
     assert not decide("press return", shows=[dialog("Save As File name:", "Save"), PAGE])[1]
 
