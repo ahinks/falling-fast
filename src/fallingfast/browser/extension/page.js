@@ -32,7 +32,8 @@
     if (tag === "input") {
       const t = (el.getAttribute("type") || "").toLowerCase();
       if (t === "hidden") return null;
-      if (["button", "submit", "reset", "image", "file", "color"].includes(t)) return "AXButton";
+      if (["button", "submit", "reset", "image", "file"].includes(t)) return "AXButton";
+      if (t === "color") return "AXColorWell";
       if (t === "checkbox") return "AXCheckBox";
       if (t === "radio") return "AXRadioButton";
       if (t === "range") return "AXSlider";
@@ -118,7 +119,7 @@
     }
     if (el.localName === "select") return clean([...el.selectedOptions].map((o) => o.label).join(", "), 80);
     if (role === "AXTab") return el.getAttribute("aria-selected") === "true" ? "selected" : "";
-    if (["AXTextField", "AXSearchField", "AXComboBox", "AXTextArea", "AXSlider"].includes(role))
+    if (["AXTextField", "AXSearchField", "AXComboBox", "AXTextArea", "AXSlider", "AXColorWell"].includes(role))
       return clean(el.isContentEditable ? el.innerText : el.value, 120);
     const open = el.getAttribute("aria-expanded"), down = el.getAttribute("aria-pressed");
     if (open === "true" || open === "false") return open === "true" ? "open" : "closed";

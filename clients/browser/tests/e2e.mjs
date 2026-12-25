@@ -42,7 +42,7 @@ const PAGES = {
   mine: `<a href="/prices" target=_blank style="font-size:40px">Prices</a><p>${"Words. ".repeat(20)}</p>`,
   map: `<canvas id=m width=1200 height=600 style="display:block;width:96vw;height:80vh"></canvas><script>m.onclick=e=>document.title='hit '+Math.round(e.clientX)+' '+Math.round(e.clientY)</script>`,
   long: `<p>${"Top words. ".repeat(20)}</p><div style="height:3000px"></div><button onclick="document.title='found'">At the end</button>`,
-  handbook: `<p>Contents: opening hours</p>${`<p>${"Ordinary words. ".repeat(40)}</p>`.repeat(30)}<h2>Opening <b>hours</b></h2><p>Monday to Friday, nine to five.</p><button onclick="document.title='booked'">Book a visit</button>${`<p>${"More words. ".repeat(40)}</p>`.repeat(30)}<p hidden>opening hours, hidden</p>`,
+  handbook: `<p>Contents: opening hours</p>${`<p>${"Ordinary words. ".repeat(40)}</p>`.repeat(30)}<h2>Opening <b>hours</b></h2><p>Monday to Friday, nine to five.</p><button onclick="document.title='booked'">See the way there</button>${`<p>${"More words. ".repeat(40)}</p>`.repeat(30)}<p hidden>opening hours, hidden</p>`,
 };
 
 const home = mkdtempSync(join(tmpdir(), "ff-ext-"));
