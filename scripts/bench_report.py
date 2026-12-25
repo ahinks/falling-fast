@@ -465,7 +465,6 @@ def dexter_table(runs_dir: Path) -> list[str]:
     """How well Dexter-1 points on a processor, by itself and the way the app uses it."""
     app, alone = (json.loads((runs_dir / f"pointer/dexter-cpu-{n}.json").read_text("utf-8")) for n in ("busy", "alone"))
     asked = [r["seconds"] for r in app["rows"] if r["status"] != "listed"]
-    again = asked["replayed_with_everyday_apps"]
     text = json.loads((runs_dir / "pointer/text-models.json").read_text("utf-8"))
 
     def pages(run: dict) -> dict[str, list[bool]]:
@@ -842,6 +841,7 @@ def gamut_table(runs_dir: Path) -> list[str]:
         big_rows.append(f"| {way} | {passed} | {each} | ${statistics.mean(cost):.2f} |")
     second = ways["Opus directs, Haiku works in Falling Fast"][1]
     asked = costs["apps"]
+    again = asked["replayed_with_everyday_apps"]
     return [
         "## Is it worth it? Real websites, real apps and four big jobs",
         "",

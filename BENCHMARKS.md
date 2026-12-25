@@ -39,7 +39,7 @@ How to read it:
 - **Costs.** Alone and as director: the tokens billed to the agent, at list price. That includes the start-up instructions of Claude Code, which ran the agents. Without them Haiku alone would have cost about $0.032 on the websites, our estimate. Inside Falling Fast: counted tokens with the model's thinking, not a bill, without prompt caching.
 - **Few runs.** One run for each task and way, two for the big jobs. The computer was busy with other tests at the same time.
 - **Some of these tasks found our faults.** In the first ten app tasks Haiku inside Falling Fast began at 5 of 10. We fixed what stood in its way and ran them again, so those ten are not new to it. The ten harder ones came after that.
-- **It asks a lot.** In the 20 app tasks it asked for permission 55 times, 42 of them for the Return key. In these tests every question got a yes.
+- **It asked a lot, and no longer does.** In the 20 app tasks it asked for permission 55 times, 42 of them for the Return key, and every question got a yes. Then ordinary work in office, text, paint, calculator and file apps stopped asking. The same recorded steps sent again asked 2 times. 18 of 20 tasks passed in that replay: a recording cannot adapt when an app answers differently.
 - **One miss that the checks did not see.** In the first run with Haiku the word Rosa is not on the painting.
 
 Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), [costs](benchmarks/gamut/costs.json), [big jobs](benchmarks/gamut/big-jobs.json).
