@@ -154,6 +154,29 @@ fn commands_inherit_the_batch_frame_unless_they_name_their_own() {
     assert!(h.posted.borrow().is_empty());
 }
 
+/// A local model without a graphics card took two minutes for its first line,
+/// and its `press ctrl+o` was refused: 16 newer frames had come meanwhile.
+#[test]
+fn a_line_for_a_frame_from_minutes_ago_still_finds_its_layout() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    for _ in 0..200 {
+        assert!(c.capture_once().unwrap());
+        brain.expect("media");
+        brain.expect(ev::FRAME_META);
+    }
+    brain.say(
+        ev::COMMANDS,
+        json!({"cmds": [
+            {"cmd_id": "old", "line": "press ctrl+o", "frame_seq": 1},
+            {"cmd_id": "never", "line": "click 10 20", "frame_seq": 201}
+        ]}),
+    );
+    c.pump(T).unwrap();
+    let results = brain.expect(ev::COMMAND_RESULTS)["results"].take();
+    assert_eq!(results[0]["ok"], true, "{results}");
+    assert_eq!(results[1]["error"], "no_frame_mapping");
+}
+
 #[test]
 fn full_screen_dry_run_plans_and_posts_nothing() {
     let (mut c, mut brain, h) = session(Mode::DryRun, false);

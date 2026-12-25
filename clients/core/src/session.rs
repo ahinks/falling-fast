@@ -115,7 +115,8 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
 /// One AudioIn frame: 32 KiB, about 0.7 s of 24 kHz PCM16.
 const AUDIO_CHUNK_BYTES: usize = 32 * 1024;
-const KEEP_FRAMES: usize = 16;
+/// Layouts, not frames: a small model on a slow computer can take minutes to answer the frame it was shown.
+const KEEP_LAYOUTS: usize = 16;
 const KEEP_TABLES: usize = 8;
 
 const POINTER_REFUSAL_HINT: &str =
@@ -180,7 +181,8 @@ pub struct Client<T: Transport> {
     ids: u64,
     pub session: Option<String>,
     seq: u32,
-    frames: VecDeque<(u32, Mapping)>,
+    /// First and last frame that were sent with this layout, oldest first.
+    frames: VecDeque<(u32, u32, Mapping)>,
     guard: FrameGuard,
     /// The last tables sent: id, rows, and the window of each row.
     tables: VecDeque<(String, Vec<AxElement>, Vec<Option<String>>)>,
@@ -288,7 +290,10 @@ impl<T: Transport> Client<T> {
     /// How the pixels of frame `seq` map to global points, while it is among
     /// the last frames sent.
     pub fn mapping(&self, seq: u32) -> Option<Mapping> {
-        self.frames.iter().find(|(s, _)| *s == seq).map(|(_, m)| *m)
+        self.frames
+            .iter()
+            .find(|(a, z, _)| (*a..=*z).contains(&seq))
+            .map(|(.., m)| *m)
     }
 
     /// The confirmation the brain asked for that the app has not answered yet.
@@ -556,14 +561,16 @@ impl<T: Transport> Client<T> {
             captured: Some(captured),
         };
         self.send(ev::FRAME_META, &meta)?;
-        self.frames.push_back((
-            seq,
-            Mapping {
-                region: plan.region,
-                frame: size,
-            },
-        ));
-        while self.frames.len() > KEEP_FRAMES {
+        let mapping = Mapping {
+            region: plan.region,
+            frame: size,
+        };
+        match self.frames.back_mut() {
+            // A frame whose sending failed ended the session: none is missing in between.
+            Some((_, last, m)) if *m == mapping && *last + 1 == seq => *last = seq,
+            _ => self.frames.push_back((seq, seq, mapping)),
+        }
+        while self.frames.len() > KEEP_LAYOUTS {
             self.frames.pop_front();
         }
         if self.own_desktop() {
@@ -701,7 +708,7 @@ impl<T: Transport> Client<T> {
             }
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
-                let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
+                let (elements, frame) = match (self.binding(), self.frames.back().map(|(.., m)| *m)) {
                     (Some(target), Some(m)) => {
                         let tree = self.b.ax.tree(target, m.region, m.frame)?;
                         (privacy::element_table(&tree, target, m.frame).0, Some(m.frame))
@@ -1003,7 +1010,7 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["find"] }));
         }
-        let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
+        let m = self.frames.back().map(|(.., m)| *m).ok_or("no_frame_mapping")?;
         let tree = self.b.ax.whole_tree(target, m.region, m.frame)?;
         let places = privacy::places(&tree, target, m.frame, words);
         if places.is_empty() {
@@ -1096,7 +1103,7 @@ impl<T: Transport> Client<T> {
         let el = table[row].clone();
         // Re-read: the element must still be there with the same role, name and frame,
         // or have only moved (`moved`).
-        let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
+        let m = self.frames.back().map(|(.., m)| *m).ok_or("no_frame_mapping")?;
         let tree = self.b.ax.tree(target, m.region, m.frame)?;
         let (now, now_windows, _) = privacy::element_table_with_windows(&tree, target, m.frame);
         let same = |e: &AxElement| {
