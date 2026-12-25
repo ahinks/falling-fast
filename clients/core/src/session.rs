@@ -1136,6 +1136,10 @@ impl<T: Transport> Client<T> {
             Line::TypeElement { text, .. } => AxAction::Insert(text.clone()),
             _ => unreachable!(),
         };
+        let current = match action {
+            AxAction::Focus | AxAction::Insert(_) if self.own_desktop() => privacy::typed_in(&now, current),
+            _ => current,
+        };
         if current.enabled == Some(false) && action != AxAction::Focus {
             return Err("element_disabled".into());
         }

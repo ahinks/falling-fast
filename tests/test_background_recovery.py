@@ -201,6 +201,9 @@ def test_recoverable_table_and_prompts():
         recoverable("background_focus: focusing would steal the foreground", "background")
         == (RECOVERY_HINTS["background_focus"])
     )
+    refused = "bad_command: the element has no focus to take"  # Kate's Find box
+    assert recoverable(refused, "background") == RECOVERY_HINTS["not_offered"]
+    assert recoverable(refused, "drive") is None and recoverable("bad_command: no such verb", "background") is None
     assert recoverable("background_focus: x", "drive") is None  # never in Drive: fail closed
     for mode in ("drive", "guide"):
         assert recoverable("no_target_app", mode) is None

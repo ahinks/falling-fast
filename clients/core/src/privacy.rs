@@ -539,6 +539,19 @@ pub fn element_table_with_windows(
     (table, windows, truncated)
 }
 
+/// What takes the text meant for `el`: a combo box of Qt's takes neither text
+/// nor focus, only the one field in it does.
+pub fn typed_in(table: &[AxElement], el: AxElement) -> AxElement {
+    let inside = |f: &&AxElement| {
+        f.role == "field" && f.x >= el.x && f.y >= el.y && f.x + f.w <= el.x + el.w && f.y + f.h <= el.y + el.h
+    };
+    let mut fields = table.iter().filter(inside);
+    match (el.role.as_str(), fields.next(), fields.next()) {
+        ("combobox", Some(field), None) => field.clone(),
+        _ => el,
+    }
+}
+
 /// How far apart the middles of a window may be, as the app and as the desktop
 /// have it: borders and shadows, which one of them counts in.
 const WINDOW_SLACK: i64 = 12;
@@ -1144,6 +1157,24 @@ mod tests {
             rect,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn text_for_a_combo_box_goes_into_the_one_field_in_it() {
+        let el = |role: &str, x: i64, w: i64| AxElement {
+            role: role.into(),
+            x,
+            w,
+            h: 20,
+            ..Default::default()
+        };
+        let (combo, inside, outside) = (el("combobox", 100, 80), el("field", 104, 60), el("field", 150, 90));
+        let table = [combo.clone(), inside.clone(), outside.clone()];
+        assert_eq!(typed_in(&table, combo.clone()), inside);
+        assert_eq!(typed_in(&table, outside.clone()), outside);
+        let two = [combo.clone(), inside.clone(), inside];
+        assert_eq!(typed_in(&two, combo.clone()), combo, "not certain which");
+        assert_eq!(typed_in(&[combo.clone(), outside], combo.clone()), combo);
     }
 
     #[test]

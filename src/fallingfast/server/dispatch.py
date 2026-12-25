@@ -431,6 +431,8 @@ RECOVERY_HINTS = {
     "words_not_found": "those words are not here. Try fewer or other words, another page, or scroll: a long list may "
     "name only the rows it shows.",
     "cannot_scroll_to": "this app does not scroll to its items when asked. Use scroll.",
+    "not_offered": "that control does not take this. Use another one from this turn's list, such as the field "
+    "or button right next to it, or click it by its position.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "element_covered": "something is in front of that element, such as an open dialog. Deal with that first, "
     "using this turn's list.",
@@ -455,6 +457,8 @@ def recoverable(error, mode):
     if not isinstance(error, str):
         return None
     code = error.split(":")[0].strip()
+    if error.startswith("bad_command: the element has no "):
+        code = "not_offered"  # backend.rs NOT_OFFERED: it was asked, and nothing was done
     # A search that comes up empty touched nothing, in Drive as well.
     if mode not in ("background", "dry-run") and code not in ("words_not_found", "cannot_scroll_to"):
         return None
