@@ -3,7 +3,8 @@
 //!     cargo run -p fallingfast-linux --example own_desktop_task -- BRAIN_URL SECONDS TEXT
 //!
 //! The real client and the real hidden desktop, without the tray. It prints
-//! each line that ran. Nobody is there to answer, so what asks is not run.
+//! each line that ran. Nobody is there to answer, so what asks is not run,
+//! unless OWN_DESKTOP_TASK_SAYS_YES is set; each question is printed either way.
 
 #[cfg(not(target_os = "linux"))]
 fn main() {}
@@ -27,6 +28,9 @@ fn main() -> Result<(), String> {
     let mut cfg = ClientConfig::new("fallingfast-linux/bench");
     cfg.mode = Mode::Background;
     cfg.own_desktop = true;
+    if std::env::var_os("OWN_DESKTOP_TASK_SAYS_YES").is_some() {
+        cfg.confirm = fallingfast_client_core::safety::ConfirmPolicy::Approve;
+    }
     let backends = Backends {
         capture: desk.capture()?,
         ax: Box::new(DeskAx::new(desk.clone())),
