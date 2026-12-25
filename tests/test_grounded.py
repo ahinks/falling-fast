@@ -94,3 +94,22 @@ def test_a_control_picked_before_the_place_was_in_view_is_not_pressed():
     assert result.status == "done", result.error
     assert pressed == [2]
     assert "after the place found did not run: 'press #1'" in rig.context(1)
+
+
+def test_a_number_with_its_unit_against_it_is_read():
+    assert unseen("1,686 ft (514 m)", ["Elevation 1,686ft (514m)"]) == []
+    assert unseen("514 m", ["code 514abcdef"]) == ["514"]
+
+
+def test_a_second_try_at_a_sign_in_is_told_whose_field_it_is():
+    """A small model pressed Log in four times next to an empty password field."""
+    rig = Rig(
+        "press return\n",
+        'say "Please fill in your password."\n',
+        page=Page(url="https://shop.test/in", text="Sign in\n(only the user may fill this field; ...)"),
+        browser=True,
+    )
+    rig.provider.supports_images = False
+    rig.run()
+    assert "field only the user may fill (a password" not in rig.context(0)
+    assert "ask the user to fill it with say" in rig.context(1)

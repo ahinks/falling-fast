@@ -21,6 +21,7 @@ const PAGES = {
   pickers: `<label>Day <input type=date id=d></label><label>Time <input type=time id=t></label><label>Month <input type=month id=m></label><label>Week <input type=week id=w></label><label>Colour <input type=color id=c></label><label>Level <input type=range id=r min=0 max=10 step=1></label><p id=out></p><script>for (const e of document.querySelectorAll("input")) e.onchange = () => { out.textContent += e.id; };</script>`,
   later: `<ul id=list><li><button>First row</button></li></ul><script>setTimeout(() => list.insertAdjacentHTML("afterbegin", "<li><button>Arrived row</button></li>"), 500)</script>`,
   yours: `<label>Notes <textarea id=notes></textarea></label>`,
+  authors: `<p>Height 1,686<span>&nbsp;</span>ft, <span>December 16, 1775</span> <span>in Bath</span>.</p><p>by Ann <a href="/a">(about)</a></p><div style="height:3000px"></div><p>by Ben <a href="/b">(about)</a></p><p><a href="/c">Contact us</a></p><p>${"Words. ".repeat(20)}</p>`,
   column: `<div style="display:flex"><main style="width:60%"><p>The article begins.</p>${"<p>Plenty of ordinary words that nobody asked for. </p>".repeat(400)}<p>The article ends.</p></main><aside><h2>Key dates</h2><p>Released: Jan 17</p></aside></div>`,
   prices: `<h2>Prices</h2><table><tr><th>Shop<th>Price<tr><td>North<td>12<tr><td>South<td>9</table><p>${"Plenty of ordinary words here. ".repeat(8)}</p>`,
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
@@ -418,6 +419,17 @@ const tests = {
     assert.match(q, /Delete every report/);
     await finished();
     assert.notEqual(await (await page("box")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
+  },
+  async "keeps words apart, and says which of several links is out of view"() {
+    const before = logged().length;
+    await start([`open "${at("authors")}"`, 'done "read"']);
+    await finished();
+    const seen = logged().slice(before).filter((e) => "context" in e).map((e) => e.context)[1];
+    assert.match(seen, /1,686 ft/);
+    assert.match(seen, /December 16, 1775 in Bath/);
+    assert.match(seen, /by Ann #1\n/);
+    assert.match(seen, /by Ben \(about\) \(out of view: scroll to press it\)/);
+    assert.match(seen, /Contact us\n/, "one of its kind is not marked");
   },
   async "reads the column beside an article that is longer than what is sent"() {
     const before = logged().length;

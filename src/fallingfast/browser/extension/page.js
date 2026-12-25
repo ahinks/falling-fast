@@ -249,7 +249,9 @@
     function walk(node, dx, dy) {
       if (node.nodeType === 3) {
         const s = node.data.replace(/\s+/g, " ");
-        if (s.trim()) say(s);
+        // A blank between two parts is a word break: without it "16, 1775" and
+        // "in Bath" read "1775in". Indentation is not worth its room.
+        if (s.trim() || (s && parts.length && !/\s$/.test(parts.at(-1)[0]))) say(s);
         return;
       }
       if (node.nodeType !== 1) return;
@@ -294,10 +296,14 @@
       if (block) say("\n");
       const listed = role && !past && r.top < H && area(r) > 0 && control(el, role, dx, dy);
       // A big "control" is really a part of the page: keep reading inside it.
+      // One of several with this name, and this one is out of view: say so, or the
+      // number of the one in view is pressed for it.
+      const other = role && !past && !listed && r.top >= H && out.some((o) => called(o.role, o) === called(role, names(el, role)));
       const whole = listed && (role !== "AXButton" && role !== "AXRow" || shownText(el).length < 120);
       if (whole) hideWithin(el, dx, dy);
       if (!whole && tag !== "select" && tag !== "textarea")
         for (const c of el.shadowRoot ? el.shadowRoot.childNodes : el.childNodes) walk(c, dx, dy);
+      if (other) say(" (out of view: scroll to press it) ");
       if (/^(td|th)$/.test(tag)) say(" | ");
       if (block) say("\n");
     }

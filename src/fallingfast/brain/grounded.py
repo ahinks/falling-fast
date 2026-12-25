@@ -36,6 +36,8 @@ def unseen(answer: str, seen: list[str]) -> list[str]:
     tokens = set(TOKEN.findall(known))
     parts = {p for t in tokens for p in re.split(r"[.,:/@_-]", t)}
     numbers = {float(t) for t in tokens | parts if re.fullmatch(r"\d+(?:\.\d+)?", t)}
+    # A number with its unit written against it: 514m, 1686ft.
+    numbers |= {float(m[1]) for t in tokens if (m := re.fullmatch(r"(\d+(?:\.\d+)?)[a-z²³]{1,4}", t))}
     out = []
     for token in TOKEN.findall(_plain(answer)):
         if not _worth_checking(token) or token in tokens or token in parts:

@@ -117,6 +117,12 @@ RETARGET_POLL_S = 0.05
 REFUSED_TURNS_LIMIT = 3
 REFUSED_STUCK = "every line was refused"
 # Told after an app opened in Background mode (the client said `open: app`).
+# How page.js writes a field that is never filled here.
+ONLY_THE_USER = "(only the user may fill this field"
+STILL_FOR_THE_USER = (
+    "This page still has a field only the user may fill (a password, card number or code). If the task cannot go on "
+    "without it, ask the user to fill it with say and write nothing else: the same try again ends the same way."
+)
 BACKGROUND_OPENED = (
     "{line} ran. In Background mode the app opens but stays behind the window in front, so the screenshot "
     "may still show another app in front: that is expected. Keys and typing now go to it. Do not open it "
@@ -587,6 +593,7 @@ class Brain:
         # What a browser task's model was shown, for the check of its answer.
         # None once it saw a picture: what that said is not known here.
         self._read: list[str] | None = []
+        self._for_the_user: str | None = None  # the address of a page whose password or code field was open
         self._asked_again = False  # about an answer no page said; once per run
         self._said_wrong = 0  # how many of `said` that question was about
         # Verbs this turn ran (refused and denied lines included): a turn of
@@ -1940,6 +1947,11 @@ class Brain:
             ):
                 t.feedback_t = request_t
         page = table.page if table is not None and self.cfg.browser else None
+        if page is not None:
+            # A small model pressed Log in again and again next to an empty password field.
+            was, self._for_the_user = self._for_the_user, page.url if ONLY_THE_USER in page.text else None
+            if was is not None and was == self._for_the_user and self._prev_actions:
+                self.feedback.append(STILL_FOR_THE_USER)
         wanted = self._look or bool(self.extra_images) or self._look_after(self.feedback)
         if page is not None:
             picture = wanted or page.picture
