@@ -48,6 +48,15 @@ def test_a_bad_call_is_a_tool_error_with_a_sentence(name, args):
     assert text
 
 
+def test_a_batch_with_a_bad_line_says_which_and_why():
+    async def run():
+        async with client() as (ws, s), Client(build(s)) as c:
+            return error_text(await c.call_tool("fallingfast_act", {"lines": ["drag 1 1 9 9", "rclick 7 5"]}))
+
+    text = asyncio.run(run())
+    assert "nothing was run: line 2 ('rclick 7 5')" in text and "drag" not in text
+
+
 def test_point_says_the_instruction_is_missing():
     """`point ""` used to reach the command parser and come back as
     "invalid command batch", which names neither the tool nor the argument."""

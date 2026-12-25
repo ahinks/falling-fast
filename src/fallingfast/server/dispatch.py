@@ -20,6 +20,7 @@ from ..commands import (
     GUIDE_VERBS,
     MUTATING,
     Command,
+    Rejected,
     command_element,
     describe_command,
     element_dialog,
@@ -731,8 +732,10 @@ class SessionBrain(Brain):
         # (BrainLoop._turn): the client sends it just after the frame.
         table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
-        if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
-            raise ValueError("invalid command batch")
+        for i, (c, line) in enumerate(zip(commands, lines), 1):
+            if not isinstance(c, Command) or "\n" in line or "\r" in line:
+                why = c.reason if isinstance(c, Rejected) else "one command a line"
+                raise ValueError(f"nothing was run: line {i} ({line[:60]!r}) is no command: {why}")
         for c in commands:
             n = getattr(c, "args", {}).get("el")
             if n is not None and listed is not None and listed is not table and not listed.same(n, table):
