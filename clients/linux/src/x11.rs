@@ -383,6 +383,30 @@ impl X11 {
             .collect()
     }
 
+    /// The shown windows of a process, topmost first. Empty on any failure.
+    pub fn stack(&self, pid: u32) -> Vec<TopWindow> {
+        let tree = self
+            .conn
+            .query_tree(self.root)
+            .map_err(e)
+            .and_then(|t| t.reply().map_err(e));
+        let known = self.list();
+        let tops = tree.map(|t| t.children).unwrap_or_default();
+        let shown = tops.iter().rev().filter_map(|top| {
+            let of = |w: &&X11Window| w.frame == *top && w.pid == Some(pid) && w.viewable && !w.hidden;
+            let w = known.iter().find(of)?;
+            let attrs = self.conn.get_window_attributes(*top).ok()?.reply().ok()?;
+            Some(TopWindow {
+                pid,
+                title: self.title(w.id),
+                rect: w.rect.map(f64::from),
+                popup: attrs.override_redirect && w.id == *top,
+                ..Default::default()
+            })
+        });
+        shown.collect()
+    }
+
     /// The windows at a point, topmost first, in the server's own order. None
     /// when one of them does not say whose it is, or on any failure.
     pub fn at(&self, x: i32, y: i32) -> Option<Vec<TopWindow>> {

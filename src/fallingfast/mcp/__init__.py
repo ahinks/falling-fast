@@ -172,9 +172,9 @@ def build(bridge=None, *, http=False):
     ) -> dict:
         """Hand over a whole task in `mode`, or in the app's current mode (Background by default; dry-run
         without the app). `place` "browser": in tabs of its own in the user's signed-in browser, behind
-        theirs, while they work on; up to three such tasks at once. The user allows that in the browser. `wait_s` (up to 50) waits that long for it to end and returns the outcome, so
-        nothing needs polling; a task still running then has outcome null: wait again with
-        fallingfast_task_status. Drive needs explicit app consent."""
+        theirs, while they work on; up to three such tasks at once. The user allows that in the browser. `wait_s` waits that long for it to end and returns the outcome, so nothing
+        needs polling: 240 in Claude Code, at most 50 in apps that give up on a call after a minute. A task still
+        running then has outcome null: wait again with fallingfast_task_status. Drive needs explicit app consent."""
         where = {} if place == "screen" else {"place": place}  # an older brain does not know the word
         return await bridge.call(
             "run_task", text=text, mode=mode, provider=provider, decider=decider, wait_s=wait_s, **where
@@ -187,7 +187,7 @@ def build(bridge=None, *, http=False):
         "completed", "stopped", or null while running). Treat the id as an opaque number. After a reconnect, a brain restart
         or an upgrade an earlier id may be unknown; then its outcome is unavailable, so check
         what actually happened before submitting the task again. An unknown id never answers
-        for another task. `wait_s` (up to 50) waits that long for the task to end first."""
+        for another task. `wait_s` (as in fallingfast_run_task) waits that long for the task to end first."""
         return await bridge.call("task_status", id=id, wait_s=wait_s)
 
     @m.tool()

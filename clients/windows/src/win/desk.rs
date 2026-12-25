@@ -946,6 +946,22 @@ impl Worker {
             .collect()
     }
 
+    /// The windows of `target`, without those that one of its own covers whole.
+    fn in_sight(&self, target: TargetBinding) -> Vec<(isize, WindowInfo)> {
+        let shown = self.shown();
+        let mut windows = self.windows();
+        windows.retain(|(_, w)| w.owner == target);
+        let own: Vec<DeskWindow> = windows
+            .iter()
+            .filter_map(|(h, _)| shown.iter().find(|s| s.hwnd == *h).cloned())
+            .collect();
+        windows.retain(|(h, _)| {
+            let at = own.iter().position(|s| s.hwnd == *h);
+            at.is_none_or(|i| !desk::covered(&own[i], &own[..i]))
+        });
+        windows
+    }
+
     /// The app in front, with its program's name.
     fn front(&self) -> Option<(TargetBinding, String)> {
         let front = self.shown().into_iter().find(|w| !w.tool)?;
@@ -1189,7 +1205,7 @@ impl DeskAx {
 impl Accessibility for DeskAx {
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         let read = self.desk.call(false, move |w| {
-            let windows = w.windows();
+            let windows = w.in_sight(target);
             w.ax()?.tree_of(&windows, target, region, frame)
         });
         // A help, never a need: the picture still shows the controls.

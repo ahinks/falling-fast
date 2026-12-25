@@ -73,6 +73,8 @@ _GAVE_UP = re.compile(
     r"(complete|finish|completed|finished|log ?in|sign in|continue|proceed|do (it|this|that))\b",
     re.I,
 )
+# Or that say so after what was done.
+_IN_PART = re.compile(r"(^|[.;!)]\s+)partly done\s*:|\bi (have not|haven't) done (it|this|that)\b", re.I)
 
 
 class LiveStartError(ValueError):
@@ -235,7 +237,10 @@ NO_LIST = (
     "in Falling Fast, or observe with picture true"
 )
 SEE_ACT_S = 1.0  # `observe` right after `act`: how long the picture of the result may take
-MAX_WAIT_S = 50  # MCP wait_s: under the 60 s after which many clients give up on a tool call
+# MCP wait_s. Many clients give up on a tool call after 60 s, so the tool texts say 50 for those.
+# The rest may wait longer: every look costs the model that waits a turn over its whole context, and
+# one a little under 5 minutes keeps its prompt cache alive.
+MAX_WAIT_S = 240
 
 
 def failure_message(result) -> str:
@@ -1187,7 +1192,11 @@ class Session:
             d["outcome"] = "stopped"
         elif d["state"] == "done":
             d["outcome"] = "needs_input" if t.id in self.asked else "completed"
-            if d["outcome"] == "completed" and d["notes"] and _GAVE_UP.match(d["notes"][-1]):
+            if (
+                d["outcome"] == "completed"
+                and d["notes"]
+                and (_GAVE_UP.match(d["notes"][-1]) or _IN_PART.search(d["notes"][-1]))
+            ):
                 d["outcome"] = "stopped"
         else:
             d["outcome"] = None

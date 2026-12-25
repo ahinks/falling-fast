@@ -19,7 +19,7 @@ use zbus::Message;
 use zbus::blocking::Connection;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
-use fallingfast_client_core::backend::NOT_OFFERED;
+use fallingfast_client_core::backend::{NOT_OFFERED, TopWindow};
 
 use crate::atspi::{MAX_TEXT, NodeInfo, ObjRef, Source, has_state, press_action_index, role, state};
 use crate::display::{self, DisplayServer};
@@ -385,6 +385,10 @@ impl DbusSource {
 impl Source for DbusSource {
     fn window_coords(&self) -> bool {
         self.coords == COORD_WINDOW
+    }
+
+    fn stack(&mut self, pid: u32) -> Vec<TopWindow> {
+        self.gtk4.as_ref().map(|g| g.x.stack(pid)).unwrap_or_default()
     }
 
     fn apps(&mut self) -> Result<Vec<ObjRef>, String> {

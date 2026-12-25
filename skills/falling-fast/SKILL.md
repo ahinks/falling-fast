@@ -16,13 +16,14 @@ If you already have a file, a command or an API for the job, use that: it is fas
 Your app may show the tools with a prefix, such as `mcp_fallingfast_fallingfast_run_task`. They are the same tools. Make one call and let it wait:
 
 ```
-fallingfast_run_task(text="In Firefox, open the Downloads page and clear the list", wait_s=45)
+fallingfast_run_task(text="In Firefox, open the Downloads page and clear the list", wait_s=240)
 ```
 
 - Say the app, the goal and what done looks like. Put exact names and text in quotes.
 - On the screen, one task at a time: there is one screen, so do not give it to several helpers at once.
 - One goal per task. Split long work into tasks that each end in something visible on screen.
-- `outcome` null means still running: call `fallingfast_task_status(id=..., wait_s=45)`. Never poll without `wait_s`.
+- `outcome` null means still running: call `fallingfast_task_status(id=..., wait_s=240)`. Never poll without `wait_s`: each look costs you a turn over everything you have read. In apps that give up on a tool call after a minute, use 50 instead of 240.
+- Do not start a task and turn to a long wait of another kind: after 5 minutes without a turn of yours, many providers charge the whole conversation again in full.
 - Simple commands use no planning model at all: `open Firefox`, `scroll down`, `next tab`, `run workflow <name>`. Send them word for word as the task.
 
 ## Web work: use the browser, side by side
@@ -30,7 +31,7 @@ fallingfast_run_task(text="In Firefox, open the Downloads page and clear the lis
 For anything on a website, add `place="browser"`:
 
 ```
-fallingfast_run_task(text="On example.com, find the cheapest train to Porto on Friday", place="browser", wait_s=45)
+fallingfast_run_task(text="On example.com, find the cheapest train to Porto on Friday", place="browser", wait_s=240)
 ```
 
 - It works in tabs of its own in the user's signed-in browser, behind theirs, so they can go on working.

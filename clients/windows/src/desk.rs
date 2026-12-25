@@ -38,6 +38,16 @@ fn contains(r: [i32; 4], x: i32, y: i32) -> bool {
     x >= r[0] && y >= r[1] && x < r[2] && y < r[3]
 }
 
+/// Whether a document window of the same program is over this whole window
+/// (`above`: its windows over it): then nothing of it is in the picture, and
+/// its controls are the same ones at the same places.
+pub fn covered(window: &DeskWindow, above: &[DeskWindow]) -> bool {
+    let [l, t, r, b] = window.rect;
+    above.iter().any(|w| {
+        !w.tool && !w.owned && w.resizable && w.rect[0] <= l && w.rect[1] <= t && w.rect[2] >= r && w.rect[3] >= b
+    })
+}
+
 /// The window a picture shows at this point, from windows topmost first.
 pub fn top_at(windows: &[DeskWindow], x: i32, y: i32) -> Option<&DeskWindow> {
     windows.iter().find(|w| contains(w.rect, x, y))
@@ -329,6 +339,31 @@ mod tests {
         assert_eq!(at(600, 400), 0);
         assert!(!blank(&got));
         assert!(blank(&picture(&[])));
+    }
+
+    #[test]
+    fn a_window_is_covered_only_by_a_whole_document_window() {
+        let whole = [0, 0, 1280, 800];
+        let document = DeskWindow {
+            resizable: true,
+            ..window(1, whole)
+        };
+        let under = window(2, whole);
+        assert!(covered(&under, std::slice::from_ref(&document)));
+        assert!(!covered(&under, &[]));
+        let part = DeskWindow {
+            rect: [0, 0, 1279, 800],
+            ..document.clone()
+        };
+        let menu = DeskWindow {
+            tool: true,
+            ..document.clone()
+        };
+        let dialog = DeskWindow {
+            owned: true,
+            ..document
+        };
+        assert!(!covered(&under, &[part, menu, dialog, window(3, whole)]));
     }
 
     #[test]

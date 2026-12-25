@@ -257,15 +257,12 @@ impl Seat {
             let [left, top, width, height] = w.rect;
             (left..left + width).contains(&x) && (top..top + height).contains(&y)
         };
-        let all = self.all().into_iter().rev().filter(holds);
-        all.map(|w| TopWindow {
-            pid: w.pid,
-            title: w.caption,
-            rect: w.rect.map(f64::from),
-            popup: w.popup,
-            ..Default::default()
-        })
-        .collect()
+        self.stack().filter(|w| holds(w)).map(on_top).collect()
+    }
+
+    /// The windows and the popups, topmost first.
+    fn stack(&self) -> impl Iterator<Item = Window> {
+        self.all().into_iter().rev()
     }
 
     /// The window that has the keyboard.
@@ -506,7 +503,21 @@ fn place(own: Option<[i32; 4]>, offset: Option<[i32; 2]>) -> Option<[i32; 4]> {
     Some([x.saturating_add(dx), y.saturating_add(dy), w, h])
 }
 
+fn on_top(w: Window) -> TopWindow {
+    TopWindow {
+        pid: w.pid,
+        title: w.caption,
+        rect: w.rect.map(f64::from),
+        popup: w.popup,
+        ..Default::default()
+    }
+}
+
 impl<S: Source> Source for Placed<S> {
+    fn stack(&mut self, pid: u32) -> Vec<TopWindow> {
+        self.seat.stack().filter(|w| w.pid == pid).map(on_top).collect()
+    }
+
     fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
         self.from.clear();
         self.below.clear();

@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use fallingfast_client_core::backend::TopWindow;
 use fallingfast_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 
 /// AT-SPI role name (Accessible.GetRoleName) to a normalized role. The second
@@ -205,6 +206,11 @@ pub trait Source {
     fn window_coords(&self) -> bool {
         false
     }
+    /// The shown windows of a process, topmost first. Empty where the desktop
+    /// does not say.
+    fn stack(&mut self, _pid: u32) -> Vec<TopWindow> {
+        Vec::new()
+    }
     /// Applications registered with the AT-SPI registry (their root objects).
     fn apps(&mut self) -> Result<Vec<ObjRef>, String>;
     /// Unix pid of the D-Bus connection that owns `bus`.
@@ -373,6 +379,22 @@ impl Walk<'_> {
         })
     }
 
+    /// Leave out each window that another one of the app covers whole: two
+    /// documents, one behind the other, have the same controls at the same
+    /// places, and only those of the one in front are in the picture.
+    fn uncovered(&mut self, windows: &mut Vec<ObjRef>) {
+        let stack = self.src.stack(self.target.pid);
+        if stack.len() < 2 {
+            return;
+        }
+        let names: Vec<String> = windows
+            .iter()
+            .map(|w| self.src.info(w).map(|i| i.name).unwrap_or_default())
+            .collect();
+        let mut name = names.iter();
+        windows.retain(|_| name.next().is_none_or(|n| !covered(&stack, n, &names)));
+    }
+
     /// `parent`: the role name of what it is in.
     fn node(&mut self, obj: &ObjRef, depth: usize, parent: &str) -> Option<Accessible> {
         if depth > MAX_DEPTH || self.nodes >= MAX_NODES || self.over() {
@@ -451,10 +473,12 @@ impl Walk<'_> {
             rect,
             obj: obj.clone(),
         });
-        for child in self.src.children(obj).unwrap_or_default() {
-            if child.bus != obj.bus && !self.owned_by_target(&child.bus) {
-                continue;
-            }
+        let mut children = self.src.children(obj).unwrap_or_default();
+        children.retain(|c| c.bus == obj.bus || self.owned_by_target(&c.bus));
+        if depth == 0 && children.len() > 1 {
+            self.uncovered(&mut children);
+        }
+        for child in children {
             if let Some(c) = self.node(&child, depth + 1, &said) {
                 a.children.push(c);
             }
@@ -471,6 +495,23 @@ impl Walk<'_> {
         }
         Some(a)
     }
+}
+
+/// Whether the window called `name` is behind another of the app's `windows`,
+/// and no part of it shows. No where two have the name: it could be either.
+fn covered(stack: &[TopWindow], name: &str, windows: &[String]) -> bool {
+    let is = |w: &TopWindow, name: &str| w.title.trim() == name.trim();
+    let mut called = (0..stack.len()).filter(|i| is(&stack[*i], name));
+    let (Some(at), None) = (called.next(), called.next()) else {
+        return false;
+    };
+    let [x, y, w, h] = stack[at].rect;
+    // One the app does not list by itself may be inside the one it covers.
+    let listed = |over: &TopWindow| windows.iter().any(|n| !n.trim().is_empty() && is(over, n));
+    stack[..at].iter().any(|over| {
+        let [left, top, wide, high] = over.rect;
+        !over.popup && listed(over) && left <= x && top <= y && x + w <= left + wide && y + h <= top + high
+    })
 }
 
 /// Controls that are called what is written on them where the app gives them
@@ -702,6 +743,7 @@ pub mod tests {
     /// A scripted AT-SPI bus: two applications, one of them the target.
     #[derive(Default)]
     pub struct FakeBus {
+        pub stack: Vec<TopWindow>,
         pub window: bool,
         pub pids: HashMap<String, u32>,
         pub nodes: HashMap<ObjRef, (NodeInfo, Vec<ObjRef>, Option<String>)>,
@@ -891,6 +933,9 @@ pub mod tests {
         fn window_coords(&self) -> bool {
             self.window
         }
+        fn stack(&mut self, _pid: u32) -> Vec<TopWindow> {
+            self.stack.clone()
+        }
         fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
             let root = "/org/a11y/atspi/accessible/root";
             let mut apps: Vec<ObjRef> = self
@@ -985,6 +1030,61 @@ pub mod tests {
         let region = [0.0, 0.0, 400.0, 300.0];
         let read = read_tree_within(bus, target, &probe, region, [400, 300], false, time);
         read.unwrap().1
+    }
+
+    #[test]
+    fn a_window_that_another_covers_whole_is_left_out() {
+        let window = |title: &str, rect: [f64; 4]| TopWindow {
+            pid: 10,
+            title: title.into(),
+            rect,
+            ..Default::default()
+        };
+        let whole = [0.0, 0.0, 400.0, 300.0];
+        let read = |stack: Vec<TopWindow>| {
+            let mut b = FakeBus::default();
+            b.pids.insert(":1.5".into(), 10);
+            let (one, two) = (obj(":1.5", "/one"), obj(":1.5", "/two"));
+            let root = obj(":1.5", "/org/a11y/atspi/accessible/root");
+            b.add(
+                root,
+                "application",
+                75,
+                "app",
+                [0; 4],
+                vec![one.clone(), two.clone()],
+                None,
+            );
+            for (w, name, bold) in [(one, "One", "/b1"), (two, "Two", "/b2")] {
+                let bold = obj(":1.5", bold);
+                b.add(w, "frame", 23, name, [0, 0, 400, 300], vec![bold.clone()], None);
+                b.add(bold, "push button", 43, "Bold", [10, 10, 20, 20], vec![], None);
+            }
+            b.stack = stack;
+            let bold = |l: &Listed| l.title.as_deref() == Some("Bold");
+            let listed = read_list(&mut b, WALK_TIME).into_iter().filter(bold);
+            listed.map(|l| l.obj.path).collect::<Vec<_>>()
+        };
+        // Pressing "Bold" went to the first the app lists, the one behind.
+        assert_eq!(read(vec![window("Two", whole), window("One", whole)]), ["/b2"]);
+        assert_eq!(read(vec![window("One", whole), window("Two", whole)]), ["/b1"]);
+        let both = ["/b1", "/b2"];
+        assert_eq!(read(vec![]), both, "the desktop does not say");
+        let part = window("Two", [0.0, 0.0, 399.0, 300.0]);
+        assert_eq!(read(vec![part, window("One", whole)]), both, "a part shows");
+        let menu = TopWindow {
+            popup: true,
+            ..window("Two", whole)
+        };
+        assert_eq!(
+            read(vec![menu, window("One", whole)]),
+            both,
+            "a menu is inside its window"
+        );
+        let other = window("Not listed", whole);
+        assert_eq!(read(vec![other, window("One", whole)]), both);
+        let twins = vec![window("Two", whole), window("One", whole), window("One", whole)];
+        assert_eq!(read(twins), both, "either could be meant");
     }
 
     #[test]

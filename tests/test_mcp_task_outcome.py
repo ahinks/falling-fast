@@ -56,6 +56,9 @@ def with_session(body):
         ("done", "Which folder?", "completed", "done"),  # same summary: only the outcome differs
         ("done", "Unable to complete task: the login page did not accept it.", "stopped", "done"),
         ("done", "I could not log in.", "stopped", "done"),
+        ("done", "Saved as lake.png. Partly done: the sun is there. Not done: the boat.", "stopped", "done"),
+        ("done", "Send needs your yes, so I have not done it. Please confirm.", "stopped", "done"),
+        ("done", "Your list. Done: dishes. Not done: laundry.", "completed", "done"),  # an answer
         ("done", "Could not find a cheaper flight: 42 euros is the lowest.", "completed", "done"),  # an answer
         ("done", "The form was not completed by Ann yet.", "completed", "done"),
         ("failed", "it broke", "stopped", "stopped"),
@@ -185,7 +188,7 @@ def test_run_task_waits_for_the_end_and_returns_the_outcome(monkeypatch):
     with_session(body)
 
 
-@pytest.mark.parametrize("wait_s", [-1, 51, True, "5", float("nan")])
+@pytest.mark.parametrize("wait_s", [-1, 241, True, "5", float("nan")])
 def test_a_wait_outside_its_range_is_refused(wait_s):
     async def body(session):
         t = session.tasks.add("x", activate=True)
