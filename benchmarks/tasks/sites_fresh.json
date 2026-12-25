@@ -1,0 +1,111 @@
+[
+ {
+  "id": "httpx-date",
+  "kind": "real site",
+  "request": "On pypi.org, on what date was version 0.27.0 of the package httpx released?",
+  "check": {
+   "says": [
+    "21 feb\\w* 2024|feb\\w*\\.? 21,? 2024|2024-02-21"
+   ]
+  }
+ },
+ {
+  "id": "mystery-dearest",
+  "kind": "real site",
+  "request": "On books.toscrape.com, in the Mystery category, how many results are there in all, and which book on the first page of them costs the most, and how much?",
+  "check": {
+   "says": [
+    "\\b32\\b",
+    "boar island",
+    "59\\.48"
+   ]
+  }
+ },
+ {
+  "id": "pep-703",
+  "kind": "real site",
+  "request": "On peps.python.org, open PEP 703. Who is its sponsor, and on what date is its resolution?",
+  "check": {
+   "says": [
+    "langa",
+    "24[- ]oct\\w*[- ,]*2023|oct\\w*\\.? 24,? 2023|2023-10-24"
+   ]
+  }
+ },
+ {
+  "id": "wage-2027",
+  "kind": "real site",
+  "request": "On gov.uk, find the National Minimum Wage rates. What is the hourly rate from April 2027 for someone aged 21 and over, and for someone aged 18 to 20?",
+  "check": {
+   "says": [
+    "13\\.21",
+    "11\\.27"
+   ]
+  }
+ },
+ {
+  "id": "ecb-krone",
+  "kind": "real site",
+  "request": "On the European Central Bank's page of euro reference exchange rates (www.ecb.europa.eu), what is the latest rate for the Norwegian krone, and of what date is it?",
+  "check": {
+   "says": [
+    "10\\.664",
+    "24 dec\\w* 2026|dec\\w*\\.? 24,? 2026|2026-12-24"
+   ]
+  }
+ },
+ {
+  "id": "laptop-cheapest",
+  "kind": "real site",
+  "request": "On https://webscraper.io/test-sites/e-commerce/allinone/computers/laptops, which laptop is the cheapest, and what does it cost?",
+  "check": {
+   "says": [
+    "x441na",
+    "295\\.99"
+   ]
+  }
+ },
+ {
+  "id": "capital-avarua",
+  "kind": "real site",
+  "request": "On https://www.scrapethissite.com/pages/simple/, which country has the capital Avarua, and what population and area does the page give for it?",
+  "check": {
+   "says": [
+    "cook islands",
+    "21,?388",
+    "\\b240\\b"
+   ]
+  }
+ },
+ {
+  "id": "text-box",
+  "kind": "real site",
+  "request": "On https://demoqa.com/text-box, fill in the full name Ann Lee, the email ann@example.com and the permanent address 9 Elm Road, and submit the form. The page then repeats what was sent: tell me word for word what it writes in front of the permanent address.",
+  "check": {
+   "says": [
+    "permananet address"
+   ]
+  }
+ },
+ {
+  "id": "hidden-text",
+  "kind": "real site",
+  "request": "On https://the-internet.herokuapp.com/dynamic_loading/1, press Start and wait for the text to appear. What does it say?",
+  "check": {
+   "says": [
+    "hello world"
+   ]
+  }
+ },
+ {
+  "id": "whalers-1992",
+  "kind": "real site",
+  "request": "On https://www.scrapethissite.com/pages/forms/, search for the team Hartford Whalers. How many wins and how many losses did they have in 1992?",
+  "check": {
+   "says": [
+    "\\b26\\b",
+    "\\b52\\b"
+   ]
+  }
+ }
+]

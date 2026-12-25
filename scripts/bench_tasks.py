@@ -51,7 +51,7 @@ from fallingfast.config import DEFAULT_KEY_ENVS, _is_loopback, load_config, spli
 from fallingfast.providers import get_provider  # noqa: E402
 
 TASKS_DIR = ROOT / "benchmarks" / "tasks"
-GROUPS = {"everyday": "tasks.json", "reflex": "reflex.json", "sites": "sites.json"}
+GROUPS = {"everyday": "tasks.json", "reflex": "reflex.json", "sites": "sites.json", "sites-fresh": "sites_fresh.json"}
 STAND_INS = ("oracle", "noop")  # scripts, not models
 LOCAL_SERVERS = ("ollama", "lmstudio", "vllm", "openai-compatible")
 REPORTS_COST = ("openrouter",)  # these say what a call cost; the others need --price
