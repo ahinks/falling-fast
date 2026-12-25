@@ -187,6 +187,35 @@ mod tests {
         assert!(!has_case(0x31) && !has_case(0xff0d) && !has_case(0x0100_20ac));
     }
 
+    /// Every name the brain lets through (act/keys.py): one a client does not
+    /// know stops the task.
+    #[test]
+    fn every_key_name_of_the_brain_works() {
+        let brain = include_str!("../../../src/fallingfast/act/keys.py");
+        let tables = brain
+            .split_once("KEY_CODES")
+            .unwrap()
+            .1
+            .split_once("MODIFIER_FLAGS")
+            .unwrap()
+            .0;
+        let names: Vec<&str> = tables
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix('"')?.split_once("\": ").map(|(name, _)| name))
+            // Not a Mac's own key, those the brain wants by name, and an escaped backslash.
+            .filter(|n| !["fn", "+", ",", "\\\\"].contains(n))
+            .collect();
+        assert!(names.len() > 100 && names.contains(&"del"), "{names:?}");
+        for name in names {
+            let fallingfast_client_core::lines::Line::Press { keys } =
+                fallingfast_client_core::lines::parse(&format!("press {name}")).unwrap()
+            else {
+                panic!("{name}")
+            };
+            assert!(keysym(&keys[0]).is_ok(), "{name}");
+        }
+    }
+
     #[test]
     fn names_chars_and_buttons() {
         assert_eq!(keysym("Return"), Ok(0xff0d));

@@ -229,7 +229,8 @@ fn typed(text: String) -> Result<String, String> {
 /// `cmd+shift+t`, `ctrl + t`, `cmd++` (cmd and "+").
 fn combo(rest: &str) -> Result<Vec<String>, String> {
     if !rest.contains('+') {
-        return Ok(vec![tokens(rest).next().ok_or("missing key")?.to_ascii_lowercase()]);
+        let key = tokens(rest).next().ok_or("missing key")?.to_ascii_lowercase();
+        return Ok(vec![key_name(&key).into()]);
     }
     let text = rest.split_whitespace().collect::<String>().to_ascii_lowercase();
     let mut keys: Vec<String> = text.split('+').map(String::from).collect();
@@ -240,7 +241,42 @@ fn combo(rest: &str) -> Result<Vec<String>, String> {
     if keys.iter().any(String::is_empty) {
         return Err("empty key in combo".into());
     }
-    Ok(keys)
+    Ok(keys.iter().map(|k| key_name(k).into()).collect())
+}
+
+/// Other names the brain accepts for a key and sends on unchanged (`ALIASES`
+/// in act/keys.py), where a client does not know them itself.
+fn key_name(key: &str) -> &str {
+    match key {
+        "del" => "forwarddelete",
+        "bksp" => "backspace",
+        "ret" | "\u{21a9}" => "return",
+        "pgup" | "page_up" => "pageup",
+        "pgdn" | "page_down" => "pagedown",
+        "arrowleft" => "left",
+        "arrowright" => "right",
+        "arrowup" => "up",
+        "arrowdown" => "down",
+        "spacebar" => "space",
+        "command" | "meta" | "super" | "\u{2318}" => "cmd",
+        "rightwin" => "rightcmd",
+        "opt" | "\u{2325}" => "option",
+        "rightalt" => "rightoption",
+        "ctl" | "\u{2303}" => "ctrl",
+        "rightctrl" => "rightcontrol",
+        "\u{21e7}" => "shift",
+        "minus" => "-",
+        "equal" | "equals" => "=",
+        "comma" => ",",
+        "period" => ".",
+        "slash" => "/",
+        "backslash" => "\\",
+        "semicolon" => ";",
+        "quote" => "'",
+        "backtick" | "grave" => "`",
+        "plus" => "+",
+        k => k,
+    }
 }
 
 /// Other names the brain accepts for a verb and sends on unchanged.
@@ -507,6 +543,19 @@ mod tests {
             (r#"type "a" b"#, r#""a" b"#),
         ] {
             assert_eq!(parse(line).unwrap(), Line::Type { text: text.into() }, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_key_is_known_by_the_brains_other_names() {
+        for (line, keys) in [
+            ("press del", vec!["forwarddelete"]),
+            ("press shift+del", vec!["shift", "forwarddelete"]),
+            ("press ctrl+arrowleft", vec!["ctrl", "left"]),
+            ("press ctrl+plus", vec!["ctrl", "+"]),
+        ] {
+            let keys = keys.into_iter().map(String::from).collect();
+            assert_eq!(parse(line).unwrap(), Line::Press { keys }, "{line}");
         }
     }
 
