@@ -448,19 +448,23 @@ function helper(n) {
       const spots = () => onPage(tabId, "spots").catch(() => null);
       let was = await spots();
       [page, image] = await Promise.all([read(), shoot()]);
-      // Where to blank is only known if nothing moved or scrolled while the
+      // Where to blank is only known if no such field moved or scrolled while the
       // picture was taken: else it is taken again, and in the end left out.
       for (let tries = 1; image && !dialog(); tries++) {
         const is = await spots();
         // A frame of another site may hold a password box this script cannot place: hide all of them.
         const framed = !!(was?.frames?.length || is?.frames?.length) && (await secretFrames(tabId));
-        const places = (p) => JSON.stringify([p.secrets, p.scrolls, framed ? p.frames : 0]);
-        if (was?.secrets && is?.secrets && (!(was.any || is.any || framed) || places(was) === places(is))) {
+        const places = (p) => JSON.stringify([p.secrets, p.scrolls, p.steps, framed ? p.frames : 0]);
+        if (was?.secrets && is?.secrets && (!(was.any || is.any || framed) || (!was.moving && !is.moving && places(was) === places(is)))) {
           page.secrets.push(...is.secrets, ...(framed ? [...is.frames, ...page.frames] : []));
           break;
         }
         if (tries === 3 || !is?.secrets) image = null; // where nothing can be asked, nothing can be blanked
-        else { was = is; image = await shoot(); }
+        else {
+          if (is.moving) await sleep(150); // a box that slides in is there soon
+          was = is.moving ? await spots() : is;
+          image = await shoot();
+        }
       }
       if (dialog()) [page, image] = [dialogPage(dialog(), tab), null]; // it opened while the page was read
     }

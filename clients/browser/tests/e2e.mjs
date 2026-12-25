@@ -68,6 +68,9 @@ Object.assign(PAGES, {
   shutouter: `<iframe src="${away("shut")}" style="width:450px;height:300px"></iframe><p>${"Words. ".repeat(20)}</p>`,
   shutframe: `<div id=h></div><script>h.attachShadow({mode:"closed"}).innerHTML='<iframe src="${away("embedded")}" style="width:450px;height:100px"></iframe>'</script><p>${"Words. ".repeat(20)}</p>`,
   moving: `<style>@keyframes m{to{transform:translateY(500px)}} input{animation:m .2s linear infinite alternate}</style><input ${RED}><p>${"Words. ".repeat(20)}</p>`,
+  sliding: `<style>@keyframes s{from{transform:translateY(400px)}} input{animation:s .3s}</style><input ${RED}><p>${"Words. ".repeat(20)}</p>`,
+  hopping: `<style>@keyframes h{25%{transform:translateY(150px)}50%{transform:translateY(300px)}75%{transform:translateY(450px)}} input{animation:h .045s step-end infinite}</style><input ${RED}><p>${"Words. ".repeat(20)}</p>`,
+  nudged: `<input ${RED} style="position:relative"><p>${"Words. ".repeat(20)}</p><script>let n = 0; (function nudge() { document.querySelector("input").style.top = (n++ % 4) * 120 + "px"; requestAnimationFrame(nudge); })()</script>`,
   rolling: `<div style="height:600px"></div><input ${RED}><div style="height:900px"></div><p>${"Words. ".repeat(20)}</p><script>let y = 0; (function roll() { scrollTo(0, (y = (y + 37) % 600)); requestAnimationFrame(roll); })()</script>`,
 });
 
@@ -172,12 +175,12 @@ const reddest = () => panel.evaluate(async () => {
   }
   return out;
 });
-async function noRed(name, turns = 4) {
+async function noRed(name, turns = 4, least = 2) {
   await watchPictures();
   await start([`open "${at(name)}"`, ...Array(turns).fill("wait 150"), 'done "seen"']);
   await finished();
   const { pictures, red } = await reddest();
-  assert.ok(pictures > 1, "pictures were taken");
+  assert.ok(pictures >= least, `${pictures} pictures were taken`);
   assert.ok(red < 40, `${name}: ${red} red pixels of a secret field in a picture`);
 }
 const handOver = async (name) => {
@@ -209,7 +212,11 @@ const tests = {
     await you.goto(at("yours"));
     assert.deepEqual([tabs, after], [["mine"], ["mine", "prices"]]);
   },
-  async "hides a secret field that moves while the picture is taken"() { await noRed("moving"); },
+  async "hides a secret field that moves while the picture is taken"() { await noRed("moving", 4, 0); },
+  // It is often where it was before by the time the picture is there, which shows it elsewhere.
+  async "hides a secret field that jumps away and back while the picture is taken"() { await noRed("hopping", 20, 0); },
+  async "hides a secret field a script moves while the picture is taken"() { await noRed("nudged", 12, 0); },
+  async "shows the page once a secret field has slid into place"() { await noRed("sliding", 4, 1); },
   async "hides a secret field on a page that scrolls while the picture is taken"() { await noRed("rolling"); },
   async "hides a secret field in a closed shadow root"() { await noRed("shut", 1); },
   async "hides a secret field in a frame of another site"() { await noRed("outer", 1); },

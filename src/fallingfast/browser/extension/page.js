@@ -633,13 +633,39 @@
   let scrolls = 0;
   addEventListener("scroll", () => scrolls++, { capture: true, passive: true });
   addEventListener("resize", () => scrolls++);
+  // A field that moves away and comes back is where it was both times, and the
+  // picture shows it elsewhere. So its way in between counts: an animation that
+  // may move it, or another place in any frame the browser draws.
+  const STILL = /^(color|opacity|visibility|filter|fill|stroke|cursor|\w+Color|\w+Shadow|background\w*|outline\w*|offset|computedOffset|easing|composite)$/;
+  const moves = (a) => a.playState === "running" && (a.effect?.getKeyframes?.() || [{ top: 0 }]).some((k) => Object.keys(k).some((name) => !STILL.test(name)));
+  function animated(el) {
+    for (; el; el = parentOf(el) || el.ownerDocument.defaultView?.frameElement) if (el.getAnimations().some(moves)) return true;
+    return false;
+  }
+  let steps = 0, watched = [], watching = 0;
+  const whereabouts = () => JSON.stringify(watched.map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
+  function watch(fields) {
+    watched = fields;
+    if (!fields.length) return;
+    const on = ++watching, until = performance.now() + 5000;
+    let was = whereabouts();
+    const look = () => {
+      if (on !== watching) return;
+      const is = whereabouts();
+      if (is !== was) steps++;
+      was = is;
+      if (performance.now() < until) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }
+
   function spots() {
-    const secrets = [], frames = [];
+    const secrets = [], frames = [], fields = [];
     let any = false;
     const walk = (root, dx, dy) => {
       for (const el of root.querySelectorAll("*")) {
         const hidden = secret(el), frame = el.localName === "iframe";
-        if (hidden) any = true;
+        if (hidden) { any = true; fields.push(el); }
         if ((hidden || frame) && visible(el)) {
           const r = el.getBoundingClientRect(), box = [r.left + dx, r.top + dy, r.right + dx, r.bottom + dy];
           const seen = box[2] > 0 && box[3] > 0 && box[0] < innerWidth && box[1] < innerHeight && r.width && r.height;
@@ -656,7 +682,9 @@
       }
     };
     walk(document, 0, 0);
-    return { secrets, frames, any, scrolls };
+    const moving = fields.some(animated);
+    watch(fields);
+    return { secrets, frames, any, scrolls, moving, steps };
   }
 
   // "frame": the focus is in a frame of another site, which only the browser can look into.
