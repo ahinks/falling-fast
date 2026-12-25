@@ -3346,10 +3346,7 @@ impl qobject::AssistantsModel {
             // Dexter-1 installed here: started for the check unless the
             // install found this PC too slow (that time stands for it).
             let installed = server.as_ref().and_then(|d| lock_dexter(d).installed());
-            let slow_here = installed
-                .as_ref()
-                .and_then(|i| i.step_ms)
-                .filter(|ms| *ms >= pointer_auto::LIMIT_MS);
+            let slow_here = installed.as_ref().and_then(engines::surely_slow);
             let start_error = match (&server, &installed, slow_here) {
                 (Some(d), Some(_), None) => engines::start_shared(d).err(),
                 _ => None,
@@ -3362,7 +3359,10 @@ impl qobject::AssistantsModel {
                     continue;
                 }
                 if let Ok(ms) = result {
-                    if installed.as_ref().is_some_and(|i| i.step_ms.is_none()) {
+                    if installed
+                        .as_ref()
+                        .is_some_and(|i| i.step_ms.is_none_or(|old| old >= pointer_auto::LIMIT_MS))
+                    {
                         measured = Some(*ms);
                     }
                     continue;

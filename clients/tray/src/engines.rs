@@ -761,12 +761,19 @@ pub fn record_step_ms(layout: &Layout, ms: f64) -> Result<(), String> {
     write_marker(layout, &done)
 }
 
+/// The recorded time, when it is far over Auto's limit: Dexter is then not
+/// started to be timed again. One a little over it may have met a busy moment.
+pub fn surely_slow(installed: &Installed) -> Option<f64> {
+    installed.step_ms.filter(|ms| *ms >= 3.0 * pointer_auto::LIMIT_MS)
+}
+
 /// How long a check of the servers may take: longer once while the Dexter
 /// installed here was never timed, so a slow PC gets its number and not
-/// "no answer".
+/// "no answer". Intel graphics get it each time: Dexter's first step after a
+/// start took 5 to 12 s there, and more on a busy PC.
 pub fn timing_limit(installed: Option<&Installed>) -> Duration {
     match installed {
-        Some(done) if done.step_ms.is_none() => FIRST_TIMING,
+        Some(done) if done.step_ms.is_none() || done.torch == Torch::Intel => FIRST_TIMING,
         _ => pointer_auto::TIMEOUT,
     }
 }
@@ -1746,6 +1753,14 @@ mod tests {
                 .unwrap()
                 .contains("use the Intel graphics")
         );
+        let at = |ms| Installed {
+            step_ms: Some(ms),
+            ..done(Torch::Intel)
+        };
+        assert_eq!(surely_slow(&at(8400.0)), Some(8400.0));
+        assert_eq!(surely_slow(&at(1200.0)), None, "timed again at the next start");
+        assert_eq!(timing_limit(Some(&done(Torch::Cpu))), pointer_auto::TIMEOUT);
+        assert_eq!(timing_limit(Some(&done(Torch::Intel))), FIRST_TIMING);
         let new = Engines::new(Torch::Intel, None, None, Some(done(Torch::Intel))).view(&s);
         assert!(!new["dexter"]["too_slow"].as_bool().unwrap());
     }

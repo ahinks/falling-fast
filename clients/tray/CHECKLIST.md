@@ -89,7 +89,7 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 
 - [ ] Settings, Local model: Ollama on this PC. Expect: a request works with no key and the network unplugged.
 - [ ] The same model on the home box through an SSH tunnel. Expect: it works; a plain http address on the network shows a warning.
-- [ ] Install Dexter from the tray. Expect: progress, then a measured time per step. **This download has never run end to end.** Write down the PC, the time and any error (AMD ROCm on the Ryzen AI Max is untried).
+- [ ] Install Dexter from the tray. Expect: progress, then a measured time per step. The processor version installed on one Windows laptop, and its Intel graphics version was tried there by hand, not from the tray. Write down the PC, the time and any error (AMD ROCm on the Ryzen AI Max is untried).
 - [ ] Pointer on Auto. Expect: Settings says which pointer was picked and its time, or Off with the reason.
 - [ ] Private mode: "click the search box" with Dexter, then with the small pointer through Ollama. Expect: both land on it.
 - [ ] Quit while Dexter runs. Expect: no Dexter, Ollama or uv process stays that the app started.
