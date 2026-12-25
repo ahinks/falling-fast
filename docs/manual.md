@@ -319,7 +319,7 @@ Tools:
 | `fallingfast_observe` | What is on the screen: mode, label, tasks, and one app's buttons and fields as a numbered list when Private or Background is on. The screenshot comes with it unless `picture` is `false`, which costs far fewer tokens and works for models without vision. Right after `fallingfast_act` it waits up to a second for the result to show |
 | `fallingfast_run_task` | Hand over a task to the model chosen in Falling Fast (`text`, `mode`, optional `provider` and `decider`). `wait_s` (up to 50) returns the outcome in the same call; without it you get a task id. `place`: `browser` runs it in the user's browser, if they allow it |
 | `fallingfast_task_status`, `fallingfast_tasks` | Follow one task (`wait_s` waits for its end) or list them |
-| `fallingfast_act` | Run command lines without asking any model, for example `press #2` or `type #1 "Ada"`, each through the safety gate. A number that now means another control is refused |
+| `fallingfast_act` | Run command lines without asking any model, for example `press #2` or `type #1 "Ada"`, each through the safety gate. A number that now means another control is refused. Many exact strokes, such as a drawing, go this way fastest |
 | `fallingfast_decide` | Ask the decision model typed questions about the current frame |
 | `fallingfast_point` | Hand one mouse step (`Click the "Apply" button`) to the optional pointer lane |
 | `fallingfast_stop` | Stop the planner and cancel pending commands |

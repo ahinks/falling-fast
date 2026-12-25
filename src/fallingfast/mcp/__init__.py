@@ -202,8 +202,13 @@ def build(bridge=None, *, http=False):
         """Run command lines in order, each checked for safety, in the current mode. No model is asked.
         On a control from the newest fallingfast_observe: press #N | type #N "text" | focus #N.
         Else: type "text" | press KEY[+KEY] | click X Y [right] [x2] | drag X1 Y1 X2 Y2 | scroll X Y DX DY |
-        open "App" | wait MS. X Y are pixels of the screenshot. Look again before the next step."""
-        return await bridge.call("act", lines=lines)
+        open "App" | wait MS. X Y are pixels of the screenshot. A line fails as stale_target when its place
+        changed since the call began: after a line that opens something, go on in the next call."""
+        done = await bridge.call("act", lines=lines)
+        # The caller wrote the lines: saying each again costs it tokens for nothing.
+        if len(done) == len(lines) > 1 and all(line.endswith("(ok)") for line in done):
+            return [f"all {len(done)} ok"]
+        return done
 
     @m.tool()
     async def fallingfast_point(instruction: str) -> list[str]:

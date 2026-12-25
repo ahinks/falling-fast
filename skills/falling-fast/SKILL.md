@@ -57,7 +57,7 @@ Leave `provider` out: the user's own choice in Settings is the default. Name one
 | A yes or no, or a choice, about the screen | `fallingfast_decide` | a few words |
 | What an app's buttons and fields say | `fallingfast_observe(picture=false)` | a short list |
 | To see it yourself | `fallingfast_observe` | a full screenshot |
-| One exact action you already know | `fallingfast_act` | one line |
+| Exact actions you already know, also many strokes | `fallingfast_act` | one line each |
 
 ## Steer it yourself, without a second model
 
@@ -71,6 +71,21 @@ fallingfast_observe(picture=false)      -> check that it worked
 
 - The list needs one app: the user turns on Private or Background in Falling Fast. Without a list, observe with the picture and use coordinates.
 - The numbers belong to the newest list. Look again after anything that changes the app.
+
+## Draw, paint or place many things
+
+Do not describe shapes to the helper in words. Let it open the app and set the page up, look once, then write the strokes yourself. They run in a moment and no other model is asked:
+
+```
+fallingfast_act(lines=['double X Y'])                                        opens the colour dialog
+fallingfast_act(lines=['double X Y', 'press ctrl+a', 'type "#2E7D5B"', 'click X Y'])   its colour field, then OK
+fallingfast_act(lines=['drag X1 Y1 X2 Y2', 'drag X1 Y1 X2 Y2', ...])         the shapes
+```
+
+- Send many of these calls in one turn, in order. Each looks at the screen afresh when it starts.
+- Start a new call after a line that opens or closes something, and after about 8 strokes: a line whose place changed since its call began is refused as `stale_target`. Send that line and the ones after it again.
+- Plan the whole picture first, back to front: sky, far things, near things, details, then text. Small shapes and in between colours are what make it look good, and they cost you one line each.
+- Look with the picture after each big part, not after each stroke.
 
 ## Limits that are not yours to change
 
