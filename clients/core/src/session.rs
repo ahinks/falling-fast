@@ -1164,6 +1164,22 @@ impl<T: Transport> Client<T> {
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }
+        if let AxAction::Insert(text) = &action
+            && !c.ax_only
+            && (self.own_desktop() || self.cfg.mode == Mode::Drive)
+            && self.b.ax.wants_keys(target, &current)
+        {
+            self.b.ax.act(target, &current, &AxAction::Focus)?;
+            let mut events = Vec::new();
+            if current.single_line == Some(true) {
+                events = plan::plan(&crate::lines::parse("press ctrl+a")?, &m)?;
+            }
+            events.extend(plan::plan(&Line::Type { text: text.clone() }, &m)?);
+            let via = self.post(&events, Some(target)).inspect_err(|_| {
+                self.release_input();
+            })?;
+            return Ok(json!({ "via": via, "element": read_back }));
+        }
         let via = match self.b.ax.act(target, &current, &action) {
             // Its own desktop has a pointer that is in nobody's way. Many
             // controls take only that: files in a list, fields in GTK 4.

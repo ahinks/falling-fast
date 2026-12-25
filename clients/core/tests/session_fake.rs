@@ -1017,6 +1017,22 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
     let focus = json!([{"cmd_id": "c2", "line": "focus #1", "frame_seq": 2, "mode": "background", "element": {"table": table["table"], "n": 1}}]);
     let r = command(&mut brain, &mut c, focus);
     assert_eq!(r[0]["observed"]["via"], json!("ax-focus"));
+    // Qt's colour dialog shows a value put in its field and does not use it: there the text is typed.
+    let fill = json!([{"cmd_id": "c2", "line": "type #1 \"ab\"", "frame_seq": 2, "mode": "background", "element": {"table": table["table"], "n": 1}}]);
+    let r = command(&mut brain, &mut c, fill.clone());
+    assert_eq!(r[0]["observed"]["via"], json!("ax-insert"));
+    h.ax_wants_keys.set(true);
+    h.tree.borrow_mut()[0].children[0].single_line = true;
+    h.acted.borrow_mut().clear();
+    h.posted.borrow_mut().clear();
+    let r = command(&mut brain, &mut c, fill);
+    assert_eq!(r[0]["observed"]["via"], json!("pid-events"));
+    assert_eq!(*h.acted.borrow(), [("Text".to_string(), AxAction::Focus)]);
+    let typed: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+    assert!(
+        typed.len() > 1 && typed[0].contains("ctrl") && typed.last().unwrap().contains("unicode 2 chars"),
+        "{typed:?}"
+    );
     // One that offers no way to do it is clicked in its middle, but not when
     // the line may go through accessibility alone, nor after any other answer.
     let press = |more: Value| {

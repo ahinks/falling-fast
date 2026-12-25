@@ -598,6 +598,10 @@ impl<S: Source> Source for Placed<S> {
         self.inner.show(obj, focus)
     }
 
+    fn wants_keys(&mut self, obj: &ObjRef) -> bool {
+        self.inner.wants_keys(obj)
+    }
+
     fn insert_text(&mut self, obj: &ObjRef, text: &str, over: bool) -> Result<(), String> {
         self.inner.insert_text(obj, text, over)
     }

@@ -44,10 +44,22 @@ impl<S: Source> AtspiAx<S> {
         frame: [u32; 2],
         whole: bool,
     ) -> Result<Vec<AxNode>, String> {
-        let (roots, listed) = atspi::read_tree(&mut self.src, target, self.probe.as_ref(), region, frame, whole)?;
+        let (mut roots, listed) = atspi::read_tree(&mut self.src, target, self.probe.as_ref(), region, frame, whole)?;
+        // Qt says neither of a field. Taking a low one for a single line can cost
+        // a draft: only on a desktop of its own, where nobody else writes one.
+        if self.pointer && listed.first().is_some_and(|l| self.src.wants_keys(&l.obj)) {
+            let low = ONE_LINE * f64::from(frame[1]) / region[3];
+            roots.iter_mut().for_each(|n| low_fields(n, low));
+        }
         self.listed = listed;
         self.last_target = Some(target);
         Ok(roots)
+    }
+
+    fn found(&self, element: &AxElement) -> Option<atspi::ObjRef> {
+        let rect = [element.x, element.y, element.w, element.h];
+        let (title, label) = (element.title.as_ref(), element.label.as_ref());
+        atspi::find(&self.listed, &element.role, title, label, rect).map(|l| l.obj.clone())
     }
 }
 
@@ -64,17 +76,7 @@ impl<S: Source> Accessibility for AtspiAx<S> {
         if self.last_target != Some(target) || self.probe.start_time(target.pid) != Some(target.start_time) {
             return Err("stale_target".into());
         }
-        let rect = [element.x, element.y, element.w, element.h];
-        let found = atspi::find(
-            &self.listed,
-            &element.role,
-            element.title.as_ref(),
-            element.label.as_ref(),
-            rect,
-        )
-        .ok_or("stale_target")?
-        .obj
-        .clone();
+        let found = self.found(element).ok_or("stale_target")?;
         match action {
             // "press #N" on a text field only focuses it (the planner prompt
             // says so). Its own "activate" action is Enter: it would submit.
@@ -100,6 +102,19 @@ impl<S: Source> Accessibility for AtspiAx<S> {
             AxAction::Show { focus } => self.src.show(&found, *focus).map(|_| "ax-show"),
         }
     }
+
+    fn wants_keys(&mut self, _target: TargetBinding, field: &AxElement) -> bool {
+        self.found(field).is_some_and(|obj| self.src.wants_keys(&obj))
+    }
+}
+
+/// The most a field of one line is high, in points.
+const ONE_LINE: f64 = 40.0;
+
+fn low_fields(n: &mut AxNode, low: f64) {
+    n.single_line |=
+        n.role == "field" && n.rect[3] as f64 <= low && !n.value.as_ref().is_some_and(|v| v.contains('\n'));
+    n.children.iter_mut().for_each(|c| low_fields(c, low));
 }
 
 #[cfg(test)]
@@ -155,6 +170,27 @@ mod tests {
             ax.act(target, &pw, &AxAction::Insert("x".into())),
             Err("stale_target".into())
         );
+    }
+
+    #[test]
+    fn a_low_field_of_qt_is_one_line_on_a_desktop_of_its_own() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let one_line = |own: bool, qt: bool, zoom: u32| {
+            let mut src = FakeBus::fixture();
+            src.qt = qt;
+            let mut ax = AtspiAx::new(src, Box::new(Alive(HashMap::from([(10, 7)]))));
+            ax.pointer = own;
+            // The field is 30 points high.
+            let region = [100.0, 100.0, 400.0 / f64::from(zoom), 300.0 / f64::from(zoom)];
+            let roots = ax.tree(target, region, [400, 300]).unwrap();
+            let (table, _) = element_table(&roots, target, [400, 300]);
+            let name = table.iter().find(|e| e.title.as_deref() == Some("Name")).unwrap();
+            assert_eq!(ax.wants_keys(target, name), qt);
+            name.single_line == Some(true)
+        };
+        assert!(one_line(true, true, 1) && one_line(true, true, 2));
+        assert!(!one_line(false, true, 1), "it may be a message the user is writing");
+        assert!(!one_line(true, false, 1), "others say it themselves");
     }
 
     #[test]

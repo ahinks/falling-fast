@@ -1201,6 +1201,14 @@ impl Accessibility for DeskAx {
         self.desk.call(false, move |w| w.act(target, &element, &action))?
     }
 
+    fn wants_keys(&mut self, target: TargetBinding, field: &AxElement) -> bool {
+        let field = field.clone();
+        let asked = self
+            .desk
+            .call(false, move |w| Ok::<_, String>(w.ax()?.wants_keys(target, &field)));
+        asked.and_then(|a| a).unwrap_or(false)
+    }
+
     fn front(&mut self) -> Option<(TargetBinding, String)> {
         self.desk.call(false, |w| w.front()).ok()?
     }

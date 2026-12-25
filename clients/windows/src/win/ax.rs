@@ -368,6 +368,14 @@ impl Accessibility for WinAx {
         self.tree_of(&probe::windows(), target, region, frame)
     }
 
+    fn wants_keys(&mut self, target: TargetBinding, field: &AxElement) -> bool {
+        let found = uia::locate(&self.last, field, &probe::memo_start_time(), target);
+        let live = found.and_then(|e| self.store.get(e.handle));
+        // SAFETY: a property of a live element of the target.
+        live.and_then(|e| unsafe { e.CurrentFrameworkId() }.ok())
+            .is_some_and(|name| name.to_string() == "Qt")
+    }
+
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         let start = probe::memo_start_time();
         let found = uia::locate(&self.last, element, &start, target)

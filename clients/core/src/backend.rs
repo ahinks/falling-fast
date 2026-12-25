@@ -86,6 +86,12 @@ pub trait Accessibility {
     /// Act on an element without the pointer (invoke, focus, set value).
     /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value, ax-show.
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
+    /// Whether the app of a field takes in only what is typed there. Qt says
+    /// `textEdited` for keys alone: its colour dialog shows a value that was
+    /// put in the field, and does not use it.
+    fn wants_keys(&mut self, _target: TargetBinding, _field: &AxElement) -> bool {
+        false
+    }
     /// The app in front with its name, on a desktop of the assistant's own
     /// (`ClientConfig::own_desktop`). Never asked on the user's.
     fn front(&mut self) -> Option<(TargetBinding, String)> {

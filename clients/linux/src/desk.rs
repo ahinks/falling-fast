@@ -1063,6 +1063,10 @@ impl Accessibility for DeskAx {
         self.ax()?.act(target, element, action)
     }
 
+    fn wants_keys(&mut self, target: TargetBinding, field: &AxElement) -> bool {
+        self.ax().is_ok_and(|ax| ax.wants_keys(target, field))
+    }
+
     fn front(&mut self) -> Option<(TargetBinding, String)> {
         let now = self.desk.current()?;
         if self.link.as_ref().is_none_or(|(of, link)| *of != now || !link.alive()) {

@@ -240,6 +240,10 @@ pub trait Source {
     /// Put text in a field: instead of all that is there with `over`, else
     /// instead of what is selected, else at the caret (the end when there is none).
     fn insert_text(&mut self, obj: &ObjRef, text: &str, over: bool) -> Result<(), String>;
+    /// `Accessibility::wants_keys`.
+    fn wants_keys(&mut self, _obj: &ObjRef) -> bool {
+        false
+    }
 }
 
 pub const MAX_NODES: usize = 3000;
@@ -709,6 +713,8 @@ pub mod tests {
         pub unanswered: u32,
         /// `Source::stalls`.
         pub stalls: bool,
+        /// `Source::wants_keys`.
+        pub qt: bool,
     }
 
     pub fn obj(bus: &str, path: &str) -> ObjRef {
@@ -927,6 +933,9 @@ pub mod tests {
         }
         fn stalls(&mut self, _o: &ObjRef) -> bool {
             self.stalls
+        }
+        fn wants_keys(&mut self, _o: &ObjRef) -> bool {
+            self.qt
         }
         fn unanswered(&self) -> u32 {
             self.unanswered

@@ -570,6 +570,11 @@ impl Source for DbusSource {
         Err("cannot_scroll_to".into())
     }
 
+    fn wants_keys(&mut self, o: &ObjRef) -> bool {
+        self.prop::<String>(&o.bus, ROOT, APPLICATION, "ToolkitName")
+            .is_ok_and(|toolkit| toolkit.eq_ignore_ascii_case("qt"))
+    }
+
     fn insert_text(&mut self, o: &ObjRef, text: &str, over: bool) -> Result<(), String> {
         let count: i32 = self.prop(&o.bus, &o.path, TEXT, "CharacterCount").unwrap_or(0);
         let selected = || -> Option<(i32, i32)> {

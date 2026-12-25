@@ -2,7 +2,7 @@
 //! recorder. They run on any OS and never touch the real screen, pointer or
 //! keyboard, so the whole client is testable on a Mac.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -84,6 +84,8 @@ pub struct FakeAccessibility {
     pub refuses: Rc<RefCell<Option<String>>>,
     /// The app in front, on a desktop of the assistant's own.
     pub front: Rc<RefCell<Option<(TargetBinding, String)>>>,
+    /// `Accessibility::wants_keys`.
+    pub wants_keys: Rc<Cell<bool>>,
     /// The window on top there, at every point.
     pub top: Rc<RefCell<Option<TopWindow>>>,
 }
@@ -105,6 +107,9 @@ impl Accessibility for FakeAccessibility {
             AxAction::Insert(_) => "ax-insert",
             AxAction::Show { .. } => "ax-show",
         })
+    }
+    fn wants_keys(&mut self, _target: TargetBinding, _field: &AxElement) -> bool {
+        self.wants_keys.get()
     }
     fn front(&mut self) -> Option<(TargetBinding, String)> {
         self.front.borrow().clone()
@@ -208,6 +213,7 @@ pub struct FakeHandles {
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
     pub ax_refuses: Rc<RefCell<Option<String>>>,
+    pub ax_wants_keys: Rc<Cell<bool>>,
     pub top: Rc<RefCell<Option<TopWindow>>>,
     pub posted: Rc<RefCell<Vec<(Mode, PlannedEvent)>>>,
     pub held: Rc<RefCell<Held>>,
@@ -241,6 +247,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         acted: ax.acted.clone(),
         ax_reads: ax.reads.clone(),
         ax_refuses: ax.refuses.clone(),
+        ax_wants_keys: ax.wants_keys.clone(),
         top: ax.top.clone(),
         posted: input.posted.clone(),
         held: input.held.clone(),

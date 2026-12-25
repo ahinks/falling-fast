@@ -280,6 +280,10 @@ impl Accessibility for LeasedAccessibility {
         }
         self.inner.act(target, element, action)
     }
+
+    fn wants_keys(&mut self, target: TargetBinding, field: &AxElement) -> bool {
+        self.inner.wants_keys(target, field)
+    }
 }
 
 #[cfg(test)]
