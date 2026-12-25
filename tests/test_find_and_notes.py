@@ -81,3 +81,22 @@ def test_a_place_found_is_looked_at_before_the_next():
     told = provider.calls[1]["messages"][-1].content
     assert 'find "heating": place 1 of 2' in told
     assert "The 2 line(s) after the place found did not run: 'find \"warranty\"'" in told
+
+
+def test_the_same_find_goes_on_to_the_last_place_and_no_further():
+    """`find` says "the same line again goes to the next" and the third one was
+    skipped as a repeat: the date a task asked for was at the third place."""
+    line = 'find "0.20.5"\n'
+    brain, provider, _, _ = make([line] * 6 + ['done "ok"\n'], find=True, verify_done=False, max_turns=8)
+    ran = []
+
+    async def execute(cmd, frame):
+        ran.append(cmd.args["text"])
+        return ExecResult(cmd, found=((len(ran) - 1) % 3 + 1, 3))
+
+    brain.executor.execute = execute
+    asyncio.run(brain.run("test"))
+    told = [c["messages"][-1].content for c in provider.calls]
+    assert "place 3 of 3" in told[3]
+    assert not any("exactly the same actions" in t for t in told[:4])
+    assert len(ran) < 6, "round and round is still a repeat"

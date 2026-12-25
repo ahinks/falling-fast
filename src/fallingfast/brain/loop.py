@@ -597,6 +597,8 @@ class Brain:
         # turn that acted, and how many turns in a row repeated them.
         self._turn_actions: list[str] = []
         self._prev_actions: list[str] = []
+        self._more_places: str | None = None  # the `find` line whose words have a place not shown yet
+        self._next_place = False  # this turn's `find` went on to such a place
         self._repeat_streak = 0
         self._refused_streak = 0  # turns in a row that ran nothing because every line was refused
         self.replans_skipped = 0  # stale-plan checks the element table answered without a frame upload
@@ -1657,6 +1659,7 @@ class Brain:
         if res.found is not None:
             place, places = res.found
             timing.extra["found"] = True
+            self._more_places = cmd.as_written if place < places else None
             more = "; the same line again goes to the next" if place < places else ""
             self.feedback.append(f"{cmd.as_written}: place {place} of {places}{more}")
         if res.error:
@@ -2300,9 +2303,13 @@ class Brain:
 
     def _repeats(self, cmd: Command) -> bool:
         """Record an action line; True when it should not run: the last two
-        turns ran these same actions and this turn is starting a third copy."""
+        turns ran these same actions and this turn is starting a third copy.
+        `find` again goes to the next place, so it is new while there is one."""
         i = len(self._turn_actions)
         self._turn_actions.append(cmd.as_written)
+        if cmd.verb == "find" and cmd.as_written == self._more_places:
+            self._next_place = True
+            return False
         return self._repeat_streak >= 1 and self._turn_actions == self._prev_actions[: i + 1]
 
     def _after_repeat(self, changes0: int | None, result: RunResult) -> bool:
@@ -2328,7 +2335,7 @@ class Brain:
         # Counted, not timed: a changed frame pushed during the turn can carry
         # the same clock reading as the turn's start where the clock is coarse.
         moved = changes0 is not None and getattr(self.ring, "changes", changes0) > changes0
-        if acts == self._prev_actions and not moved:
+        if acts == self._prev_actions and not moved and not self._next_place:
             self._repeat_streak += 1
         else:
             self._repeat_streak = 0
@@ -2805,7 +2812,7 @@ class Brain:
             self._stroke_capped = False
             self.until.halt = self.until.seen = None
             self._turn_verbs = set()
-            self._turn_actions, self._repeat_blocked = [], []
+            self._turn_actions, self._repeat_blocked, self._next_place = [], [], False
             changes0 = getattr(self.ring, "changes", None)
             self._model_failed = False
             self._turn_commands = 0
