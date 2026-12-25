@@ -184,7 +184,7 @@ def test_a_formula_that_reaches_out_asks(typed):
 def test_what_file_explorer_would_run_asks():
     for typed in ("mshta http://a.example", "python x.py", "cmd", "shell:startup", "http://a.example"):
         assert decide("press return", "explorer", typed=typed)[1], typed
-    for typed in ("", "Trips", "C:\\Users\\me\\Documents"):
+    for typed in ("", "Trips", "D:\\Trips\\Rome"):
         assert not decide("press return", "explorer", typed=typed)[1], typed
 
 
