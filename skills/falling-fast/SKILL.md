@@ -83,7 +83,7 @@ fallingfast_act(lines=['drag X1 Y1 X2 Y2', 'drag X1 Y1 X2 Y2', ...])         the
 ```
 
 - Send many of these calls in one turn, in order. Each looks at the screen afresh when it starts.
-- Start a new call after a line that opens or closes something, and after about 8 strokes: a line whose place changed since its call began is refused as `stale_target`. Send that line and the ones after it again.
+- Start a new call after a line that opens or closes something, and before a line that begins on something painted in the same call: a line whose place changed since its call began is refused as `stale_target`. One call draws at most 6 strokes (`drag`) and skips the rest. Send that line and the ones after it again.
 - The calls after a refused one still run. A dialog that stayed open then swallows the strokes, so end the turn after about 100 lines, read the replies, and look before you go on if one was refused.
 - A stroke takes about 0.1 seconds, a change of colour about 2. Draw everything of one colour together, and give a sky or a lake 20 to 30 shades, not 100.
 - Plan the whole picture first, back to front: sky, far things, near things, details, then text. Small shapes and in between colours are what make it look good, and they cost you one line each.
