@@ -409,7 +409,7 @@ const tests = {
     assert.equal(await (await page("members")).inputValue("#pw"), "hunter2");
     const sent = JSON.stringify(logged().slice(before));
     assert.doesNotMatch(sent, /hunter2/);
-    assert.match(sent, /a field only the user may fill/);
+    assert.match(sent, /only the user may fill this field/);
   },
   async "asks before a page's own delete box, and No means no"() {
     await start([`open "${at("box")}"`, "press #1", "press #1", 'done "tidied"']);

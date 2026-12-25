@@ -255,7 +255,7 @@
       }
       if (secret(el)) {
         hide(el, dx, dy);
-        say(" (a field only the user may fill) ");
+        say(" (only the user may fill this field; if it must be filled, ask them with say and stop) ");
         return;
       }
       if (tag !== "br" && tag !== "option" && getComputedStyle(el).display !== "contents" && !visible(el)) return;
