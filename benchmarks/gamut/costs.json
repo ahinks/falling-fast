@@ -13,6 +13,12 @@
   "haiku_alone_passed": 20,
   "haiku_alone_seconds": 709,
   "questions_asked": 55,
-  "questions_about_return": 42
+  "questions_about_return": 42,
+  "replayed_with_everyday_apps": {
+   "questions_asked": 2,
+   "passed": 18,
+   "tasks": 20,
+   "note": "The same recorded steps of Haiku, sent again without a model after ordinary work in everyday apps stopped asking. Both questions were about Return in a dialog. gnome-tweaks: a click refused in the recording worked, and the recording's second press undid it. loupe: opened the folder, a fault known from before."
+  }
  }
 }

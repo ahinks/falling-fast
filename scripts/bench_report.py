@@ -465,6 +465,7 @@ def dexter_table(runs_dir: Path) -> list[str]:
     """How well Dexter-1 points on a processor, by itself and the way the app uses it."""
     app, alone = (json.loads((runs_dir / f"pointer/dexter-cpu-{n}.json").read_text("utf-8")) for n in ("busy", "alone"))
     asked = [r["seconds"] for r in app["rows"] if r["status"] != "listed"]
+    again = asked["replayed_with_everyday_apps"]
     text = json.loads((runs_dir / "pointer/text-models.json").read_text("utf-8"))
 
     def pages(run: dict) -> dict[str, list[bool]]:
@@ -896,8 +897,11 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "- **Some of these tasks found our faults.** In the first ten app tasks Haiku inside Falling Fast began at 5 of "
         "10. We fixed what stood in its way and ran them again, so those ten are not new to it. The ten harder ones "
         "came after that.",
-        f"- **It asks a lot.** In the 20 app tasks it asked for permission {asked['questions_asked']} times, "
-        f"{asked['questions_about_return']} of them for the Return key. In these tests every question got a yes.",
+        f"- **It asked a lot, and no longer does.** In the 20 app tasks it asked for permission "
+        f"{asked['questions_asked']} times, {asked['questions_about_return']} of them for the Return key, and every "
+        "question got a yes. Then ordinary work in office, text, paint, calculator and file apps stopped asking. The "
+        f"same recorded steps sent again asked {again['questions_asked']} times. {again['passed']} of "
+        f"{again['tasks']} tasks passed in that replay: a recording cannot adapt when an app answers differently.",
         "- **One miss that the checks did not see.** In the first run with Haiku the word Rosa is not on the painting.",
         "",
         "Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), "
