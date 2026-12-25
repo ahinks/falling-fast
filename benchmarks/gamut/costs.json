@@ -1,0 +1,18 @@
+{
+ "note": "Cloud cost in dollars at list price. alone: billed tokens of the live agent, with Claude Code's own start-up instructions; alone_without_start: our estimate without those. inside: the app's own requests, counted, with the model's thinking.",
+ "websites": {
+  "haiku_inside_usd": 0.013,
+  "haiku_alone_usd": 0.093,
+  "haiku_alone_without_start_usd": 0.032,
+  "haiku_alone_passed": 21,
+  "haiku_alone_seconds": 184
+ },
+ "apps": {
+  "haiku_inside_usd": 0.04,
+  "haiku_alone_usd": 0.25,
+  "haiku_alone_passed": 20,
+  "haiku_alone_seconds": 709,
+  "questions_asked": 55,
+  "questions_about_return": 42
+ }
+}

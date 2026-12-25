@@ -1,0 +1,251 @@
+{
+ "haiku_inside": [
+  {
+   "task": "kcalc",
+   "passed": true,
+   "seconds": 17.2,
+   "calls": 2,
+   "tokens_in": 4503,
+   "tokens_out": 66,
+   "pictures": 1,
+   "found": "413"
+  },
+  {
+   "task": "gnome-calculator",
+   "passed": true,
+   "seconds": 18.7,
+   "calls": 2,
+   "tokens_in": 4699,
+   "tokens_out": 64,
+   "pictures": 1,
+   "found": "413"
+  },
+  {
+   "task": "kate",
+   "passed": true,
+   "seconds": 24.4,
+   "calls": 3,
+   "tokens_in": 9744,
+   "tokens_out": 146,
+   "pictures": 2,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "gnome-text-editor",
+   "passed": true,
+   "seconds": 71.9,
+   "calls": 10,
+   "tokens_in": 37398,
+   "tokens_out": 434,
+   "pictures": 7,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "mousepad",
+   "passed": true,
+   "seconds": 29.5,
+   "calls": 3,
+   "tokens_in": 8655,
+   "tokens_out": 110,
+   "pictures": 2,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "dolphin",
+   "passed": true,
+   "seconds": 38.8,
+   "calls": 5,
+   "tokens_in": 14608,
+   "tokens_out": 179,
+   "pictures": 4,
+   "found": "Documents/Trips"
+  },
+  {
+   "task": "thunar",
+   "passed": true,
+   "seconds": 33.5,
+   "calls": 3,
+   "tokens_in": 7913,
+   "tokens_out": 143,
+   "pictures": 2,
+   "found": "Trips"
+  },
+  {
+   "task": "libreoffice-calc",
+   "passed": true,
+   "seconds": 49.5,
+   "calls": 4,
+   "tokens_in": 15817,
+   "tokens_out": 206,
+   "pictures": 3,
+   "found": [
+    "12",
+    "30",
+    "42"
+   ]
+  },
+  {
+   "task": "gnome-tweaks",
+   "passed": true,
+   "seconds": 34.1,
+   "calls": 5,
+   "tokens_in": 13724,
+   "tokens_out": 144,
+   "pictures": 3,
+   "found": "false"
+  },
+  {
+   "task": "loupe",
+   "passed": true,
+   "seconds": 23.6,
+   "calls": 2,
+   "tokens_in": 4467,
+   "tokens_out": 107,
+   "pictures": 1,
+   "found": "garden.png"
+  },
+  {
+   "task": "kcalc-brackets",
+   "passed": true,
+   "seconds": 36.4,
+   "calls": 6,
+   "tokens_in": 10183,
+   "tokens_out": 180,
+   "pictures": 0,
+   "found": "\nsay \"The answer is 225.\"\ndone \"(48.6 + 51.4) x 3.5 - 125 = 225 in KCalc.\"\n"
+  },
+  {
+   "task": "kate-replace",
+   "passed": true,
+   "seconds": 30.6,
+   "calls": 5,
+   "tokens_in": 16417,
+   "tokens_out": 161,
+   "pictures": 3,
+   "found": "Friday: gym\nTuesday: rest\nFriday evening: shopping\nThursday: call with Sam\nNext Friday: dentist"
+  },
+  {
+   "task": "text-editor-edit",
+   "passed": true,
+   "seconds": 28.0,
+   "calls": 4,
+   "tokens_in": 8695,
+   "tokens_out": 145,
+   "pictures": 1,
+   "found": "pay rent\nfix the bike\nwrite to Anna\ncall the bank"
+  },
+  {
+   "task": "mousepad-append",
+   "passed": true,
+   "seconds": 48.4,
+   "calls": 8,
+   "tokens_in": 24618,
+   "tokens_out": 405,
+   "pictures": 5,
+   "found": "bread\ncheese\napples\npears\nplums"
+  },
+  {
+   "task": "dolphin-move",
+   "passed": true,
+   "seconds": 35.6,
+   "calls": 4,
+   "tokens_in": 6698,
+   "tokens_out": 185,
+   "pictures": 0,
+   "found": [
+    "Archive",
+    "draft.txt",
+    "fruit.txt",
+    "groceries.txt",
+    "plan.txt",
+    "report-old.txt",
+    "sales.csv",
+    "todo.txt"
+   ]
+  },
+  {
+   "task": "thunar-rename",
+   "passed": true,
+   "seconds": 34.3,
+   "calls": 4,
+   "tokens_in": 11938,
+   "tokens_out": 196,
+   "pictures": 3,
+   "found": [
+    "final.txt",
+    "final.txt",
+    "fruit.txt",
+    "groceries.txt",
+    "plan.txt",
+    "report-old.txt",
+    "todo.txt"
+   ]
+  },
+  {
+   "task": "calc-table",
+   "passed": true,
+   "seconds": 67.9,
+   "calls": 7,
+   "tokens_in": 20601,
+   "tokens_out": 261,
+   "pictures": 1,
+   "found": [
+    [
+     "3",
+     "12",
+     "40",
+     "55"
+    ],
+    [
+     "Item",
+     "Price",
+     "Pen",
+     "3",
+     "Book",
+     "12",
+     "Bag",
+     "40",
+     "Total",
+     "55"
+    ],
+    [
+     "of:=SUM([.B2:.B4])"
+    ]
+   ]
+  },
+  {
+   "task": "calc-read",
+   "passed": true,
+   "seconds": 67.5,
+   "calls": 5,
+   "tokens_in": 21477,
+   "tokens_out": 271,
+   "pictures": 4,
+   "found": "\ndone \"August had the most sales, with 648.\"\n"
+  },
+  {
+   "task": "tweaks-two",
+   "passed": true,
+   "seconds": 46.1,
+   "calls": 7,
+   "tokens_in": 21555,
+   "tokens_out": 173,
+   "pictures": 5,
+   "found": [
+    "true",
+    "'minimize'"
+   ]
+  },
+  {
+   "task": "two-apps",
+   "passed": true,
+   "seconds": 29.5,
+   "calls": 4,
+   "tokens_in": 13240,
+   "tokens_out": 205,
+   "pictures": 3,
+   "found": "391"
+  }
+ ],
+ "local_inside": []
+}

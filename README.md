@@ -315,6 +315,21 @@ All 45 runs ended right, also with other words and when a button was renamed. Wh
 
 The busy column is the one to expect at home. The slower games include the time the page itself makes you wait. [How to run them](docs/manual.md#reflex-tests)
 
+**Is it worth it?** The same jobs with and without Falling Fast, on real websites and in real apps, judged by code (25 December 2026):
+
+| Jobs | Haiku inside Falling Fast | Haiku alone | A free local model inside Falling Fast |
+|---|---|---|---|
+| **21 tasks on real websites** | 20 of 21, 2 min 32 s, **$0.013** | 21 of 21, 3 min 4 s, $0.093 | 19 of 21, about 62 min, **$0** |
+| **20 tasks in Linux apps** | 20 of 20, 12 min 46 s, **$0.04** | 20 of 20, 11 min 49 s, $0.25 | Running |
+
+- **Everyday tasks: yes.** As good, as fast, about a sixth of the price. Part of that gap is the start-up text of Claude Code, which ran Haiku alone: without it, we estimate $0.032 for the websites, still more than double. The one miss is a login, because it never types your passwords.
+- **Big jobs:** a strong model that hands every step to a small one got everything right, but cost 15% more than doing it alone ($3.73 against $3.25), because it waited too long. We made the waiting cheaper since and have not measured it again.
+- **Art:** the strong model should draw by itself through Falling Fast. Those pictures got the best marks, 9 out of 10.
+
+![Six paintings of a house by a lake at sunset, with their marks. The best two were drawn stroke by stroke through Falling Fast.](assets/falling-fast-paintings.png)
+
+[How we measured, and what these numbers do not say](BENCHMARKS.md#is-it-worth-it-real-websites-real-apps-and-four-big-jobs)
+
 **What it saves with live cloud models.** The same model did the same 21 browser tasks inside Falling Fast and from plain screenshots, judged by code (25 December 2026):
 
 | Model | Way | Tasks passed | Tokens in per task | List price per 1,000 tasks |

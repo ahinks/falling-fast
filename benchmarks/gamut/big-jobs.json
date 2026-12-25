@@ -1,0 +1,105 @@
+{
+ "date": "2026-12-25",
+ "jobs": {
+  "painting": 7,
+  "invitation": 16,
+  "budget": 12,
+  "books": 9
+ },
+ "note": "Dollars are the tokens billed to each agent at list price, read from its own log; the Haiku part is counted from the app's own requests.",
+ "runs": [
+  {
+   "way": "Opus alone",
+   "run": 1,
+   "checks_passed": 44,
+   "checks": 44,
+   "director_usd": 3.32,
+   "worker_usd": 0,
+   "director_calls": 54
+  },
+  {
+   "way": "Opus alone",
+   "run": 2,
+   "checks_passed": 44,
+   "checks": 44,
+   "director_usd": 3.19,
+   "worker_usd": 0,
+   "director_calls": 52
+  },
+  {
+   "way": "Opus directs, Haiku works in Falling Fast",
+   "run": 1,
+   "checks_passed": 44,
+   "checks": 44,
+   "director_usd": 2.58,
+   "worker_usd": 0.154,
+   "minutes": 52,
+   "tasks_handed_over": 53,
+   "worker_calls": 304,
+   "worker_tokens_in": 1452244,
+   "worker_tokens_out": 17758,
+   "questions_asked": 293,
+   "cache_rewrites_usd": 0.66,
+   "missed_by_the_checks": "the word Rosa is not on the painting"
+  },
+  {
+   "way": "Opus directs, Haiku works in Falling Fast",
+   "run": 2,
+   "checks_passed": 44,
+   "checks": 44,
+   "director_usd": 4.55,
+   "worker_usd": 0.174,
+   "minutes": 61,
+   "tasks_handed_over": 58,
+   "worker_calls": 328,
+   "worker_tokens_in": 1655908,
+   "worker_tokens_out": 17473,
+   "questions_asked": 196,
+   "cache_rewrites_usd": 2.16
+  }
+ ],
+ "painting_only": [
+  {
+   "way": "Opus sends every stroke through Falling Fast",
+   "run": 1,
+   "checks_passed": 7,
+   "checks": 7,
+   "usd": 1.89,
+   "minutes": 31.5,
+   "calls": 18,
+   "lines": 7493,
+   "blind_mark": 9
+  },
+  {
+   "way": "Opus sends every stroke through Falling Fast",
+   "run": 2,
+   "checks_passed": 7,
+   "checks": 7,
+   "usd": 1.49,
+   "minutes": 26,
+   "calls": 23,
+   "lines": 4352,
+   "blind_mark": 9
+  },
+  {
+   "way": "Opus alone",
+   "run": 1,
+   "blind_mark": 7
+  },
+  {
+   "way": "Opus alone",
+   "run": 2,
+   "blind_mark": 7
+  },
+  {
+   "way": "Opus describes, Haiku paints",
+   "run": 1,
+   "blind_mark": 4.5
+  },
+  {
+   "way": "Opus describes, Haiku paints",
+   "run": 2,
+   "blind_mark": 4
+  }
+ ]
+}

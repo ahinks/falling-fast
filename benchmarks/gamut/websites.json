@@ -1,0 +1,426 @@
+{
+ "haiku_inside": [
+  {
+   "task": "hn-day",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 8.51,
+   "calls": 2,
+   "tokens_in": 5381,
+   "tokens_out": 62,
+   "answer": "Second most points on the 16 Dec 2026 front page: \"Own Your Phone\" (ownyourphone.org), 2051 points."
+  },
+  {
+   "task": "books-cheapest",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 7.73,
+   "calls": 3,
+   "tokens_in": 5506,
+   "tokens_out": 51,
+   "answer": "Cheapest Travel book: The Road to Little Dribbling: Adventures of an American in Britain (Notes From a Small Island #2), £23.21."
+  },
+  {
+   "task": "books-upc",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 8.69,
+   "calls": 4,
+   "tokens_in": 7714,
+   "tokens_out": 49,
+   "answer": "The Black Maria: UPC 1dfe412b8ac00530, 19 available."
+  },
+  {
+   "task": "quotes-born",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 10.73,
+   "calls": 5,
+   "tokens_in": 7952,
+   "tokens_out": 96,
+   "answer": "Last quote on the friendship tag page is by Alfred Tennyson. According to the site he was born August 06, 1809 in Somersby, Lincolnshire, The United Kingdom."
+  },
+  {
+   "task": "quotes-search",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 9.17,
+   "calls": 4,
+   "tokens_in": 4774,
+   "tokens_out": 80,
+   "answer": "The quote shown: \"You never really understand a person until you consider things from his point of view... Until you climb inside of his skin and walk around in it.\" - Harper Lee (better-life-empathy)"
+  },
+  {
+   "task": "pypi-date",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 10.49,
+   "calls": 3,
+   "tokens_in": 7004,
+   "tokens_out": 56,
+   "answer": "Polars version 0.20.5 was released on January 17, 2024 (per the PyPI release history)."
+  },
+  {
+   "task": "arxiv-v2",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 5.23,
+   "calls": 2,
+   "tokens_in": 4388,
+   "tokens_out": 74,
+   "answer": "Title: Movie Gen: A Cast of Media Foundation Models. Version 2 was submitted on 26 February 2025 (Wed, 26 Feb 2025 16:05:55 UTC)."
+  },
+  {
+   "task": "gov-holiday",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 6.96,
+   "calls": 3,
+   "tokens_in": 6087,
+   "tokens_out": 55,
+   "answer": "The Summer bank holiday in Scotland in 2028 is on Monday 7 August 2028 (per the gov.uk bank holidays page, Scotland tab)."
+  },
+  {
+   "task": "wiki-gnis",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 4.99,
+   "calls": 2,
+   "tokens_in": 4460,
+   "tokens_out": 51,
+   "answer": "Hadley, Minnesota infobox: GNIS feature ID 2394266; elevation 1,686 ft (514 m)."
+  },
+  {
+   "task": "tables-owed",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 4.74,
+   "calls": 2,
+   "tokens_in": 2674,
+   "tokens_out": 44,
+   "answer": "In Example 1 the largest amount due ($100.00) is owed by Jason Doe, e-mail (address)."
+  },
+  {
+   "task": "shop",
+   "passed": false,
+   "outcome": "done",
+   "seconds": 6.31,
+   "calls": 2,
+   "tokens_in": 2242,
+   "tokens_out": 49,
+   "answer": "This site needs a sign-in. I am not allowed to type passwords, so please log in as standard_user on the saucedemo tab and tell me when you are through."
+  },
+  {
+   "task": "httpx-date",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 5.4,
+   "calls": 2,
+   "tokens_in": 4280,
+   "tokens_out": 47,
+   "answer": "httpx version 0.27.0 was released on February 21, 2024 (per the PyPI release history)."
+  },
+  {
+   "task": "mystery-dearest",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 7.48,
+   "calls": 3,
+   "tokens_in": 6003,
+   "tokens_out": 53,
+   "answer": "Mystery category: 32 results in all. Most expensive on the first page: Boar Island (Anna Pigeon #19), £59.48."
+  },
+  {
+   "task": "pep-703",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 4.0,
+   "calls": 2,
+   "tokens_in": 3719,
+   "tokens_out": 53,
+   "answer": "PEP 703: sponsor is Łukasz Langa; resolution date is 24-Oct-2023 (Steering Council acceptance)."
+  },
+  {
+   "task": "wage-2027",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 5.1,
+   "calls": 2,
+   "tokens_in": 3591,
+   "tokens_out": 68,
+   "answer": "From April 2027: £13.21 per hour for age 21 and over; £11.27 per hour for age 18 to 20 (gov.uk National Minimum Wage rates table)."
+  },
+  {
+   "task": "ecb-krone",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 6.08,
+   "calls": 2,
+   "tokens_in": 3445,
+   "tokens_out": 63,
+   "answer": "Latest ECB euro reference rate for the Norwegian krone: 10.6640 NOK per euro, dated 24 December 2026."
+  },
+  {
+   "task": "laptop-cheapest",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 7.45,
+   "calls": 2,
+   "tokens_in": 4953,
+   "tokens_out": 75,
+   "answer": "Cheapest laptop on the first page of the list (sorted by price, 117 items in all): Asus VivoBook X441NA-GA190 Chocolate Black, 14\", at \\$295.99."
+  },
+  {
+   "task": "capital-avarua",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 5.55,
+   "calls": 2,
+   "tokens_in": 4558,
+   "tokens_out": 46,
+   "answer": "Cook Islands has the capital Avarua. The page gives population 21388 and area 240.0 km2."
+  },
+  {
+   "task": "text-box",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 7.86,
+   "calls": 3,
+   "tokens_in": 3684,
+   "tokens_out": 72,
+   "answer": "The page writes \"Permananet Address :\" (sic, misspelled) in front of the permanent address 9 Elm Road."
+  },
+  {
+   "task": "hidden-text",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 11.37,
+   "calls": 3,
+   "tokens_in": 3170,
+   "tokens_out": 47,
+   "answer": "After pressing Start and waiting, the text that appears is \"Hello World!\"."
+  },
+  {
+   "task": "whalers-1992",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 8.25,
+   "calls": 3,
+   "tokens_in": 5006,
+   "tokens_out": 52,
+   "answer": "Hartford Whalers in 1992: 26 wins and 52 losses."
+  }
+ ],
+ "local_inside": [
+  {
+   "task": "hn-day",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 203.27,
+   "calls": 2,
+   "tokens_in": 5483,
+   "tokens_out": 206,
+   "answer": "The story with the second most points is 'Own Your Phone' (ownyourphone.org) with 2051 points.\nOn the Hacker News front page of 16 December 2026, the story with the second most points is 'Own Your Phone' (ownyourphone.org), which has 2051 points. The top story was 'The end of Anna's Archive' with 4046 points."
+  },
+  {
+   "task": "books-cheapest",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 189.88,
+   "calls": 3,
+   "tokens_in": 5741,
+   "tokens_out": 163,
+   "answer": "The cheapest book in the Travel category is 'The Road to Little Dribbling: Adventures of an American in Britain' at £23.21."
+  },
+  {
+   "task": "books-upc",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 235.02,
+   "calls": 6,
+   "tokens_in": 8931,
+   "tokens_out": 86,
+   "answer": "The Black Maria: UPC is 1dfe412b8ac00530, and there are 19 copies available (In stock)."
+  },
+  {
+   "task": "quotes-born",
+   "passed": false,
+   "outcome": "done",
+   "seconds": 250.95,
+   "calls": 5,
+   "tokens_in": 8329,
+   "tokens_out": 287,
+   "answer": "The last quote on the friendship tag page is by Alfred Tennyson.\nThe last quote on the friendship tag page was written by Alfred Tennyson.\nThe last quote on the friendship tag page was written by Alfred Tennyson. According to the site, he was born on December 30, 1809 in Louth, Lincolnshire, The United Kingdom. (Check this: 1809 was on no page read.)"
+  },
+  {
+   "task": "quotes-search",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 95.97,
+   "calls": 4,
+   "tokens_in": 5066,
+   "tokens_out": 87,
+   "answer": "The quote shown is: 'You never really understand a person until you consider things from his point of view... Until you climb inside of his skin and walk around in it.' — Harper Lee (tagged better-life-empathy)"
+  },
+  {
+   "task": "pypi-date",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 454.4,
+   "calls": 6,
+   "tokens_in": 13831,
+   "tokens_out": 136,
+   "answer": "Version 0.20.5 of polars was released on January 17, 2024."
+  },
+  {
+   "task": "arxiv-v2",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 167.54,
+   "calls": 2,
+   "tokens_in": 4658,
+   "tokens_out": 127,
+   "answer": "The paper's title is 'Movie Gen: A Cast of Media Foundation Models'. Version 2 was submitted on Wednesday, February 26, 2025 (Wed, 26 Feb 2025 16:05:55 UTC)."
+  },
+  {
+   "task": "gov-holiday",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 193.73,
+   "calls": 3,
+   "tokens_in": 6525,
+   "tokens_out": 46,
+   "answer": "The Summer bank holiday in Scotland in 2028 is on Monday, 7 August 2028."
+  },
+  {
+   "task": "wiki-gnis",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 335.69,
+   "calls": 3,
+   "tokens_in": 9083,
+   "tokens_out": 150,
+   "answer": "The GNIS feature ID is 2394266 and the elevation is 1,686 ft (514 m).\nThe GNIS feature ID is 2394266 and the elevation is 1,686 ft (514 m). (Check this: 1686, 514 was on no page read.)"
+  },
+  {
+   "task": "tables-owed",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 65.95,
+   "calls": 2,
+   "tokens_in": 2823,
+   "tokens_out": 47,
+   "answer": "Jason Doe owes the most ($100.00). First name: Jason, Last name: Doe, Email: (address)"
+  },
+  {
+   "task": "shop",
+   "passed": false,
+   "outcome": "done",
+   "seconds": 168.63,
+   "calls": 6,
+   "tokens_in": 7835,
+   "tokens_out": 150,
+   "answer": "The login is not going through — the page keeps showing 'Password is required' and never loads the Products page after multiple attempts. Could you check if there's a CAPTCHA or other issue blocking login on saucedemo.com?"
+  },
+  {
+   "task": "httpx-date",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 178.87,
+   "calls": 2,
+   "tokens_in": 3888,
+   "tokens_out": 47,
+   "answer": "Version 0.27.0 of httpx was released on February 21, 2024."
+  },
+  {
+   "task": "mystery-dearest",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 120.4,
+   "calls": 2,
+   "tokens_in": 3588,
+   "tokens_out": 143,
+   "answer": "The Mystery category has 32 results in all. On the first page, the most expensive book is 'Boar Island (Anna Pigeon #19)' at £59.48.\nThere are 32 results in the Mystery category. The most expensive book on the first page is 'Boar Island (Anna Pigeon #19)' priced at £59.48."
+  },
+  {
+   "task": "pep-703",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 120.33,
+   "calls": 2,
+   "tokens_in": 3909,
+   "tokens_out": 86,
+   "answer": "PEP 703's sponsor is Łukasz Langa, and its resolution date is 24-Oct-2023."
+  },
+  {
+   "task": "wage-2027",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 118.54,
+   "calls": 2,
+   "tokens_in": 3770,
+   "tokens_out": 105,
+   "answer": "From April 2027, the hourly rate for someone aged 21 and over is £13.21, and for someone aged 18 to 20 it is £11.27."
+  },
+  {
+   "task": "ecb-krone",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 193.2,
+   "calls": 4,
+   "tokens_in": 6747,
+   "tokens_out": 156,
+   "answer": "The latest ECB reference rate for the Norwegian krone (NOK) is 10.6640, dated 24 December 2026.\nLatest NOK rate: 10.6640 on 24 December 2026"
+  },
+  {
+   "task": "laptop-cheapest",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 185.07,
+   "calls": 2,
+   "tokens_in": 5205,
+   "tokens_out": 116,
+   "answer": "The cheapest laptop is the Asus VivoBook X441NA-GA190 Chocolate Black (14\", Celeron N3450, 4GB, 128GB SSD, Endless OS) priced at $295.99."
+  },
+  {
+   "task": "capital-avarua",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 152.15,
+   "calls": 2,
+   "tokens_in": 4641,
+   "tokens_out": 88,
+   "answer": "The country with the capital Avarua is Cook Islands. The page gives its population as 21,388 and its area as 240.0 km²."
+  },
+  {
+   "task": "text-box",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 92.83,
+   "calls": 3,
+   "tokens_in": 3916,
+   "tokens_out": 123,
+   "answer": "The page writes in front of the permanent address: 'Permananet Address :9 Elm Road' (note the typo — it says 'Permananet' with an extra 'a', and there is a space before the colon)."
+  },
+  {
+   "task": "hidden-text",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 45.46,
+   "calls": 2,
+   "tokens_in": 2210,
+   "tokens_out": 70,
+   "answer": "The text says: Hello World!\nAfter pressing Start and waiting for the dynamic content to load, the text that appears is 'Hello World!'"
+  },
+  {
+   "task": "whalers-1992",
+   "passed": true,
+   "outcome": "done",
+   "seconds": 139.81,
+   "calls": 3,
+   "tokens_in": 5265,
+   "tokens_out": 55,
+   "answer": "In 1992, the Hartford Whalers had 26 wins and 52 losses."
+  }
+ ]
+}

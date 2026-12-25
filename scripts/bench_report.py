@@ -794,16 +794,132 @@ def apps_table(runs_dir: Path) -> list[str]:
     ]
 
 
+def gamut_table(runs_dir: Path) -> list[str]:
+    """The same jobs with and without Falling Fast (benchmarks/gamut/)."""
+    folder = runs_dir / "gamut"
+    if not folder.exists():
+        return []
+    sites, apps, costs, big = (
+        json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))
+        for name in ("websites", "apps", "costs", "big-jobs")
+    )
+
+    def time(seconds: float) -> str:
+        whole = round(seconds)
+        return f"{whole // 60} min {whole % 60} s" if whole < 1800 else f"about {whole / 60:.0f} min"
+
+    def inside(jobs: str, way: str, runs: list[dict], cost: str) -> str:
+        passed = sum(r["passed"] for r in runs)
+        return f"| {jobs} | {way} | {passed}/{len(runs)} | {time(sum(r['seconds'] for r in runs))} | {cost} |"
+
+    def alone(n: int, c: dict) -> str:
+        return (
+            f"| | Haiku alone | {c['haiku_alone_passed']}/{n} | {time(c['haiku_alone_seconds'])} "
+            f"| ${c['haiku_alone_usd']} |"
+        )
+
+    haiku, local = "**Haiku inside Falling Fast**", "**Local model inside Falling Fast**"
+    rows = []
+    for jobs, data, c in (
+        ("21 tasks on real websites", sites, costs["websites"]),
+        ("20 tasks in Linux apps", apps, costs["apps"]),
+    ):
+        rows += [
+            inside(jobs, haiku, data["haiku_inside"], f"**${c['haiku_inside_usd']}**"),
+            alone(len(data["haiku_inside"]), c),
+        ]
+        if data["local_inside"]:
+            rows.append(inside("", local, data["local_inside"], "**$0**"))
+    ways: dict[str, list[dict]] = {}
+    for run in big["runs"]:
+        ways.setdefault(run["way"], []).append(run)
+    big_rows = []
+    for way, runs in ways.items():
+        cost = [r["director_usd"] + r["worker_usd"] for r in runs]
+        passed = ", ".join(f"{r['checks_passed']}/{r['checks']}" for r in runs)
+        each = ", ".join(f"${c:.2f}" for c in cost)
+        big_rows.append(f"| {way} | {passed} | {each} | ${statistics.mean(cost):.2f} |")
+    second = ways["Opus directs, Haiku works in Falling Fast"][1]
+    asked = costs["apps"]
+    return [
+        "## Is it worth it? Real websites, real apps and four big jobs",
+        "",
+        "Falling Fast's own numbers, 25 December 2026. The same jobs done with and without Falling Fast. **Alone** "
+        "means that a live Claude agent used the computer with tools of its own: a command line browser on websites, "
+        "screenshots with clicks and keys in apps. Code judged every result.",
+        "",
+        "| Jobs | Way | Passed | Time | Cloud cost |",
+        "|---|---|---:|---:|---:|",
+        *rows,
+        "",
+        "The one website task that Haiku missed inside Falling Fast is a shop login. Falling Fast never types "
+        "passwords, so it asked the user.",
+        "",
+        "**Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book "
+        "search that ends in a spreadsheet and a text. 44 checks, two runs each way.",
+        "",
+        "| Way | Checks passed | Cost of each run | Average |",
+        "|---|---:|---:|---:|",
+        *big_rows,
+        "",
+        "**The painting**, marked by a judge that was not told who made which:",
+        "",
+        "![Six paintings of a house by a lake at sunset. The two whose strokes Opus sent through Falling Fast got 9 out "
+        "of 10, the two by Opus alone 7, the two that Opus described and Haiku painted 4 and 4.5.]"
+        "(assets/falling-fast-paintings.png)",
+        "",
+        "What this says:",
+        "",
+        "- **Everyday tasks: yes.** A small model inside Falling Fast did as well as alone for about a sixth of the "
+        "price, in about the same time.",
+        "- **Big jobs handed over piece by piece: not yet.** They came out right and cost more than Opus alone. Opus "
+        "waited for its helper, its prompt cache ran out after five minutes, and it paid for its whole conversation "
+        f"again: ${second['cache_rewrites_usd']} of the ${second['director_usd'] + second['worker_usd']:.2f} in the "
+        "second run. Since then one call can wait up to four minutes instead of 50 seconds, and two faults that made "
+        "the helper stumble are gone. We have not measured the big jobs again after that.",
+        "- **Creative work: let the strong model lead the hand.** When Opus sent every stroke itself the pictures were "
+        "the best of all, for "
+        + " and ".join(f"${r['usd']}" for r in big["painting_only"] if r.get("usd"))
+        + " (the painting alone).",
+        "- **A local model costs nothing and is slow here.** This was Qwen4-35B-A3B squeezed to 2 bits, on 4 processor "
+        "cores without a graphics card. One full run of the big jobs would take it more than eight hours on this "
+        "computer, our estimate, so it is not in that table.",
+        "",
+        "How to read it:",
+        "",
+        "- **Costs.** Alone and as director: the tokens billed to the agent, at list price. That includes the start-up "
+        "instructions of Claude Code, which ran the agents. Without them Haiku alone would have cost about "
+        f"${costs['websites']['haiku_alone_without_start_usd']} on the websites, our estimate. Inside Falling Fast: "
+        "counted tokens with the model's thinking, not a bill, without prompt caching.",
+        "- **Few runs.** One run for each task and way, two for the big jobs. The computer was busy with other tests at "
+        "the same time.",
+        "- **Some of these tasks found our faults.** In the first ten app tasks Haiku inside Falling Fast began at 5 of "
+        "10. We fixed what stood in its way and ran them again, so those ten are not new to it. The ten harder ones "
+        "came after that.",
+        f"- **It asks a lot.** In the 20 app tasks it asked for permission {asked['questions_asked']} times, "
+        f"{asked['questions_about_return']} of them for the Return key. In these tests every question got a yes.",
+        "- **One miss that the checks did not see.** In the first run with Haiku the word Rosa is not on the painting.",
+        "",
+        "Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), "
+        "[costs](benchmarks/gamut/costs.json), [big jobs](benchmarks/gamut/big-jobs.json).",
+        "",
+    ]
+
+
 def render(runs_dir: Path = RUNS) -> str:
     live, desktop, scores = live_table(runs_dir), desktop_table(runs_dir), task_scores(runs_dir)
     apps = apps_table(runs_dir)
-    own = ("four", "five", "six", "seven", "eight")[bool(live) + bool(desktop) + bool(scores) + bool(apps)]
+    gamut = gamut_table(runs_dir)
+    own = ("four", "five", "six", "seven", "eight", "nine")[
+        bool(gamut) + bool(live) + bool(desktop) + bool(scores) + bool(apps)
+    ]
     lines = [
         "# Benchmarks",
         "",
         f"Except for the first {own} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
         "",
+        *gamut,
         *live,
         *desktop,
         *apps,
