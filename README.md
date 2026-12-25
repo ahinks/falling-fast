@@ -394,6 +394,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 | **Drive** | Uses your real mouse and keyboard. **Locked for now** |
 
 - **It asks before what you cannot undo:** sending, deleting, paying, entering passwords, and what is done in your name, like booking or reporting somebody. If you do not answer, that means no.
+- **It does not ask about ordinary work.** In office, text, paint, calculator and file apps, typing, clicking and Return just run. Send, delete, replace and print there still ask. [Which apps](docs/manual.md#apps-where-ordinary-work-does-not-ask).
 - **You can turn that off** in Settings, under Safety. Then it does those things without asking. Quitting an app, closing a window and requests from other AIs still ask.
 - **It refuses commands that can wipe or break your computer.** You can turn that off in the same place. Then it asks first, unless you turned asking off too.
 - **Super+Esc stops everything** (Super+Alt+Esc on KDE Plasma). This one has no off switch.

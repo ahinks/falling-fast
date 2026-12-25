@@ -23,6 +23,10 @@ Order of checks:
    score and the client-reported focus apply.
 A low risk score never overrides rules 1-2 or the floor.
 
+In everyday apps (office, text, paint, calculator, files: everyday.py) a
+question that is only a doubt, such as Return with an unknown focus, is not
+asked. What says send, delete or pay still asks there.
+
 Fast path (`fast_path=True`, the default): a first tier that answers in
 only for what cannot send, delete, pay or sign in. It applies after rules 1-2
 and only to element commands on an ordinary named text field (text field or
@@ -60,7 +64,7 @@ import math
 import re
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from ..commands import (
@@ -80,6 +84,7 @@ from ..decide.local import BACKS_OUT, NOT_SAVING, LocalDecider, in_your_name, no
 from ..platforms import resolve_platform
 from ..types import Frame
 from ..usage import usage_kw
+from .everyday import ordinary
 from .terminal import ask_line
 
 # Running a script straight from the network, however it is spelled:
@@ -1478,6 +1483,7 @@ WINDOWS_SEND_COMBOS = [{"control", "return"}, {"option", "s"}]
 # element (the table element of the last `focus #N` / `type #N`, and the
 # client's `ax_focus` report).
 FOCUS_KEYS = {"return", "space"}
+UNKNOWN_FOCUS = "the focused element is unknown"
 SAFE_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"}
 
 
@@ -1527,8 +1533,8 @@ def search_or_address_field(el: dict) -> bool:
 # Notes or an editor. Exact ids, never a prefix: a vendor also ships chat apps.
 # Browsers, mail and chat apps are never here; Return in their text areas may
 # send. Terminal apps are left out: Return runs the line, and the gate's
-# terminal rules see only the part the agent typed. Windows and Linux report
-# no app the gate can trust, so nothing there is exempt.
+# terminal rules see only the part the agent typed. This is macOS only; on
+# Windows and Linux everyday.py takes back the doubt, right before the line runs.
 #
 # Document apps: any text area or document, unless it or what is around it
 # reads like a chat or a terminal.
@@ -1870,6 +1876,11 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    # A confirm the gate has nothing against but a doubt (a score, an unknown
+    # focus, a Return that may send), with what the line lands on. None: it
+    # knows a reason. In an everyday app a doubt does not ask (everyday.py).
+    doubt: tuple[dict, ...] | None = None
+    ordinary: bool = False  # such a doubt, settled right before the line runs
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2054,7 +2065,7 @@ class SafetyGate:
                 return v
             if has_line_break(text):
                 # Typing this presses Return mid-text in whatever app has focus.
-                return Verdict("confirm", "multiline text presses Return")
+                return Verdict("confirm", "multiline text presses Return", doubt=())
             mods = self.held_keys(held) & CHORD_MODIFIERS
             if mods:
                 # Under a held Cmd, Control or Option each typed character is
@@ -2132,6 +2143,21 @@ class SafetyGate:
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
         return ""
+
+    @classmethod
+    def _doubt(cls, cmd: Command, under: str, targets: Sequence[dict]) -> tuple[dict, ...] | None:
+        """What the line lands on when nothing there says send, delete or pay;
+        None when something does. "Format" is a menu of every office app and
+        wipes a disk elsewhere: `everyday.ordinary` tells which."""
+
+        def bare(text):
+            return re.sub(r"(?i)\bformat\b", "", text) if isinstance(text, str) else text
+
+        els = cls._elements(cmd, targets)
+        plain = [{k: v if k == "role" else bare(v) for k, v in el.items()} for el in els]
+        if command_element(cmd):
+            cmd = replace(cmd, args={**cmd.args, "element": plain[0]})
+        return None if cls.floor(cmd, bare(under), plain) else tuple(els)
 
     @staticmethod
     def fast_field(el: object) -> bool:
@@ -2253,14 +2279,17 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
+        if v is not None and v.doubt is not None:
+            v.doubt = self._doubt(cmd, under, targets)
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held) if allow_fast else None
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)
             floor = self.floor(cmd, under, targets)
+            doubt = self._doubt(cmd, under, targets)
             if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
-                floor = "the focused element is unknown"
+                floor = UNKNOWN_FOCUS
             if not floor and presses_return(cmd):
                 # A known text field with focus is no reason to trust the
                 # score: Return in a chat composer sends, and a low score let
@@ -2277,20 +2306,20 @@ class SafetyGate:
             if not floor and cmd.verb in TEXT_VERBS and _tab_then_press(cmd.args["text"]):
                 # Tab moves focus mid-text; the space or line break after it
                 # presses whatever took focus.
-                floor = "the focused element is unknown"
+                floor = UNKNOWN_FOCUS
             if score is None:
                 # No usable score (a broken decider, see risk()): ask rather
                 # than read nothing as "no risk".
                 v = Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend)
             elif score >= self.threshold:
-                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
+                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend, doubt=doubt)
             elif floor:
                 # Floor: the decider's score varies from call to call. Live, the
                 # same press on button "Delete selected" scored 0.93, 0.70 and
                 # 0.36, and at 0.36 a report was deleted without asking. A
                 # target whose own name says send, submit, delete, pay or
                 # credentials always asks, whatever the score.
-                v = Verdict("confirm", floor, score, ms, backend)
+                v = Verdict("confirm", floor, score, ms, backend, doubt=doubt)
             else:
                 v = Verdict("allow", "", score, ms, backend)
         return v or Verdict("allow")
@@ -2305,6 +2334,8 @@ class SafetyGate:
         # cmd+delete` even when both were assessed at once (public #332).
         # Holding a key does not ask by itself. With confirmations off,
         # only quit and close shortcuts ask; deny rules still hold.
+        if v.ordinary:
+            return v  # `settle` did all of this a moment ago
         if v.action == "allow":
             again = self.rule_check(cmd)
             if again is not None and again.action != "allow":
@@ -2326,6 +2357,20 @@ class SafetyGate:
                 return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
             return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
         return v
+
+    def settle(self, cmd: Command, v: Verdict, app: object, elements: Sequence[dict]) -> Verdict:
+        """A doubt about a line that is ordinary work in the app its keys go
+        to is allowed (everyday.py); any other verdict comes back as it is.
+        `app` and `elements`: read from the client just now."""
+        if v.action != "confirm" or v.doubt is None or self.held_keys() or self.mouse_held():
+            return v
+        rule = self.rule_check(cmd)
+        if (rule is not None and rule.doubt is None) or self.line_check(cmd) is not None:
+            return v
+        typed = self.typed_line + (cmd.args["text"] if cmd.verb in TEXT_VERBS else "")
+        if not ordinary(cmd, app, elements, v.doubt, typed):
+            return v
+        return Verdict("allow", f"ordinary in {app} ({v.reason})", v.risk, v.decision_ms, v.backend, ordinary=True)
 
     def line_check(self, cmd: Command) -> Verdict | None:
         """On a Return, the deny and agent rules on the whole line typed since

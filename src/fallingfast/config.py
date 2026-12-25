@@ -96,6 +96,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_fast_path",
         "confirmations",
         "hard_blocks",
+        "ask_in_everyday_apps",
         "hide_secrets",
         "daily_spend_cap_usd",
         "drive_allowed",
@@ -243,6 +244,10 @@ class Config:
     # `confirmations` is off too). Only the user's own config, environment or
     # app can turn it off, never a project folder.
     hard_blocks: bool = True
+    # Ask before Return, clicks and typing the gate is only unsure about in
+    # office, text, paint, calculator and file apps too (safety/everyday.py).
+    # Sending, deleting and paying ask there either way.
+    ask_in_everyday_apps: bool = False
     # Mask keys and card numbers an app shows in plain text, in the text and in
     # the picture, before a model gets them (veil.py). Only the user can turn it off.
     hide_secrets: bool = True

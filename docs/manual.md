@@ -141,6 +141,27 @@ Limits:
 - A checkbox is pressed again only when it is in the same state as last time. If not, the model looks. In desktop apps the model always does that step, because they do not tell us the state yet.
 - Recording stops at the first step with no named control. The model does the rest, and at least 2 steps are needed for that.
 
+## Apps where ordinary work does not ask
+
+Return sends a message in a chat, so Falling Fast asks before it presses Return in a field it does not know. In these apps nobody is on the other end, so typing, clicking and Return run without a question:
+
+| Kind | Apps |
+|---|---|
+| **Office** | Word, Excel, PowerPoint, LibreOffice, AbiWord, Gnumeric, Calligra |
+| **Text** | Notepad, Notepad++, WordPad, GNOME Text Editor, gedit, Mousepad, Kate, KWrite and similar |
+| **Paint** | Paint, Paint.NET, KolourPaint, Pinta, Drawing, Krita, MyPaint |
+| **Calculator** | the Windows, KDE and GNOME calculators, Galculator, Qalculate |
+| **Files** | File Explorer, Dolphin, Files (Nautilus), Thunar, Nemo, Caja, PCManFM |
+
+It looks at the app once more right before the line runs. These still ask there:
+
+- a button or box that says send, delete, pay, replace or print, and the shortcuts that delete, close or quit
+- Delete in a file app, and a click at a place where it cannot tell what is there (a paint app's canvas is fine)
+- Return in a terminal panel, such as the one in Kate or Dolphin
+- a formula that reaches another program or the web, and a line with a space in File Explorer, whose address bar runs commands
+
+Every other app asks as before: browsers, mail, chat, code editors and any app not named here. It works in Background mode. To be asked in these apps too, set `FALLINGFAST_ASK_IN_EVERYDAY_APPS=true`.
+
 ## Apps the model never sees
 
 In the tray, Settings, Privacy and Drive, **Never show these apps to the model** holds program names with commas. It starts with common password managers. Case, spaces, hyphens and `.exe` do not matter, but the whole name must match what the program is called. The command line clients for Linux and Windows always use the starting list.

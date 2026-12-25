@@ -1,10 +1,13 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import asyncio
 import base64
 import math
 import os
+import time
 import uuid
 from contextlib import suppress
+from dataclasses import replace
 from io import BytesIO
 
 from PIL import Image
@@ -30,7 +33,7 @@ from ..commands import (
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..safety.gate import MODIFIER_KEYS, UNKNOWN_FOCUS, SafetyGate, _unside
 from ..tasks.learned import Recorder
 from ..tasks.routines import Recording
 
@@ -139,6 +142,13 @@ def _reported_name(name: str) -> str:
     return _unside(normalize_key(k) or k)
 
 
+# A dialog a line opens is up within this time, before a question about the
+# next line is dropped (WireGate.everyday).
+SHOWS_S = 0.3
+# How long that look at the app may take on a busy PC (a full sheet: 2 s).
+LOOK_S = 4.0
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -216,8 +226,29 @@ class WireGate(SafetyGate):
         await s.label("Working")
         return approved is True
 
+    async def everyday(self, cmd, v):
+        """`v`, or allow when it is only a doubt and the app the keys go to
+        now is an everyday one (safety/everyday.py). What the last line opened
+        gets a moment to show first: a dialog must be seen before Return."""
+        s = self.s
+        if v.action != "confirm" or v.doubt is None or s.cfg.ask_in_everyday_apps or s.browser:
+            return v
+        if s.mode != "background" or "ax.query" not in s.capabilities:
+            return v
+        await asyncio.sleep(min(SHOWS_S, max(0.0, getattr(s, "focus_moved_t", 0.0) + SHOWS_S - time.monotonic())))
+        s.ax_app = None
+        try:  # not `read_ax`, which gives up after 0.3 s: this is still quicker than asking
+            elements = await s.ax_query(LOOK_S)
+        except Exception:
+            elements = None  # unread: it asks
+        settled = self.settle(cmd, v, s.ax_app, elements or [])
+        box = next((d for el in elements or [] if (d := element_dialog(el))), "")
+        if settled.action == "confirm" and box and settled.reason == UNKNOWN_FOCUS:
+            settled = replace(settled, reason=f"the focused element is in dialog {quote(box[:200])}")  # yes to what
+        return settled
+
     async def finalize(self, cmd, v):
-        v = self.ordered_verdict(cmd, v)
+        v = await self.everyday(cmd, self.ordered_verdict(cmd, v))
         s = self.s
         await s.emit(
             "computer.safety.finished",

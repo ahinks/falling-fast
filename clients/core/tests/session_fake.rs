@@ -1014,6 +1014,25 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
     brain.expect("media.frame.meta");
     let table = brain.expect("ax.elements");
     assert_eq!(table["elements"][0]["title"], json!("Text"));
+    // A question about it names the app the keys go to now, not the one in the last picture.
+    let asked = |brain: &mut Brain, c: &mut Client<_>| {
+        brain.say("ax.query", json!({"query_id": "q1"}));
+        c.pump(T).unwrap();
+        brain.expect("ax.result")
+    };
+    let r = asked(&mut brain, &mut c);
+    assert_eq!(
+        (&r["app"], &r["elements"][0]["title"]),
+        (&json!("Kate"), &json!("Text"))
+    );
+    *h.front.borrow_mut() = Some((APP, "firefox".into()));
+    assert_eq!(asked(&mut brain, &mut c)["app"], json!("firefox"));
+    *h.front.borrow_mut() = None;
+    assert_eq!(
+        asked(&mut brain, &mut c),
+        json!({"query_id": "q1", "app": null, "elements": []})
+    );
+    *h.front.borrow_mut() = Some((APP, "Kate".into()));
     let focus = json!([{"cmd_id": "c2", "line": "focus #1", "frame_seq": 2, "mode": "background", "element": {"table": table["table"], "n": 1}}]);
     let r = command(&mut brain, &mut c, focus);
     assert_eq!(r[0]["observed"]["via"], json!("ax-focus"));

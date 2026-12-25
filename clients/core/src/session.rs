@@ -708,7 +708,15 @@ impl<T: Transport> Client<T> {
             }
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
-                let (elements, frame) = match (self.binding(), self.frames.back().map(|(.., m)| *m)) {
+                // On its own desktop that is the app the keys go to now, not at the last picture.
+                let own = self.own_desktop();
+                let front = own.then(|| self.b.ax.front()).flatten();
+                let target = if own {
+                    front.as_ref().map(|(app, _)| *app)
+                } else {
+                    self.binding()
+                };
+                let (elements, frame) = match (target, self.frames.back().map(|(.., m)| *m)) {
                     (Some(target), Some(m)) => {
                         let tree = self.b.ax.tree(target, m.region, m.frame)?;
                         (privacy::element_table(&tree, target, m.frame).0, Some(m.frame))
@@ -717,7 +725,7 @@ impl<T: Transport> Client<T> {
                 };
                 let app = match &self.cfg.scope {
                     CaptureScope::Private { name, .. } => Some(name.clone()),
-                    CaptureScope::FullScreen { .. } => None,
+                    CaptureScope::FullScreen { .. } => front.map(|(_, name)| name),
                 };
                 self.send(
                     ev::AX_RESULT,
