@@ -192,10 +192,15 @@
     const refs = [], out = [], secrets = [], frames = [];
     const unseen = new Set(); // controls out of view, by role and name
     const called = (role, n) => `${role}\n${(n.title || n.label || n.placeholder || n.help || n.id || "").toLowerCase()}`;
-    let text = "", more = false, covered = 0;
+    // The words in page order, each with whether it is under the view. What the
+    // view shows comes first when not all of it fits: a long article must not
+    // push out the column beside it.
+    const parts = [];
+    let more = false, covered = 0, under = 0;
+    const room = [MAX_TEXT, MAX_TEXT];
     const W = innerWidth, H = innerHeight;
     const say = (s) => {
-      if (text.length < MAX_TEXT) text += s;
+      if (room[under] > 0) parts.push([s, under]), (room[under] -= s.length);
       else if (s.trim()) more = true;
     };
     const area = (r) => Math.max(0, Math.min(W, r.right) - Math.max(0, r.left)) * Math.max(0, Math.min(H, r.bottom) - Math.max(0, r.top));
@@ -259,7 +264,13 @@
         return;
       }
       if (tag !== "br" && tag !== "option" && getComputedStyle(el).display !== "contents" && !visible(el)) return;
-      const r = shift(el.getBoundingClientRect(), dx, dy);
+      const r = shift(el.getBoundingClientRect(), dx, dy), was = under;
+      if (r.right > r.left || r.bottom > r.top) under = r.top >= H ? 1 : 0;
+      enter(el, tag, r, dx, dy);
+      under = was;
+    }
+
+    function enter(el, tag, r, dx, dy) {
       if (["canvas", "video", "object", "embed"].includes(tag)) covered += area(r);
       if (tag === "iframe") {
         let doc = null;
@@ -292,6 +303,13 @@
     }
     walk(document.body || document.documentElement, 0, 0);
     for (const c of out) if (unseen.has(called(c.role, c))) c.twin = true;
+    let text = "", left = room[0];
+    for (const [s, low] of parts) {
+      if (!low) text += s;
+      else if (left > 0) text += s, (left -= s.length);
+      else if (s.trim()) more = true;
+      else text += s;
+    }
     text = text.replace(/[ \t]+/g, " ").replace(/ ?\n[\n ]*/g, "\n").trim();
     tables.set(table, refs);
     while (tables.size > KEEP_TABLES) tables.delete(tables.keys().next().value);

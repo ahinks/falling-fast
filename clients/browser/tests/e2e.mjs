@@ -21,6 +21,7 @@ const PAGES = {
   pickers: `<label>Day <input type=date id=d></label><label>Time <input type=time id=t></label><label>Month <input type=month id=m></label><label>Week <input type=week id=w></label><label>Colour <input type=color id=c></label><label>Level <input type=range id=r min=0 max=10 step=1></label><p id=out></p><script>for (const e of document.querySelectorAll("input")) e.onchange = () => { out.textContent += e.id; };</script>`,
   later: `<ul id=list><li><button>First row</button></li></ul><script>setTimeout(() => list.insertAdjacentHTML("afterbegin", "<li><button>Arrived row</button></li>"), 500)</script>`,
   yours: `<label>Notes <textarea id=notes></textarea></label>`,
+  column: `<div style="display:flex"><main style="width:60%"><p>The article begins.</p>${"<p>Plenty of ordinary words that nobody asked for. </p>".repeat(400)}<p>The article ends.</p></main><aside><h2>Key dates</h2><p>Released: Jan 17</p></aside></div>`,
   prices: `<h2>Prices</h2><table><tr><th>Shop<th>Price<tr><td>North<td>12<tr><td>South<td>9</table><p>${"Plenty of ordinary words here. ".repeat(8)}</p>`,
   popup: `<a href="/prices" target=_blank>All prices</a> <button onclick="window.open('/map')">Map</button><p>${"Words. ".repeat(20)}</p>`,
   members: `<label>Email <input id=e type=email></label><label>Password <input id=pw type=password value=hunter2></label><p>${"Words. ".repeat(20)}</p><div style="position:fixed;inset:auto 0 0 0;height:9px"></div>`,
@@ -417,6 +418,16 @@ const tests = {
     assert.match(q, /Delete every report/);
     await finished();
     assert.notEqual(await (await page("box")).textContent("#out", { timeout: 3000 }).catch(() => ""), "deleted");
+  },
+  async "reads the column beside an article that is longer than what is sent"() {
+    const before = logged().length;
+    await start([`open "${at("column")}"`, 'done "read"']);
+    await finished();
+    const seen = logged().slice(before).filter((e) => "context" in e).map((e) => e.context)[1];
+    assert.match(seen, /Released: Jan 17/);
+    assert.match(seen, /The article begins/);
+    assert.match(seen, /cut here: scroll for more/);
+    assert.doesNotMatch(seen, /The article ends/);
   },
   async "scrolls, and reads what comes into view"() {
     await start([`open "${at("long")}"`, "scroll 300 300 0 5000", "press #1", 'done "found"']);

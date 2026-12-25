@@ -42,7 +42,7 @@ fallingfast_run_task(text="On example.com, find the cheapest train to Porto on F
 
 | `outcome` | Do this |
 |---|---|
-| `completed` | Continue. Trust `notes`; look at the screen only if the next step depends on something they do not say. |
+| `completed` | Continue. Trust `notes`; look at the screen only if the next step depends on something they do not say. `(Check this: ...)` in them marks a value that was on no page the helper read: check that one. |
 | `needs_input` | Take the question in `notes` to the user. Do not answer it for them. |
 | `stopped` | Read `notes`. Fix the cause and hand over a smaller or clearer task once. Failing twice the same way: tell the user. |
 

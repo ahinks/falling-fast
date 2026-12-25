@@ -54,6 +54,10 @@ def with_session(body):
     [
         ("asked", "Which folder?", "needs_input", "done"),
         ("done", "Which folder?", "completed", "done"),  # same summary: only the outcome differs
+        ("done", "Unable to complete task: the login page did not accept it.", "stopped", "done"),
+        ("done", "I could not log in.", "stopped", "done"),
+        ("done", "Could not find a cheaper flight: 42 euros is the lowest.", "completed", "done"),  # an answer
+        ("done", "The form was not completed by Ann yet.", "completed", "done"),
         ("failed", "it broke", "stopped", "stopped"),
     ],
 )

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 import sqlite3
 import struct
 import sys
@@ -63,6 +64,15 @@ WARM_VENDORS = {"chatgpt", "codex"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
+
+
+# A finished task whose own last words are that it was not done.
+_GAVE_UP = re.compile(
+    r"(sorry,? )?((i|it) (was |am |is )?|the task (was |is )?)?"
+    r"(unable to|not able to|could ?n[o']t|could not|can ?not|can't|failed to|did not|didn't|not) "
+    r"(complete|finish|completed|finished|log ?in|sign in|continue|proceed|do (it|this|that))\b",
+    re.I,
+)
 
 
 class LiveStartError(ValueError):
@@ -1169,13 +1179,16 @@ class Session:
         task.updated schema stays as it is): how a finished task ended.
         "needs_input" when its last run ended on a question to the user (a
         say line, public #1164): the caller should bring the question back,
-        not read the task as done. "completed", "stopped", and None while it
-        is active or queued. state, notes and task_id are unchanged."""
+        not read the task as done. "stopped" also when its own last words are
+        that it could not finish: small models write that as a `done` line.
+        "completed", and None while it is active or queued. state, notes and task_id are unchanged."""
         d = self.describe(t)
         if d["state"] == "stopped":
             d["outcome"] = "stopped"
         elif d["state"] == "done":
             d["outcome"] = "needs_input" if t.id in self.asked else "completed"
+            if d["outcome"] == "completed" and d["notes"] and _GAVE_UP.match(d["notes"][-1]):
+                d["outcome"] = "stopped"
         else:
             d["outcome"] = None
         return d
