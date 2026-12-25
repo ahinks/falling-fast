@@ -31,6 +31,9 @@ MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this m
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
 MAX_TEXT = 200
 PROMPT_VALUE_CHARS = 60
+MAX_LINES_TEXT = 500  # of a field with several lines
+CLIPPED = (200, 500)  # where the clients stop reading a field (Windows and the extension, Linux)
+CUT = " (cut: more text follows, do not type over all of it)"
 MAX_PAGE_TEXT = 8000  # characters of a web page's text one turn may carry
 # help: the AX help text (tooltip); ancestor: the nearest named ancestor of an
 # element without a name of its own; dialog: the title and text of the dialog,
@@ -145,6 +148,17 @@ def _clean_text(v: Any) -> str | None:
     return " ".join(v.split())[:MAX_TEXT] or None
 
 
+def _own_lines(v: Any) -> str | None:
+    """A field's text with its line breaks, where it has any. Shown as one line,
+    a list of four things reads as one, and a model that types it back joins
+    them in the user's file. `value` stays one line: the safety gate reads it."""
+    if not isinstance(v, str) or not ("\n" in v or "\r" in v):
+        return None
+    lines = ["".join(_printable_chars(line)).rstrip() for line in v[:MAX_LINES_TEXT].splitlines()]
+    text = "\n".join(lines).strip("\n")
+    return text if "\n" in text else None
+
+
 def _int(v: Any) -> int | None:
     return v if type(v) is int and -(2**31) <= v < 2**31 else None
 
@@ -230,6 +244,15 @@ class ElementTable:
         name, value = element_name(el), el.get("value") or ""
         return (veil.mask(name), veil.value(el)) if self.hide else (name, value)
 
+    def _value_text(self, el: dict, value: str) -> str:
+        """What stands after `=`: with the text's own line breaks, and a word
+        where it does not end there."""
+        lines = el.get("lines") if value == el.get("value") else None  # not when something in it is hidden
+        if lines:
+            return quote(lines) + (CUT if el.get("cut") else "")
+        more = len(value) > PROMPT_VALUE_CHARS or el.get("cut")
+        return quote(value[:PROMPT_VALUE_CHARS]) + (CUT if more and el["role"] in TEXT_ROLES else "")
+
     def says_enough(self) -> bool:
         """The list alone can stand in for the screenshot: it is whole and
         nearly every control in it has a name. A canvas, a game or an app with
@@ -261,7 +284,7 @@ class ElementTable:
             if name:
                 line += " " + quote(name[:PROMPT_VALUE_CHARS])
             if value and value != name:
-                line += " = " + quote(value[:PROMPT_VALUE_CHARS])
+                line += " = " + self._value_text(el, value)
             if el.get("enabled") is False:
                 line += " (disabled)"
             if el.get("layer"):
@@ -318,6 +341,11 @@ def parse_table(data: dict) -> ElementTable:
             v = _clean_text(e.get(k))
             if v:
                 el[k] = v
+        if role in TEXT_ROLES and isinstance(raw := e.get("value"), str):
+            if lines := _own_lines(raw):
+                el["lines"] = lines
+            if len(raw) in CLIPPED or len(raw) > MAX_LINES_TEXT:
+                el["cut"] = True
         if e.get("enabled") is False:
             el["enabled"] = False
         if e.get("single_line") is True:

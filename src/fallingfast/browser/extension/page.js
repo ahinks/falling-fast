@@ -119,7 +119,9 @@
     }
     if (el.localName === "select") return clean([...el.selectedOptions].map((o) => o.label).join(", "), 80);
     if (role === "AXTab") return el.getAttribute("aria-selected") === "true" ? "selected" : "";
-    if (["AXTextField", "AXSearchField", "AXComboBox", "AXTextArea", "AXSlider", "AXColorWell"].includes(role))
+    // With its line breaks: a list typed back as one line would stay one.
+    if (role === "AXTextArea") return ((el.isContentEditable ? el.innerText : el.value) || "").trim().slice(0, 200);
+    if (["AXTextField", "AXSearchField", "AXComboBox", "AXSlider", "AXColorWell"].includes(role))
       return clean(el.isContentEditable ? el.innerText : el.value, 120);
     const open = el.getAttribute("aria-expanded"), down = el.getAttribute("aria-pressed");
     if (open === "true" || open === "false") return open === "true" ? "open" : "closed";

@@ -14,7 +14,7 @@ import pytest
 from fallingfast.brain.prompt import build_context, system_prompt
 from fallingfast.commands import Command, LineParser, Rejected, describe_command, element_name, element_role, parse_line
 from fallingfast.config import Config
-from fallingfast.elements import ElementStore, ElementTable, parse_table, typed_nowhere
+from fallingfast.elements import CUT, ElementStore, ElementTable, parse_table, typed_nowhere
 from fallingfast.providers.fake import FakeProvider
 from fallingfast.safety.gate import SafetyGate
 from fallingfast.server import Hub
@@ -604,3 +604,33 @@ def test_typing_after_a_tick_or_on_a_link_is_refused():
     assert not loose("press #5", 'type "2"', table(yes)), "no field to name"
     page = parse_table({**payload(FIELD, SEARCH), "page": {"url": "https://a.example"}})
     assert "takes no text" in typed_nowhere(None, parse_line('type #2 "x"', elements=page), page)
+
+
+def shown(value, role="field", **kw):
+    el = {"n": 1, "role": role, "title": "", "value": value, "x": 10, "y": 10, "w": 200, "h": 100, **kw}
+    data = {"table": "t", "frame_seq": 1, "frame": [400, 300], "elements": [el]}
+    t = parse_table(data)
+    return t.lines(picture=False)[0], t.get(1)
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n", "\r"])
+def test_a_field_shows_its_own_line_breaks(end):
+    line, el = shown(end.join(["pay rent", "buy milk", "", "fix the bike", ""]))
+    assert line == r'#1 field = "pay rent\nbuy milk\n\nfix the bike"'
+    # Typed back as it stands, it is the same text.
+    typed = parse_line("type " + line.split(" = ")[1])
+    assert typed.args["text"] == "pay rent\nbuy milk\n\nfix the bike"
+    assert el["value"] == "pay rent buy milk fix the bike"  # what the gate reads
+
+
+def test_a_text_that_does_not_end_there_says_so():
+    for value in ("word " * 40, "a line\n" * 90, ("a line\n" * 40)[:200], "x" * 61):
+        assert shown(value)[0].endswith(CUT), value[:20]
+    assert shown("a line\n" * 40)[0].count(r"\n") == 39 and CUT not in shown("a line\n" * 40)[0]
+    assert shown("x" * 60)[0] == '#1 field = "' + "x" * 60 + '"'
+    assert CUT not in shown("x" * 90, role="button")[0]
+
+
+def test_a_secret_in_a_text_of_several_lines_stays_hidden():
+    line, _ = shown("note\nsk-abcdefgh1234567890abcdef\nend")
+    assert "abcdefgh" not in line and "[hidden]" in line
