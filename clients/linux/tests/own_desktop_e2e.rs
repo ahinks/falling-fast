@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, AxAction, Backends, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Backends, Input, NOT_OFFERED};
 use fallingfast_client_core::plan::PlannedEvent;
 use fallingfast_client_core::privacy::{CaptureScope, element_table, plan_capture};
 use fallingfast_client_core::protocol::Mode;
@@ -101,14 +101,15 @@ fn an_app_runs_where_the_user_does_not() {
     });
     assert!(!serde_json::to_string(&table).unwrap().contains("hunter2"));
     let el = |t: &str| table.iter().find(|e| e.title.as_deref() == Some(t)).unwrap().clone();
-    assert_eq!(ax.act(app, &el("Press me"), &AxAction::Press), Ok("ax-press"));
-    wait_for("the press", || state(&status)["pressed"] == 1);
+    // GTK 3 may fall silent when pressed this way: that is left to the pointer.
+    let left = ax.act(app, &el("Press me"), &AxAction::Press).unwrap_err();
+    assert!(left.starts_with(NOT_OFFERED), "{left}");
 
     // A pointer and a keyboard of its own.
     let button = el("Press me");
     let (bx, by) = ((button.x + button.w / 2) as f64, (button.y + button.h / 2) as f64);
     assert_eq!(input.post(&click(bx, by), Mode::Background, None), Ok("hid-events"));
-    wait_for("the click", || state(&status)["pressed"] == 2);
+    wait_for("the click", || state(&status)["pressed"] == 1);
     let field = el("Name");
     input
         .post(

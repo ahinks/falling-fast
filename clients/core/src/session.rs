@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends};
-use crate::lines::{self, Ink, Line};
+use crate::backend::{AxAction, Backends, NOT_OFFERED};
+use crate::lines::{self, Button, Ink, Line};
 use crate::media::{self, MediaKind};
 use crate::owner;
 use crate::plan::{self, Mapping};
@@ -1128,8 +1128,49 @@ impl<T: Transport> Client<T> {
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }
-        let via = self.b.ax.act(target, &current, &action)?;
+        let via = match self.b.ax.act(target, &current, &action) {
+            // Its own desktop has a pointer that is in nobody's way. Many
+            // controls take only that: files in a list, fields in GTK 4.
+            Err(e)
+                if self.own_desktop()
+                    && e.starts_with(NOT_OFFERED)
+                    && matches!(action, AxAction::Press | AxAction::Focus) =>
+            {
+                if c.ax_only {
+                    return Err("ax_focus_failed".into());
+                }
+                self.click_element(target, &current, &m, &tree)?.ok_or(e)?
+            }
+            done => done?,
+        };
         Ok(json!({ "via": via, "element": read_back }))
+    }
+
+    /// Click an element's middle. None where it is not certain that the click
+    /// would land on it: the safety gate approved this element by its name.
+    fn click_element(
+        &mut self,
+        target: TargetBinding,
+        el: &AxElement,
+        m: &Mapping,
+        tree: &[privacy::AxNode],
+    ) -> Result<Option<&'static str>, String> {
+        let [x, y] = [el.x + el.w / 2, el.y + el.h / 2];
+        let (gx, gy) = m.to_global(x, y)?;
+        let Some(top) = self.b.ax.window_at(gx, gy).filter(|t| t.pid == target.pid) else {
+            return Ok(None);
+        };
+        if !privacy::takes_click(tree, el, [x, y], &top, m.to_frame(top.rect)) {
+            return Ok(None);
+        }
+        let click = Line::Click {
+            x,
+            y,
+            button: Button::Left,
+            count: 1,
+        };
+        let events = plan::plan(&click, m)?;
+        self.post(&events, Some(target)).map(Some)
     }
 
     /// Feed one user input event from the OS monitor. Esc twice stops the

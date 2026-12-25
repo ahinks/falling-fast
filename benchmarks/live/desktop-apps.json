@@ -1,0 +1,869 @@
+{
+ "what": "No model decides here: the lines are written beforehand. This measures the hands and the eyes.",
+ "date": "2026-12-25",
+ "system": "Ubuntu 26.04 LTS",
+ "versions": {
+  "xvfb": "21.1.22",
+  "openbox": "3.6.1",
+  "at-spi2-core": "2.60.4",
+  "libgtk-4-1": "4.22.4+ds",
+  "libgtk-3-0t64": "3.24.52",
+  "libqt6core6t64": "6.10.2+dfsg"
+ },
+ "rounds": 3,
+ "apps": [
+  {
+   "app": "kcalc",
+   "version": "25.12.3",
+   "toolkit": "Qt 6",
+   "request": "Work out 12 times 34 plus 5 in KCalc.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    1.6,
+    1.4,
+    1.5
+   ],
+   "controls": [
+    28,
+    28,
+    28
+   ],
+   "landed": {
+    "without_mouse": 24
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "gnome-calculator",
+   "version": "50.0",
+   "toolkit": "GTK 4",
+   "request": "Work out 12 times 34 plus 5 in Calculator.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    2.7,
+    2.6,
+    2.6
+   ],
+   "controls": [
+    34,
+    34,
+    34
+   ],
+   "landed": {
+    "without_mouse": 24
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "kate",
+   "version": "25.12.3",
+   "toolkit": "Qt 6",
+   "request": "Write a list in Kate and save it.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    1.8,
+    1.5,
+    1.8
+   ],
+   "controls": [
+    40,
+    40,
+    40
+   ],
+   "landed": {
+    "without_mouse": 9,
+    "mouse": 3,
+    "keyboard": 12
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "gnome-text-editor",
+   "version": "50.1",
+   "toolkit": "GTK 4",
+   "request": "Write a list in Text Editor and save it.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    2.7,
+    2.5,
+    3.0
+   ],
+   "controls": [
+    9,
+    9,
+    9
+   ],
+   "landed": {
+    "mouse": 6,
+    "keyboard": 12,
+    "without_mouse": 3
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "mousepad",
+   "version": "0.7.0",
+   "toolkit": "GTK 3",
+   "request": "Write a list in Mousepad and save it.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    1.0,
+    1.0,
+    0.9
+   ],
+   "controls": [
+    8,
+    8,
+    8
+   ],
+   "landed": {
+    "without_mouse": 6,
+    "keyboard": 9,
+    "mouse": 9
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "dolphin",
+   "version": "25.12.3",
+   "toolkit": "Qt 6",
+   "request": "Make a folder Trips in Documents with Dolphin.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    1.4,
+    1.5,
+    1.6
+   ],
+   "controls": [
+    22,
+    22,
+    22
+   ],
+   "landed": {
+    "mouse": 3,
+    "keyboard": 9,
+    "without_mouse": 6
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "thunar",
+   "version": "4.20.7",
+   "toolkit": "GTK 3",
+   "request": "Make a folder Trips with Thunar.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    2.0,
+    2.2,
+    2.1
+   ],
+   "controls": [
+    31,
+    31,
+    31
+   ],
+   "landed": {
+    "mouse": 9,
+    "without_mouse": 3,
+    "keyboard": 6
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "libreoffice-calc",
+   "version": "26.2.7.3",
+   "toolkit": "LibreOffice's own, in GTK 3",
+   "request": "Add 12 and 30 in a new spreadsheet and save it.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    4.5,
+    4.5,
+    5.1
+   ],
+   "controls": [
+    93,
+    93,
+    93
+   ],
+   "landed": {
+    "keyboard": 27,
+    "mouse": 9,
+    "without_mouse": 3
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "gnome-tweaks",
+   "version": "49.0",
+   "toolkit": "GTK 4 with libadwaita",
+   "request": "Stop new windows from opening in the middle, in Tweaks.",
+   "passed": 3,
+   "rounds": 3,
+   "open_s": [
+    2.2,
+    2.2,
+    2.6
+   ],
+   "controls": [
+    16,
+    16,
+    16
+   ],
+   "landed": {
+    "mouse": 3,
+    "without_mouse": 3
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  },
+  {
+   "app": "loupe",
+   "version": "50.0",
+   "toolkit": "GTK 4 with libadwaita",
+   "request": "Open the picture garden.png in Image Viewer.",
+   "passed": 2,
+   "rounds": 3,
+   "open_s": [
+    2.1,
+    1.8,
+    1.9
+   ],
+   "controls": [
+    11,
+    11,
+    11
+   ],
+   "landed": {
+    "without_mouse": 8,
+    "keyboard": 3,
+    "mouse": 2
+   },
+   "user_desktop_unchanged": true,
+   "left_running": 0
+  }
+ ],
+ "runs": [
+  {
+   "round": 1,
+   "app": "kcalc",
+   "passed": true,
+   "found": "413",
+   "open_s": 1.6,
+   "controls": 28,
+   "landed": {
+    "without_mouse": 8
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 8.3,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "gnome-calculator",
+   "passed": true,
+   "found": "413",
+   "open_s": 2.7,
+   "controls": 34,
+   "landed": {
+    "without_mouse": 8
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 11.9,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "kate",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 1.8,
+   "controls": 40,
+   "landed": {
+    "without_mouse": 3,
+    "mouse": 1,
+    "keyboard": 4
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 11.5,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "gnome-text-editor",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 2.7,
+   "controls": 9,
+   "landed": {
+    "mouse": 2,
+    "keyboard": 4,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 11.5,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "mousepad",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 1.0,
+   "controls": 8,
+   "landed": {
+    "without_mouse": 2,
+    "keyboard": 3,
+    "mouse": 3
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 9.2,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "dolphin",
+   "passed": true,
+   "found": "Documents/Trips",
+   "open_s": 1.4,
+   "controls": 22,
+   "landed": {
+    "mouse": 1,
+    "keyboard": 3,
+    "without_mouse": 2
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 7.6,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "thunar",
+   "passed": true,
+   "found": "Trips",
+   "open_s": 2.0,
+   "controls": 31,
+   "landed": {
+    "mouse": 3,
+    "without_mouse": 1,
+    "keyboard": 2
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 9.3,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "libreoffice-calc",
+   "passed": true,
+   "found": [
+    "12",
+    "30",
+    "42"
+   ],
+   "open_s": 4.5,
+   "controls": 93,
+   "landed": {
+    "keyboard": 9,
+    "mouse": 3,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 40.1,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "gnome-tweaks",
+   "passed": true,
+   "found": "false",
+   "open_s": 2.2,
+   "controls": 16,
+   "landed": {
+    "mouse": 1,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 7.1,
+   "left_running": []
+  },
+  {
+   "round": 1,
+   "app": "loupe",
+   "passed": true,
+   "found": "garden.png",
+   "open_s": 2.1,
+   "controls": 11,
+   "landed": {
+    "without_mouse": 3,
+    "keyboard": 1,
+    "mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 12.9,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "kcalc",
+   "passed": true,
+   "found": "413",
+   "open_s": 1.4,
+   "controls": 28,
+   "landed": {
+    "without_mouse": 8
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 7.5,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "gnome-calculator",
+   "passed": true,
+   "found": "413",
+   "open_s": 2.6,
+   "controls": 34,
+   "landed": {
+    "without_mouse": 8
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 12.9,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "kate",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 1.5,
+   "controls": 40,
+   "landed": {
+    "without_mouse": 3,
+    "mouse": 1,
+    "keyboard": 4
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 12.0,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "gnome-text-editor",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 2.5,
+   "controls": 9,
+   "landed": {
+    "mouse": 2,
+    "keyboard": 4,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 11.9,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "mousepad",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 1.0,
+   "controls": 8,
+   "landed": {
+    "without_mouse": 2,
+    "keyboard": 3,
+    "mouse": 3
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 11.4,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "dolphin",
+   "passed": true,
+   "found": "Documents/Trips",
+   "open_s": 1.5,
+   "controls": 22,
+   "landed": {
+    "mouse": 1,
+    "keyboard": 3,
+    "without_mouse": 2
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 7.5,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "thunar",
+   "passed": true,
+   "found": "Trips",
+   "open_s": 2.2,
+   "controls": 31,
+   "landed": {
+    "mouse": 3,
+    "without_mouse": 1,
+    "keyboard": 2
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 9.0,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "libreoffice-calc",
+   "passed": true,
+   "found": [
+    "12",
+    "30",
+    "42"
+   ],
+   "open_s": 4.5,
+   "controls": 93,
+   "landed": {
+    "keyboard": 9,
+    "mouse": 3,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 40.7,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "gnome-tweaks",
+   "passed": true,
+   "found": "false",
+   "open_s": 2.2,
+   "controls": 16,
+   "landed": {
+    "mouse": 1,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 8.3,
+   "left_running": []
+  },
+  {
+   "round": 2,
+   "app": "loupe",
+   "passed": true,
+   "found": "garden.png",
+   "open_s": 1.8,
+   "controls": 11,
+   "landed": {
+    "without_mouse": 3,
+    "keyboard": 1,
+    "mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 12.1,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "kcalc",
+   "passed": true,
+   "found": "413",
+   "open_s": 1.5,
+   "controls": 28,
+   "landed": {
+    "without_mouse": 8
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 7.8,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "gnome-calculator",
+   "passed": true,
+   "found": "413",
+   "open_s": 2.6,
+   "controls": 34,
+   "landed": {
+    "without_mouse": 8
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 12.0,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "kate",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 1.8,
+   "controls": 40,
+   "landed": {
+    "without_mouse": 3,
+    "mouse": 1,
+    "keyboard": 4
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 11.8,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "gnome-text-editor",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 3.0,
+   "controls": 9,
+   "landed": {
+    "mouse": 2,
+    "keyboard": 4,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 12.4,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "mousepad",
+   "passed": true,
+   "found": "eggs and milk",
+   "open_s": 0.9,
+   "controls": 8,
+   "landed": {
+    "without_mouse": 2,
+    "keyboard": 3,
+    "mouse": 3
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 9.5,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "dolphin",
+   "passed": true,
+   "found": "Documents/Trips",
+   "open_s": 1.6,
+   "controls": 22,
+   "landed": {
+    "mouse": 1,
+    "keyboard": 3,
+    "without_mouse": 2
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 7.8,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "thunar",
+   "passed": true,
+   "found": "Trips",
+   "open_s": 2.1,
+   "controls": 31,
+   "landed": {
+    "mouse": 3,
+    "without_mouse": 1,
+    "keyboard": 2
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 8.9,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "libreoffice-calc",
+   "passed": true,
+   "found": [
+    "12",
+    "30",
+    "42"
+   ],
+   "open_s": 5.1,
+   "controls": 93,
+   "landed": {
+    "keyboard": 9,
+    "mouse": 3,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 43.7,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "gnome-tweaks",
+   "passed": true,
+   "found": "false",
+   "open_s": 2.6,
+   "controls": 16,
+   "landed": {
+    "mouse": 1,
+    "without_mouse": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 8.2,
+   "left_running": []
+  },
+  {
+   "round": 3,
+   "app": "loupe",
+   "passed": false,
+   "found": [
+    "Image Viewer",
+    "Home",
+    "Desktop",
+    "Name",
+    "Size",
+    "Type",
+    "Modified",
+    "Other Locations"
+   ],
+   "open_s": 1.9,
+   "controls": 11,
+   "stuck": "step 4: <cell:garden.png> is not listed",
+   "landed": {
+    "without_mouse": 2,
+    "keyboard": 1
+   },
+   "user_desktop_unchanged": {
+    "pointer": true,
+    "focus": true,
+    "windows": true
+   },
+   "seconds": 23.8,
+   "left_running": []
+  }
+ ]
+}

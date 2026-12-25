@@ -439,8 +439,10 @@ def build_context(
     app_notes: tuple[str, list[str]] | None = None,
     page: list[str] | None = None,
     picture: bool = True,
+    blind: bool = False,
 ) -> str:
-    """page: the web page as text (Page.lines). picture: the screenshot goes along."""
+    """page: the web page as text (Page.lines). picture: the screenshot goes along.
+    blind: the model takes none."""
     d = frame.display
     grid = space == "norm1000"
     lines = [f"{'User asks' if guide else 'Task'}: {task}"]
@@ -467,7 +469,10 @@ def build_context(
     screen += f", captured at t={frame.t:.2f}s"
     if not picture:
         whole = "0 0 1000 1000" if grid else f"0 0 {frame.width} {frame.height}"
-        screen = f"No screenshot this turn ({'page' if page else 'app'} view {frame.width}x{frame.height} px). To see it: inspect {whole}"
+        view = f"({'page' if page else 'app'} view {frame.width}x{frame.height} px)"
+        screen = f"No screenshot this turn {view}. To see it: inspect {whole}"
+    if blind:
+        screen = f"No screenshots: you get text only {view}. Work from the text and the controls below"
     if grid:
         screen += "; write every X Y on the 0-1000 grid"
     lines.append(screen)

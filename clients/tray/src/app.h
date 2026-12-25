@@ -21,6 +21,9 @@ void copyToClipboard(const QString& text, int clearAfterMs);
 // it only while one of its windows has the keyboard.
 QString clipboardText();
 
+// The person's Documents folder, or empty.
+QString documentsFolder();
+
 // How far right the pointer is, over all screens; NaN where an app is not
 // told (Wayland).
 double pointerX();

@@ -53,7 +53,14 @@ fn main() -> Result<(), String> {
         }
     }
     for r in &c.results {
-        println!("{} ok={} {}", r.cmd_id, r.ok, r.error.as_deref().unwrap_or_default());
+        // How it was done: `ax-press` on the element itself, `hid-events` with the pointer or keys there.
+        let via = r.observed.as_ref().and_then(|o| o["via"].as_str()).unwrap_or("-");
+        println!(
+            "{} ok={} via={via} {}",
+            r.cmd_id,
+            r.ok,
+            r.error.as_deref().unwrap_or_default()
+        );
     }
     for said in &c.said {
         println!("say: {said}");

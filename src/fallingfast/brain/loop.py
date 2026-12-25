@@ -42,8 +42,9 @@ from ..commands import (
 )
 from ..decide import base as dq
 from ..decide.base import Decider
+from ..elements import TEXT_ROLES, typed_nowhere
 from ..open_links import SCHEME
-from ..providers.base import Message, Provider, blip_delay, next_step, no_text, unreadable_reply
+from ..providers.base import Message, Provider, blip_delay, next_step, no_text, takes_no_pictures, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
     AX_FOCUS_FAILED,
@@ -120,11 +121,6 @@ BACKGROUND_OPENED = (
     "may still show another app in front: that is expected. Keys and typing now go to it. Do not open it "
     "again to bring it forward; carry on with the task, or write done if opening it was the task."
 )
-
-# Roles that keep keyboard focus once clicked or pressed (Return there
-# submits the field's form or does nothing; it presses no button).
-# "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
-TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
 
 
 def moves_focus(cmd: Command) -> bool:
@@ -1647,6 +1643,7 @@ class Brain:
                 self.feedback.append(BACKGROUND_OPENED.format(line=cmd.as_written))
         if res.found is not None:
             place, places = res.found
+            timing.extra["found"] = True
             more = "; the same line again goes to the next" if place < places else ""
             self.feedback.append(f"{cmd.as_written}: place {place} of {places}{more}")
         if res.error:
@@ -1815,6 +1812,9 @@ class Brain:
 
     def _inspect(self, cmd: Command, frame: Frame) -> None:
         """Crop the region from the newest frame for the next turn, plus AX info."""
+        if not getattr(self.provider, "supports_images", True):
+            self.feedback.append("inspect failed: you get text only")
+            return
         a = cmd.args
         left, top = max(0, a["x"]), max(0, a["y"])
         right, bottom = min(frame.width, a["x"] + a["w"]), min(frame.height, a["y"] + a["h"])
@@ -1931,9 +1931,16 @@ class Brain:
             picture = wanted or not (self.cfg.text_first and table is not None and table.says_enough())
             if picture and not wanted and self.cfg.own_desktop and not table and _one_colour(frame):
                 picture = False
-                self.feedback.append("Your desktop is empty: open an app first.")
+                self.feedback.append(
+                    "The app shows nothing yet: wait 1000."
+                    if self._just_opened()
+                    else "Your desktop is empty: open an app first."
+                )
         self._look = False
-        marked = self._marked_part(frame)
+        blind = not getattr(self.provider, "supports_images", True)
+        if blind:
+            picture, self.extra_images, self._pointed = False, [], []
+        marked = None if blind else self._marked_part(frame)
         self._part_only = marked is not None
         if marked is not None:
             picture = False
@@ -1975,6 +1982,7 @@ class Brain:
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
             page=page.lines(table.hide) if page else None,
             picture=picture,
+            blind=blind,
         )
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
@@ -2027,27 +2035,33 @@ class Brain:
         n_cmds = 0
         watchers: list[asyncio.Task] = []
 
-        missed = False  # a point line that did not do its part: what was written after it counted on it
+        # Why the lines left are not run: a point line did not do its part (what
+        # was written after it counted on it), or a place was found.
+        missed = found = ""
 
         async def dispatcher() -> None:
-            nonlocal missed
+            nonlocal missed, found
             while True:
                 item = await queue.get()
                 if item is None:
                     return
                 cmd, timing, assessment, plan = item
+                if found and cmd.verb == "find" and cmd.args["text"] != found:
+                    # The next one would scroll away from what this one found.
+                    missed = "place found"
                 if missed:
                     if assessment is not None:
                         assessment.cancel()
-                    self.print(f"skipped after a point that did not finish: {cmd.raw}")
-                    self._log("after_point", turn=turn, raw=cmd.raw)
+                    self.print(f"skipped after a {missed}: {cmd.raw}")
+                    self._log("after_skip", turn=turn, raw=cmd.raw)
                     skipped.append(cmd.raw)
                     continue
                 if self._hold is not None:
                     await self._hold.wait()  # an overlapped step_done may still end the task
                 await self._dispatch(cmd, timing, frame, assessment, plan)
-                if cmd.verb == "point" and not self.cfg.guide:
-                    missed = bool(timing.extra.get("error"))
+                found = cmd.args["text"] if timing.extra.get("found") else ""
+                if cmd.verb == "point" and not self.cfg.guide and timing.extra.get("error"):
+                    missed = "point line"
                 if self.killswitch.stopped or timing.extra.get("skipped"):
                     continue  # the lines left in the queue are skipped as interrupted
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
@@ -2093,9 +2107,10 @@ class Brain:
         # skipped like lines after `done`; the turn goes on.
         rejected = False
         skipped: list[str] = []
+        before: Command | None = None
 
         def handle(parsed: list, now: float, ls: float | None) -> None:
-            nonlocal n_cmds, done_queued, rejected
+            nonlocal n_cmds, done_queued, rejected, before
             pt = getattr(self.provider, "timing", None)
             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
             for p in parsed:
@@ -2109,12 +2124,15 @@ class Brain:
                     self._log("after_rejected", turn=turn, raw=p.raw)
                     skipped.append(p.raw)
                     continue
+                if isinstance(p, Command) and (why := typed_nowhere(before, p, table)):
+                    p = Rejected(p.raw, why)
                 if isinstance(p, Rejected):
                     self.print(f"rejected: {p.raw!r} ({p.reason})")
                     self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
                     self._log("rejected", raw=p.raw, reason=p.reason)
                     rejected = True
                     continue
+                before = p
                 n_cmds += 1
                 self._turn_commands = n_cmds  # a line went to the dispatcher: this turn is never planned again
                 t = ActionTiming(
@@ -2240,7 +2258,7 @@ class Brain:
         if skipped:
             shown = "; ".join(repr(raw[:80]) for raw in skipped[:5]) + ("; ..." if len(skipped) > 5 else "")
             self.feedback.append(
-                f"The {len(skipped)} line(s) after the {'point line' if missed else 'rejected line'} did not run: {shown}. "
+                f"The {len(skipped)} line(s) after the {missed or 'rejected line'} did not run: {shown}. "
                 "Look at the new screenshot and plan from there."
             )
         if n_cmds == 0 and not cut and not skipped:
@@ -2801,6 +2819,15 @@ class Brain:
                     )
                     turn -= 1  # the same turn again
                     continue
+                if self._model_failed and self._turn_commands == 0 and takes_no_pictures(exc):
+                    if getattr(self.provider, "supports_images", False):
+                        # The same turn again, from the text, and so for the rest of the task.
+                        self.provider.supports_images = False
+                        self.print("this model takes no pictures: it gets the text only")
+                        self._log("no_pictures", turn=turn)
+                        self.feedback = feedback_before
+                        turn -= 1
+                        continue
                 wait = blip_delay(exc) if self._model_failed else None
                 if wait is not None and not blip_retried and self._turn_commands == 0 and not self.killswitch.stopped:
                     # A model blip (busy, a 5xx, a timeout, a dropped stream)

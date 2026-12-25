@@ -234,6 +234,7 @@ fn start(
     if backends == Backends::Real {
         assistants.set_open(Box::new(platform::open));
         assistants.set_clip(crate::app::clip);
+        assistants.set_documents(crate::app::documents().into());
     }
     let link = Arc::new(Link::default());
     let keeper = Keeper::start(brain, settings, link.clone(), move || wake());

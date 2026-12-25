@@ -11,7 +11,7 @@ members = ["protocol", "core", "windows", "linux", "brain/pycompat", "brain/gate
 exclude = ["tray"]
 
 [workspace.package]
-version = "0.3.0"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"

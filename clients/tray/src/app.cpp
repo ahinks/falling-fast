@@ -1,5 +1,6 @@
 #include "fallingfast-tray/src/app.h"
 
+#include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QCursor>
@@ -45,6 +46,11 @@ double pointerX()
     return std::numeric_limits<double>::quiet_NaN();
   }
   return QCursor::pos().x();
+}
+
+QString documentsFolder()
+{
+  return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 }
 
 QString clipboardText()

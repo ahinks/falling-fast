@@ -261,6 +261,7 @@ Window {
         onStopRequested: aid => backend.stop(aid)
         onCloseRequested: aid => backend.close(aid)
         onOfferAnswered: (aid, keep) => backend.keep(aid, keep)
+        onAnswerKept: (aid, save) => backend.keepAnswer(aid, save)
         onCardHovered: (aid, hovered) => backend.hover(aid, hovered)
         onSettingsRequested: settingsWindow.open()
         onTalkPressed: desktop.talkPressed()
@@ -378,6 +379,7 @@ Window {
                 onLinkRequested: url => Qt.openUrlExternally(url)
                 onSkillRequested: backend.addSkill()
                 onBrowserSetupRequested: backend.browserSetup()
+                onSetupCheckRequested: backend.checkSetup()
                 onCloseRequested: settingsWindow.hide()
                 onMoveRequested: settingsWindow.startSystemMove()
             }

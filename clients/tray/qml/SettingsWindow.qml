@@ -32,6 +32,7 @@ Item {
     signal linkRequested(string url)
     signal skillRequested
     signal browserSetupRequested
+    signal setupCheckRequested
     // What it learned: `what` is "on", "auto", "name" or "remove"; `id` is
     // empty for all of it.
     signal learnedEdited(string id, string what, string value)
@@ -77,10 +78,23 @@ Item {
         settings.closeRequested();
     }
 
+    // Scrolls to a section, as a row of "Is it ready?" names it.
+    function show(section: string) {
+        const heading = {
+            "models": modelsHeading,
+            "engines": enginesHeading,
+            "browser": browserHeading,
+            "ais": aisHeading
+        }[section];
+        if (heading)
+            scroll.contentY = Math.max(0, Math.min(column.y + heading.y - 12, scroll.contentHeight - scroll.height));
+    }
+
     Keys.onEscapePressed: settings.close()
 
     Flickable {
         id: scroll
+        objectName: "settingsScroll"
         anchors.fill: parent
         anchors.margins: 1
         contentWidth: width
@@ -134,8 +148,26 @@ Item {
                 wrapMode: Text.WordWrap
             }
 
+            // ---------------------------------------------------------- Is it ready
+            Heading {
+                text: "Is it ready?"
+            }
+
+            SetupCheck {
+                objectName: "setupCheck"
+                Layout.fillWidth: true
+                theme: settings.theme
+                setup: settings.view.setup || ({})
+                onCheckRequested: {
+                    settings.commit();
+                    settings.setupCheckRequested();
+                }
+                onShowRequested: section => settings.show(section)
+            }
+
             // ---------------------------------------------------------- Models
             Heading {
+                id: modelsHeading
                 text: "Models"
             }
 
@@ -507,6 +539,7 @@ Item {
 
             // ---------------------------------------------------------- Local engines
             Heading {
+                id: enginesHeading
                 text: "Local engines"
             }
 
@@ -523,6 +556,7 @@ Item {
 
             // ---------------------------------------------------------- Browser
             Heading {
+                id: browserHeading
                 text: "Browser"
             }
 
@@ -538,6 +572,7 @@ Item {
 
             // ---------------------------------------------------------- Other AIs
             Heading {
+                id: aisHeading
                 text: "Other AIs"
             }
 

@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Capture, Frame};
+use fallingfast_client_core::backend::{Capture, Frame, TopWindow};
 use fallingfast_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::DisplayInfo;
 use zbus::blocking::Connection;
@@ -248,6 +248,24 @@ impl Seat {
     /// The windows and the popups.
     fn all(&self) -> Vec<Window> {
         lock(&self.windows).clone().unwrap_or_default()
+    }
+
+    /// The windows at a point, topmost first: the script reports them in
+    /// KWin's order, the lowest first.
+    pub fn at(&self, x: i32, y: i32) -> Vec<TopWindow> {
+        let holds = |w: &Window| {
+            let [left, top, width, height] = w.rect;
+            (left..left + width).contains(&x) && (top..top + height).contains(&y)
+        };
+        let all = self.all().into_iter().rev().filter(holds);
+        all.map(|w| TopWindow {
+            pid: w.pid,
+            title: w.caption,
+            rect: w.rect.map(f64::from),
+            popup: w.popup,
+            ..Default::default()
+        })
+        .collect()
     }
 
     /// The window that has the keyboard.
@@ -558,6 +576,10 @@ impl<S: Source> Source for Placed<S> {
 
     fn do_action(&mut self, obj: &ObjRef, preferred: &[&str]) -> Result<(), String> {
         self.inner.do_action(obj, preferred)
+    }
+
+    fn stalls(&mut self, obj: &ObjRef) -> bool {
+        self.inner.stalls(obj)
     }
 
     fn grab_focus(&mut self, obj: &ObjRef) -> Result<(), String> {

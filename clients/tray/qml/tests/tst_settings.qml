@@ -185,6 +185,12 @@ Item {
     }
 
     SignalSpy {
+        id: checkAsked
+        target: window
+        signalName: "setupCheckRequested"
+    }
+
+    SignalSpy {
         id: skillAsked
         target: window
         signalName: "skillRequested"
@@ -193,6 +199,15 @@ Item {
         id: link
         target: window
         signalName: "linkRequested"
+    }
+
+    Component {
+        id: shortWindow
+
+        SettingsWindow {
+            width: 560
+            height: 500
+        }
     }
 
     Component {
@@ -594,6 +609,53 @@ Item {
             compare(child("mcpUrl").text, "http://127.0.0.1:8766/mcp");
             mouseClick(child("copyHeader"));
             compare(copied.signalArguments[3][0], "mcp-header");
+        }
+
+        function test_what_is_missing_is_at_the_top_and_leads_to_its_section() {
+            const view = root.sample();
+            view.setup = {
+                working: false,
+                error: "",
+                rows: [
+                    {
+                        id: "model",
+                        title: "Model",
+                        state: "todo",
+                        text: "OpenRouter needs its key.",
+                        go: "models"
+                    },
+                    {
+                        id: "browser",
+                        title: "Browser",
+                        state: "ready",
+                        text: "Connected.",
+                        go: ""
+                    }
+                ]
+            };
+            show(view);
+            verify(child("setupShow-model").visible);
+            verify(!child("setupShow-browser").visible);
+            child("setupShow-model").clicked();
+            child("checkSetup").clicked();
+            compare(checkAsked.count, 1);
+            view.setup.working = true;
+            view.setup.error = "The check did not run.";
+            show(view);
+            verify(!child("checkSetup").enabled);
+            verify(child("setupError").visible);
+        }
+
+        function test_a_section_is_scrolled_to() {
+            const low = shortWindow.createObject(root, {
+                view: root.sample()
+            });
+            const scroll = findChild(low, "settingsScroll");
+            compare(scroll.contentY, 0);
+            low.show("browser");
+            verify(scroll.contentY > 100);
+            verify(scroll.contentY <= scroll.contentHeight - scroll.height);
+            low.destroy();
         }
 
         function test_the_browser_is_set_up_here() {

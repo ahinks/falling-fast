@@ -16,6 +16,7 @@ use fallingfast_client_core::fakes::{FIXTURE_JPEG, FIXTURE_SIZE, FakeAccessibili
 use fallingfast_client_core::privacy::{CapturePlan, CaptureScope, ProcessProbe, TargetBinding, WindowInfo};
 use fallingfast_client_core::protocol::{DisplayInfo, Mode};
 use fallingfast_client_core::safety::ConfirmPolicy;
+use fallingfast_tray::answers::Keep;
 use fallingfast_tray::assistant::{AssistantHandle, leased_backends};
 use fallingfast_tray::brain::BrainSupervisor;
 use fallingfast_tray::capture::SharedCapture;
@@ -171,6 +172,9 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                 let active = json!({"task_id": task, "state": "active", "title": title});
                 let done = json!({"task_id": task, "state": "done", "title": title});
                 send(&mut ws, "task.updated", active).and_then(|()| {
+                    if let Some(words) = title.strip_prefix("tell ") {
+                        send(&mut ws, "say", json!({"text": words}))?;
+                    }
                     if title.starts_with("teach") || title.starts_with("again") {
                         let learned = if title.starts_with("teach") {
                             json!({"state": "offer", "steps": 2, "ends": "", "plan": ["Press \"A\"", "Press \"B\""]})
@@ -179,7 +183,7 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                         };
                         let done = json!({"task_id": task, "state": "done", "title": title, "learned": learned});
                         send(&mut ws, "task.updated", done)
-                    } else if title.starts_with("finish") || title == "open Kate" {
+                    } else if title.starts_with("finish") || title.starts_with("tell ") || title == "open Kate" {
                         send(&mut ws, "task.updated", done)
                     } else if title.starts_with("schedule") {
                         // Listed, then due while the task that asked still runs.
@@ -1029,6 +1033,67 @@ fn jobs_on_copied_text_need_no_brain_and_stay_here() {
     assert_eq!(h.ui.refusal(), Some("The sum of 2 numbers is 1,234.5. It is copied."));
     assert_eq!(*CLIP.lock().unwrap(), "1234.5");
     assert_eq!(brain.requests().len(), 1, "nothing went to the brain");
+}
+
+#[test]
+fn a_long_answer_stays_on_the_card_and_can_be_copied_and_saved() {
+    static CLIP: Mutex<String> = Mutex::new(String::new());
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::Background);
+    let documents = std::env::temp_dir().join(format!("fallingfast-ui-answers-{}", std::process::id()));
+    h.ui.set_documents(documents.clone());
+    h.ui.set_clip(|put| {
+        if let Some(text) = put {
+            *CLIP.lock().unwrap() = text;
+        }
+        String::new()
+    });
+    let id = AssistantId(0);
+    h.submit("tell short");
+    h.until("done", |c| c[0].status == "Done");
+    let card = h.ui.cards().remove(0);
+    assert_eq!(
+        (card.detail.as_str(), card.answer.as_str()),
+        ("short", ""),
+        "one line holds it"
+    );
+
+    let long = "The 9:05 to Lisbon is the cheapest at 24 euros and takes 2 hours 50 minutes.";
+    h.submit(&format!("tell {long}"));
+    h.until("the whole answer", |c| c[0].status == "Done" && c[0].answer == long);
+    assert_eq!(h.ui.cards()[0].detail, "", "not twice");
+    h.ui.keep_answer(id, Keep::Copy);
+    assert_eq!(*CLIP.lock().unwrap(), long);
+    assert_eq!(h.ui.cards()[0].saved, "Copied.");
+
+    let asked = brain.requests().len();
+    h.submit("Save the answer to a file.");
+    assert_eq!(h.ui.refusal(), Some("Saved in Documents, in the folder Falling Fast."));
+    assert!(h.ui.cards()[0].saved.starts_with("Saved as "));
+    assert_eq!(brain.requests().len(), asked, "nothing went to the brain");
+    let files: Vec<_> = std::fs::read_dir(documents.join("Falling Fast"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(files.len(), 1);
+    assert!(
+        std::fs::read_to_string(files[0].path())
+            .unwrap()
+            .ends_with(&format!("\n\n{long}\n"))
+    );
+    std::fs::remove_dir_all(&documents).unwrap();
+
+    h.submit("finish one");
+    h.until("the next task", |c| c[0].status == "Done" && c[0].title == "finish one");
+    assert_eq!(
+        h.ui.cards()[0].answer,
+        "",
+        "an old answer does not stand under a new task"
+    );
+    h.submit("save the answer");
+    h.until("no answer: a request like any other", |_| {
+        brain.requests().last().is_some_and(|r| r == "save the answer")
+    });
 }
 
 #[test]

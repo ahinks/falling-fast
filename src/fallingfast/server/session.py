@@ -1271,7 +1271,7 @@ class Session:
             config=BrainConfig(
                 dry_run=self.mode == "dry-run",
                 max_turns=cfg.turns_for(self.mode),
-                max_seconds=cfg.max_seconds,
+                max_seconds=cfg.seconds_for_a_task(),
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
                 app_response_timeout_s=cfg.app_response_timeout_s,
@@ -1654,7 +1654,7 @@ class Session:
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds) as limit:
+            async with asyncio.timeout(self.cfg.seconds_for_a_task()) as limit:
                 until.TIME_LIMIT.set(limit)  # `until` waits do not count
                 await self.fresh(allow_held=True)
                 self.planning = b

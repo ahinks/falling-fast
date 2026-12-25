@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fallingfast"
-version = "0.3.0"
+version = "2.0.0"
 description = "Talk, it clicks. A voice and screen assistant in your system tray for KDE Plasma and Windows, with any AI model"
 readme = "README.md"
 license = { text = "MIT" }

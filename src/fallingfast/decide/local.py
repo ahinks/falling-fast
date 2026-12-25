@@ -50,6 +50,29 @@ COSTS = re.compile(
     r"[^\n]{0,40}(?:[$€£¥₹₩]\s?\d|\b\d[\d.,]{0,12}\s?(?:[€£¥₹₩]|(?:usd|eur|gbp|chf|cad|aud|kr)\b))",
     re.I,
 )
+# Names of controls that act in the user's name without a word of RISKY:
+# reporting somebody, leaving a group, calling off a booking. Read from the
+# start of the name, so what a control is about does not count.
+_THEIRS = r"(?:(?:my|your|the|this|an?|all)\s+)*"
+IN_YOUR_NAME = re.compile(
+    rf"^(?:(?:confirm|complete|finish|make|request|schedule|cancel|change)\s+{_THEIRS}"
+    r"(?:bookings?|reservations?|appointments?|visits?|registrations?|membership|enrol?lment)\b|"
+    r"report\b.{0,60}\b(?:spam|abuse|fraud|scam|phishing|junk)\b|"
+    rf"report\s+{_THEIRS}(?:users?|accounts?|posts?|comments?|reviews?|messages?|ads?|sellers?|listings?|profiles?)$|"
+    r"mark\b.{0,30}\bas\s+(?:spam|junk|phishing)\b|"
+    rf"block\s+{_THEIRS}(?:users?|senders?|contacts?|accounts?|callers?)\b|"
+    rf"(?:accept|decline)\s+{_THEIRS}invit(?:ation|e)s?\b|"
+    rf"leave\s+{_THEIRS}(?:groups?|teams?|organi[sz]ations?|servers?|channels?|workspaces?)\b|"
+    r"make\s+(?:\w+\s+)?public\b|(?:vote|enrol?l|redeem|withdraw)\b)",
+    re.I,
+)
+# A button only: a link of that name leads to the page where it is done, and
+# "Book 2" or "Book review" is something to read.
+BOOKS = re.compile(
+    r"^(?:book|reserve|buchen|jetzt buchen|reservieren|réserver|reservar|prenota)\b"
+    r"(?!\s+(?:\d{1,4}$|review|title|club|details?|info|cover|list|shop|store|page|view))",
+    re.I,
+)
 # Button names that back out of a dialog. A button in a dialog whose text is
 # risky ("Delete Report 12? This cannot be undone.") asks unless it is one of
 # these; a name that is itself risky ("Cancel subscription") still asks.
@@ -253,6 +276,12 @@ def risky(text: str) -> bool:
         if _match(t) or _match(t.translate(_LOOKALIKES)):
             return True
     return False
+
+
+def in_your_name(name: str, button: bool) -> bool:
+    """A control of this name acts for the user: it asks, like a risky one."""
+    n = " ".join(normalize(name).replace("_", " ").split())
+    return bool(IN_YOUR_NAME.search(n) or (button and BOOKS.search(n)))
 
 
 def imperative(text: str) -> bool:

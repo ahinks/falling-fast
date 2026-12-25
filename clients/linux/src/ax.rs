@@ -2,7 +2,7 @@
 //! act on its elements without the pointer (Action, Component.GrabFocus,
 //! EditableText). Generic over the D-Bus seam so it is tested on any OS.
 
-use fallingfast_client_core::backend::{Accessibility, AxAction};
+use fallingfast_client_core::backend::{Accessibility, AxAction, NOT_OFFERED};
 use fallingfast_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 use fallingfast_client_core::protocol::AxElement;
 
@@ -14,6 +14,8 @@ pub struct AtspiAx<S: Source> {
     /// Objects behind the last tree read (the session re-reads right before acting).
     listed: Vec<Listed>,
     last_target: Option<TargetBinding>,
+    /// There is a pointer to click what takes no press.
+    pointer: bool,
 }
 
 impl<S: Source> AtspiAx<S> {
@@ -23,7 +25,14 @@ impl<S: Source> AtspiAx<S> {
             probe,
             listed: Vec::new(),
             last_target: None,
+            pointer: false,
         }
+    }
+
+    /// For a desktop with a pointer of its own.
+    pub fn with_pointer(mut self) -> Self {
+        self.pointer = true;
+        self
     }
 }
 
@@ -70,7 +79,19 @@ impl<S: Source> Accessibility for AtspiAx<S> {
             // "press #N" on a text field only focuses it (the planner prompt
             // says so). Its own "activate" action is Enter: it would submit.
             AxAction::Press if element.role == "field" => self.src.grab_focus(&found).map(|_| "ax-focus"),
-            AxAction::Press => self.src.do_action(&found, &PRESS_ACTIONS).map(|_| "ax-press"),
+            AxAction::Press
+                if self.pointer
+                    && matches!(element.role.as_str(), "button" | "menuitem" | "checkbox" | "radio")
+                    && self.src.stalls(&found) =>
+            {
+                Err(format!("{NOT_OFFERED} press that leaves the app answering"))
+            }
+            AxAction::Press => {
+                // "Toggle" on a row of Qt's selects it, or no longer: a click opens and chooses.
+                let row = self.pointer && matches!(element.role.as_str(), "row" | "cell");
+                let all = &PRESS_ACTIONS[..PRESS_ACTIONS.len() - usize::from(row)];
+                self.src.do_action(&found, all).map(|_| "ax-press")
+            }
             AxAction::Focus => self.src.grab_focus(&found).map(|_| "ax-focus"),
             AxAction::Insert(text) => self.src.insert_text(&found, text).map(|_| "ax-insert"),
             AxAction::Show { focus } => self.src.show(&found, *focus).map(|_| "ax-show"),
@@ -131,5 +152,29 @@ mod tests {
             ax.act(target, &pw, &AxAction::Insert("x".into())),
             Err("stale_target".into())
         );
+    }
+
+    #[test]
+    fn a_gtk_3_button_is_left_to_the_pointer_where_there_is_one() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let press = |pointer: bool, stalls: bool| {
+            let mut bus = FakeBus::fixture();
+            bus.stalls = stalls;
+            let mut ax = AtspiAx::new(bus, Box::new(Alive(HashMap::from([(10, 7)]))));
+            ax.pointer = pointer;
+            let roots = ax.tree(target, [100.0, 100.0, 400.0, 300.0], [400, 300]).unwrap();
+            let (table, _) = element_table(&roots, target, [400, 300]);
+            let go = table.iter().find(|e| e.title.as_deref() == Some("Go")).unwrap();
+            let done = ax.act(target, go, &AxAction::Press);
+            (done, ax.src.acted.len())
+        };
+        assert_eq!(
+            press(false, true),
+            (Ok("ax-press"), 1),
+            "the person's pointer is not ours"
+        );
+        assert_eq!(press(true, false), (Ok("ax-press"), 1));
+        let (done, acted) = press(true, true);
+        assert!(done.unwrap_err().starts_with(NOT_OFFERED) && acted == 0);
     }
 }

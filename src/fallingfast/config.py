@@ -187,6 +187,8 @@ def check_base_url(vendor: str, url: str) -> None:
 # The repeat detector and Esc twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
 DRIVE_MAX_TURNS = 10
+DEFAULT_MAX_SECONDS = 120.0
+LOCAL_MAX_SECONDS = 300.0  # a model on this computer is slower, and its time costs nothing
 
 
 @dataclass
@@ -210,7 +212,7 @@ class Config:
     # run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
     # file, FALLINGFAST_MAX_TURNS or --max-turns, is used in every mode.
     max_turns: int = 0
-    max_seconds: float = 120.0
+    max_seconds: float = DEFAULT_MAX_SECONDS  # see seconds_for_a_task
     max_tokens: int = 600
     frames_per_turn: int = 1
     # App sessions: leave the screenshot out of a turn whose list of controls
@@ -386,6 +388,18 @@ class Config:
         if self.max_turns > 0:
             return self.max_turns
         return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
+
+    def seconds_for_a_task(self) -> float:
+        """The time limit of a run. The user's own max_seconds wins; otherwise
+        a model on this computer gets longer than one that is billed."""
+        from .safety.egress import is_local
+
+        if self.max_seconds != DEFAULT_MAX_SECONDS:
+            return self.max_seconds
+        try:
+            return LOCAL_MAX_SECONDS if is_local("provider", self.provider, self) else self.max_seconds
+        except Exception:  # a spec that names nothing: the run says so itself
+            return self.max_seconds
 
     def public_dict(self) -> dict[str, Any]:
         """Config for logs. Contains env var names only, never values."""

@@ -261,6 +261,8 @@ class Hub:
         """One MCP request: to the app's oldest session, or to the browser for
         the tasks handed over to it. What the user does in the browser
         themselves is never listed, answered for or stopped here."""
+        if op == "browsers":  # `fallingfast check`
+            return {"value": len(self.helpers())}
         if op == "run_task" and (place := args.pop("place", "screen")) != "screen":
             if place != "browser":
                 raise ValueError("place must be screen or browser")

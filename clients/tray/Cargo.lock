@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "fallingfast-client-core"
-version = "0.3.0"
+version = "2.0.0"
 dependencies = [
  "fallingfast-protocol",
  "getrandom 0.4.4",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "fallingfast-linux"
-version = "0.3.0"
+version = "2.0.0"
 dependencies = [
  "fallingfast-client-core",
  "jpeg-encoder",
@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "fallingfast-protocol"
-version = "0.3.0"
+version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -792,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "fallingfast-windows"
-version = "0.3.0"
+version = "2.0.0"
 dependencies = [
  "fallingfast-client-core",
  "windows",

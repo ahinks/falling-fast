@@ -34,6 +34,7 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import replace
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -426,7 +427,7 @@ async def run_task(task: dict, model: str, cfg, cap: float | None) -> dict:
                 raise RuntimeError("the browser did not connect")
         text = task["request"].replace("{site}", url)
         refuse = lambda: bool(state.get(task.get("refuse_after")))  # noqa: E731
-        result = await request(port, token, text, refuse, cfg.max_seconds + 30)
+        result = await request(port, token, text, refuse, replace(cfg, provider=spec).seconds_for_a_task() + 30)
         await asyncio.sleep(0.2)  # a page's last report may still be on its way
         why = judge(task["check"], state, visited, result["answer"], result["declined"])
         if task["kind"] == "reflex":

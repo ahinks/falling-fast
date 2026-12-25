@@ -28,6 +28,7 @@ from ..commands import (
     Command,
     parse_line,
 )
+from ..elements import TICK_ROLES, has_a_field, takes_no_text
 from ..platforms import resolve_platform
 
 # One reply. The prompt asks for about 6 lines; a drawing by mouse takes one
@@ -133,6 +134,8 @@ def planner_grammar(
     mac = not browser and not guide and app_client and resolve_platform(platform) == "macos"
     ids = sorted(elements.elements) if elements else []
     enabled = [n for n in ids if elements.get(n).get("enabled") is not False]
+    textless = [n for n in ids if takes_no_text(elements.get(n), elements.page is not None)]
+    typable = [n for n in enabled if n not in textless]
     rules: dict[str, str] = {
         "x": number_range(0, w - 1),
         "y": number_range(0, h - 1),
@@ -159,7 +162,7 @@ def planner_grammar(
     offer(f'"say " {quoted("said", "char*")}', f'"note " {quoted("noted", "char*")}', '"inspect " xy " " w " " h')
     if not guide:
         rules["done"] = f'"done " {quoted("summary", "char*")}'
-        _acting(rules, offer, quoted, words, ids=ids, enabled=enabled, browser=browser, find=find)
+        _acting(rules, offer, quoted, words, ids=ids, enabled=enabled, typable=typable, browser=browser, find=find)
         if not browser:
             offer(f'"task add " {words("new-task", 500)}', '"task " ("activate " | "done ") [0-9]{1,9}')
             if pointer:
@@ -194,16 +197,39 @@ def planner_grammar(
     if draw and not browser:
         _drawing(rules, offer, words, guide=guide, ids=ids, w=w, h=h)
     limit = MAX_BROWSER_LINES if browser else MAX_LINES
-    rules["line"] = " | ".join(lines)
+    loose = '"type " typed'
+    start = ""
+    if ids and not guide:
+        # Where `type` alone goes nowhere it is meant for (elements.typed_nowhere):
+        # after a tick, a small model that leaves the number out fills in the
+        # field before.
+        ticks = [n for n in enabled if elements.get(n).get("role") in TICK_ROLES and has_a_field(elements.elements)]
+        nowhere = [f'("press #" | "click #") {_any(str(n) for n in ticks)}'] if ticks else []
+        nowhere += [f'"focus #" {_any(str(n) for n in textless)}'] if textless else []
+        if nowhere:
+            rules["live-id"] = _any(str(n) for n in enabled if n not in ticks)
+            rules["loose"] = loose
+            rules["nowhere"] = " | ".join(nowhere)
+            apart = {loose}
+            if textful := [n for n in ids if n not in textless]:
+                rules["focus-id"] = _any(str(n) for n in textful)
+            else:
+                del rules["focus-id"]
+                apart.add('"focus #" focus-id')
+            rules["firm"] = " | ".join(line for line in lines if line not in apart)
+            rules["line"] = 'nowhere | firm ("\\n" loose)?'
+            start = '(loose "\\n")? '
+    if not start:
+        rules["line"] = " | ".join(lines)
     # No newline is required after the last line. A model ends its reply there:
     # made to write the newline first, it goes on to another command.
-    root = f'line ("\\n" line){{0,{limit - 1}}} "\\n"?'
+    root = f'{start}line ("\\n" line){{0,{limit - 1}}} "\\n"?'
     if not guide:  # `done` ends the reply
-        root = f'done "\\n"? | line ("\\n" line){{0,{limit - 2}}} ("\\n" done)? "\\n"?'
+        root = f'{start}done "\\n"? | {start}line ("\\n" line){{0,{limit - 2}}} ("\\n" done)? "\\n"?'
     return "".join(f"{name} ::= {body}\n" for name, body in {"root": root, **rules}.items())
 
 
-def _acting(rules, offer, quoted, words, *, ids: list[int], enabled: list[int], browser: bool, find: bool) -> None:
+def _acting(rules, offer, quoted, words, *, ids, enabled, typable, browser: bool, find: bool) -> None:
     alone, chord, mods = _keys()
     rules["key"] = _any(alone)
     rules["chord-key"] = _any(chord)
@@ -235,10 +261,13 @@ def _acting(rules, offer, quoted, words, *, ids: list[int], enabled: list[int], 
     # it: left out, the grammar would turn it into a click at made-up numbers.
     if enabled:
         rules["live-id"] = _any(str(n) for n in enabled)
-        offer('"press #" live-id', '"click #" live-id', '"type #" live-id " " typed')
+        offer('"press #" live-id', '"click #" live-id')
+        if typable:
+            rules["type-id"] = _any(str(n) for n in typable)
+            offer('"type #" type-id " " typed')
     if ids:
-        rules["any-id"] = _any(str(n) for n in ids)
-        offer('"focus #" any-id')
+        rules["focus-id"] = _any(str(n) for n in ids)
+        offer('"focus #" focus-id')
 
 
 # http, https and mailto lines that open_links.link_error takes: ASCII, or an

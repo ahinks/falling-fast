@@ -440,6 +440,10 @@ pub struct WireCommand {
     pub target: Option<Target>,
     #[serde(default)]
     pub element: Option<ElementRef>,
+    /// Through accessibility only: refused with `ax_focus_failed`, not clicked
+    /// or typed at its middle, where that does not work.
+    #[serde(default)]
+    pub ax_only: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

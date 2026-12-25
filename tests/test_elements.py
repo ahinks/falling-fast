@@ -14,7 +14,7 @@ import pytest
 from fallingfast.brain.prompt import build_context, system_prompt
 from fallingfast.commands import Command, LineParser, Rejected, describe_command, element_name, element_role, parse_line
 from fallingfast.config import Config
-from fallingfast.elements import ElementStore, ElementTable, parse_table
+from fallingfast.elements import ElementStore, ElementTable, parse_table, typed_nowhere
 from fallingfast.providers.fake import FakeProvider
 from fallingfast.safety.gate import SafetyGate
 from fallingfast.server import Hub
@@ -565,3 +565,28 @@ def test_text_is_kept_unless_the_control_around_it_says_the_same():
     heading = dict(n=7, role="AXStaticText", value="Totals", x=10, y=5, w=30, h=10)
     ids = [int(line.split()[0][1:]) for line in table(button, inside, beside, other, menu, group, heading).lines()]
     assert ids == [1, 3, 4, 5, 6, 7]
+
+
+def test_typing_after_a_tick_or_on_a_link_is_refused():
+    """A small model wrote `press #2` (Yes) and `type "2"` (guests): the text
+    went into the field before, and the form was sent. Another wrote `focus #1`
+    (a link) and `type "Harbor Cycles"`, three times."""
+    yes = dict(n=5, role="AXRadioButton", title="Yes", id="yes", x=4, y=80, w=30, h=8)
+    link = dict(n=6, role="link", title="Harbor Cycles", id="", x=40, y=80, w=30, h=8)
+    t = table(FIELD, SEARCH, yes, link)
+
+    def loose(first, then, elements=t):
+        return typed_nowhere(first and parse_line(first, elements=t), parse_line(then, elements=t), elements)
+
+    assert "type #N" in loose("press #5", 'type "2"')
+    assert loose("focus #6", 'type "Harbor"') == "#6 is a link and takes no text. To use it: press #6"
+    assert loose(None, 'type #5 "yes"') == "#5 is a radiobutton and takes no text. To use it: press #5"
+    assert not loose("press #5", 'type #1 "2"')
+    assert not loose("press #2", 'type "2"'), "a button may open something to type in"
+    assert not loose("focus #1", 'type "2"')
+    assert not loose(None, 'type #2 "x"'), "some apps call a field a button"
+    assert not loose(None, 'type "2"')
+    assert not loose("press #5", "press tab")
+    assert not loose("press #5", 'type "2"', table(yes)), "no field to name"
+    page = parse_table({**payload(FIELD, SEARCH), "page": {"url": "https://a.example"}})
+    assert "takes no text" in typed_nowhere(None, parse_line('type #2 "x"', elements=page), page)

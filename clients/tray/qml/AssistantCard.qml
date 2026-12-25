@@ -28,12 +28,19 @@ Rectangle {
     required property bool kept
     // Those steps in words, a line each.
     required property string plan
+    // Its last answer, when the line above is too short for it.
+    required property string answer
+    // Where it was saved, or "Copied."
+    required property string saved
+    property bool wholeAnswer: false
+    onAnswerChanged: wholeAnswer = false
     // With more than one card, each shows its number (as its drop does).
     property bool numbered: false
 
     signal stopRequested
     signal closeRequested
     signal offerAnswered(bool keep)
+    signal answerKept(bool save)
     signal hoverChanged(bool hovered)
 
     readonly property bool onScreen: visible && Window.visibility !== Window.Hidden
@@ -206,6 +213,82 @@ Rectangle {
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }
+            }
+        }
+
+        // The whole answer, to read, copy or save.
+        ColumnLayout {
+            objectName: "answer-" + card.aid
+            Layout.fillWidth: true
+            visible: card.answer !== ""
+            spacing: 8
+
+            // Text that can be selected, as far as eight lines; then "All of it".
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: card.wholeAnswer ? words.implicitHeight : Math.min(words.implicitHeight, 8 * lines.lineSpacing + 2)
+                clip: true
+
+                FontMetrics {
+                    id: lines
+                    font: words.font
+                }
+
+                TextEdit {
+                    id: words
+                    objectName: "answerText-" + card.aid
+                    width: parent.width
+                    text: card.answer
+                    textFormat: TextEdit.PlainText
+                    color: card.theme.text
+                    selectionColor: card.theme.approve
+                    selectedTextColor: card.theme.approveText
+                    font.pixelSize: 13
+                    wrapMode: TextEdit.Wrap
+                    readOnly: true
+                    selectByMouse: true
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: card.answer
+                }
+            }
+
+            RowLayout {
+                spacing: 8
+
+                GlassButton {
+                    objectName: "allOfIt-" + card.aid
+                    visible: words.implicitHeight > 8 * lines.lineSpacing + 2
+                    theme: card.theme
+                    label: card.wholeAnswer ? "Less" : "All of it"
+                    onClicked: card.wholeAnswer = !card.wholeAnswer
+                }
+
+                GlassButton {
+                    objectName: "copyAnswer-" + card.aid
+                    theme: card.theme
+                    label: "Copy"
+                    Accessible.name: "Copy the answer"
+                    onClicked: card.answerKept(false)
+                }
+
+                GlassButton {
+                    objectName: "saveAnswer-" + card.aid
+                    theme: card.theme
+                    label: "Save"
+                    Accessible.name: "Save the answer in Documents"
+                    onClicked: card.answerKept(true)
+                }
+            }
+
+            Text {
+                objectName: "saved-" + card.aid
+                Layout.fillWidth: true
+                visible: card.saved !== ""
+                text: card.saved
+                textFormat: Text.PlainText
+                color: card.theme.textSecondary
+                font.pixelSize: 12
+                wrapMode: Text.WrapAnywhere
             }
         }
 

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, AxAction, Backends, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Backends, Input, NOT_OFFERED, TopWindow};
 use fallingfast_client_core::fakes::{self, FakeHandles};
 use fallingfast_client_core::media;
 use fallingfast_client_core::plan::PlannedEvent;
@@ -976,10 +976,16 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
 
     // The elements are those of the app in front, and may take the focus.
     *h.front.borrow_mut() = Some((APP, "Kate".into()));
-    h.tree.borrow_mut().push(AxNode {
+    let window = |title: &str, rect: [i64; 4], children: Vec<AxNode>| AxNode {
+        role: "window".into(),
+        children,
+        ..button(title, rect, true)
+    };
+    let text = AxNode {
         role: "field".into(),
         ..button("Text", [100, 100, 80, 30], true)
-    });
+    };
+    h.tree.borrow_mut().push(window("Kate", [0, 0, 400, 300], vec![text]));
     assert!(c.capture_once().unwrap());
     brain.expect("media");
     brain.expect("media.frame.meta");
@@ -988,6 +994,48 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
     let focus = json!([{"cmd_id": "c2", "line": "focus #1", "frame_seq": 2, "mode": "background", "element": {"table": table["table"], "n": 1}}]);
     let r = command(&mut brain, &mut c, focus);
     assert_eq!(r[0]["observed"]["via"], json!("ax-focus"));
+    // One that offers no way to do it is clicked in its middle, but not when
+    // the line may go through accessibility alone, nor after any other answer.
+    let press = |more: Value| {
+        let mut cmd = json!({"cmd_id": "c3", "line": "press #1", "frame_seq": 2, "mode": "background", "element": {"table": table["table"], "n": 1}});
+        cmd.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!([cmd])
+    };
+    h.posted.borrow_mut().clear();
+    *h.ax_refuses.borrow_mut() = Some("at-spi: timed out".into());
+    let r = command(&mut brain, &mut c, press(json!({})));
+    assert_eq!(r[0]["error"], json!("at-spi: timed out"), "it may have worked");
+    *h.ax_refuses.borrow_mut() = Some(format!("{NOT_OFFERED} action"));
+    let r = command(&mut brain, &mut c, press(json!({"ax_only": true})));
+    assert_eq!(r[0]["error"], json!("ax_focus_failed"));
+    // Only where the app's window with it in it is on top there: a dialog may
+    // cover what the line was approved for.
+    let bounds = fakes::FakeCapture::new().display;
+    let scale = bounds.width_pt / f64::from(fakes::FIXTURE_SIZE[0]);
+    let on_top = |title: &str, pid: u32| {
+        Some(TopWindow {
+            pid,
+            title: title.into(),
+            rect: [bounds.origin[0], bounds.origin[1], 400.0 * scale, 300.0 * scale],
+            ..Default::default()
+        })
+    };
+    for top in [None, on_top("Save?", APP.pid), on_top("Kate", APP.pid + 1)] {
+        *h.top.borrow_mut() = top;
+        let r = command(&mut brain, &mut c, press(json!({})));
+        assert_eq!(r[0]["error"], json!(format!("{NOT_OFFERED} action")));
+    }
+    assert!(h.posted.borrow().is_empty());
+    *h.top.borrow_mut() = on_top("Kate", APP.pid);
+    let r = command(&mut brain, &mut c, press(json!({})));
+    assert_eq!(r[0]["ok"], json!(true));
+    let pressed = h.posted.take();
+    let el = &table["elements"][0];
+    let middle = |at: &str, size: &str| el[at].as_i64().unwrap() + el[size].as_i64().unwrap() / 2;
+    let click = format!("click {} {}", middle("x", "w"), middle("y", "h"));
+    command(&mut brain, &mut c, line(&click, 2));
+    assert!(!pressed.is_empty() && pressed == *h.posted.borrow());
+    *h.ax_refuses.borrow_mut() = None;
     // Nothing the person does on their own desktop is a takeover.
     let moved = UserEvent {
         kind: UserEventKind::MouseMove,

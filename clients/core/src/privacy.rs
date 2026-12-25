@@ -19,6 +19,7 @@
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use crate::backend::TopWindow;
 use crate::protocol::{AxElement, DisplayInfo};
 
 /// One app instance. A pid alone can be reused; the start time pins it.
@@ -534,6 +535,78 @@ pub fn element_table_with_windows(
     (table, windows, truncated)
 }
 
+/// How far apart the middles of a window may be, as the app and as the desktop
+/// have it: borders and shadows, which one of them counts in.
+const WINDOW_SLACK: i64 = 12;
+
+/// Whether a click at `at` presses `el` and nothing else. A line is approved by
+/// the element's name, so whatever else could take the click there is a no:
+/// another window on top, a dialog or control over it, another control inside
+/// it, a scrolled list that cuts it off, or an element that is there twice.
+/// `top`: the window on top at that point, its place in frame pixels.
+pub fn takes_click(roots: &[AxNode], el: &AxElement, at: [i64; 2], top: &TopWindow, place: [i64; 4]) -> bool {
+    fn find<'a>(nodes: &'a [AxNode], el: &AxElement, path: &mut Vec<&'a AxNode>, out: &mut Vec<Vec<&'a AxNode>>) {
+        for n in nodes {
+            path.push(n);
+            let is = n.role == el.role && names(n) == (&el.title, &el.label) && n.rect == [el.x, el.y, el.w, el.h];
+            if is && !n.secure && !n.hidden {
+                out.push(path.clone());
+            }
+            find(&n.children, el, path, out);
+            path.pop();
+        }
+    }
+    let mut paths = Vec::new();
+    find(roots, el, &mut Vec::new(), &mut paths);
+    let [path] = &paths[..] else { return false };
+    let around = &path[..path.len() - 1];
+    let Some(outer) = around.iter().position(|n| n.role == "window" || n.dialog) else {
+        return false;
+    };
+    let (window, around) = (around[outer], &around[outer..]);
+    // What a menu or a combo box opens is a window of its own, though the app
+    // has it inside what opened it.
+    let opened = |n: &&AxNode| matches!(n.role.as_str(), "menuitem" | "combobox");
+    let from = if el.role == "menuitem" && around.iter().any(opened) {
+        let ends = [el.x - place[0], place[0] + place[2] - el.x - el.w];
+        if !top.popup || !holds(place, at) || ends.iter().any(|d| !(0..=WINDOW_SLACK).contains(d)) {
+            return false;
+        }
+        around[around.len() - 1]
+    } else {
+        let (own, there) = (centre(window.rect), centre(place));
+        // GTK 4 apps may give their only window no name.
+        let named = window.title.as_deref().unwrap_or("").trim();
+        let same = (named == top.title.trim() || (named.is_empty() && top.alone))
+            && (0..2).all(|i| (own[i] - there[i]).abs() <= WINDOW_SLACK);
+        let cut = |n: &&AxNode| n.rect[2] > 0 && n.rect[3] > 0 && !holds(n.rect, at);
+        if !same || around.iter().any(cut) {
+            return false;
+        }
+        window
+    };
+    !in_the_way(from, path, false, at)
+}
+
+fn names(n: &AxNode) -> (&Option<String>, &Option<String>) {
+    (&n.title, &n.label)
+}
+
+/// Whether anything under `n` could take a click at `at` meant for the last of
+/// `path`. What that is in does not count, nor, `inside` it, plain text, the
+/// cells of a row and what has its very name.
+fn in_the_way(n: &AxNode, path: &[&AxNode], inside: bool, at: [i64; 2]) -> bool {
+    let el = path[path.len() - 1];
+    n.children.iter().filter(|c| !c.hidden).any(|c| {
+        if path.iter().any(|p| std::ptr::eq(*p, c)) {
+            return in_the_way(c, path, std::ptr::eq(c, el), at);
+        }
+        let own = inside && (c.role == "cell" || names(c) == names(el));
+        let takes = c.secure || c.dialog || c.role == "window" || (CONTROLS.contains(&c.role.as_str()) && !own);
+        takes && holds(c.rect, at) || in_the_way(c, path, inside, at)
+    })
+}
+
 /// A place in the app that says the words `find` looks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
@@ -676,6 +749,151 @@ pub fn frontmost_for_wire(frontmost: Option<TargetBinding>, scope: &CaptureScope
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn part(role: &str, title: &str, rect: [i64; 4], children: Vec<AxNode>) -> AxNode {
+        AxNode {
+            role: role.into(),
+            title: (!title.is_empty()).then(|| title.into()),
+            enabled: true,
+            rect,
+            children,
+            ..Default::default()
+        }
+    }
+
+    const FILES: [i64; 4] = [0, 0, 800, 600];
+    const ON_TOP: (&str, [i64; 4], bool) = ("Files", FILES, false);
+
+    /// Whether a click takes the element `name` of a window "Files" with
+    /// `nodes` in it, `top` being the window on top in its middle.
+    fn takes(nodes: Vec<AxNode>, name: &str, top: (&str, [i64; 4], bool)) -> bool {
+        fn named<'a>(nodes: &'a [AxNode], name: &str) -> Option<&'a AxNode> {
+            let is = |n: &&AxNode| n.title.as_deref() == Some(name);
+            nodes
+                .iter()
+                .find(is)
+                .or_else(|| nodes.iter().find_map(|n| named(&n.children, name)))
+        }
+        let el = named(&nodes, name).unwrap();
+        let [x, y, w, h] = el.rect;
+        let el = AxElement {
+            role: el.role.clone(),
+            title: el.title.clone(),
+            x,
+            y,
+            w,
+            h,
+            ..Default::default()
+        };
+        let window = TopWindow {
+            title: top.0.into(),
+            popup: top.2,
+            ..Default::default()
+        };
+        let roots = [part(
+            "group",
+            "app",
+            [0; 4],
+            vec![part("window", "Files", FILES, nodes)],
+        )];
+        takes_click(&roots, &el, [x + w / 2, y + h / 2], &window, top.1)
+    }
+
+    #[test]
+    fn a_click_is_for_an_element_nothing_covers() {
+        let row = || vec![part("row", "Report", [0, 100, 400, 40], vec![])];
+        assert!(takes(row(), "Report", ON_TOP));
+        // Another window of the app on top, as large or not, or a menu.
+        assert!(!takes(row(), "Report", ("Delete it?", [100, 50, 200, 200], false)));
+        assert!(!takes(row(), "Report", ("Delete it?", FILES, false)));
+        assert!(!takes(row(), "Report", ("", [100, 50, 200, 200], true)));
+        // A dialog, a control or a password field over it in the same window.
+        let over = [150, 90, 100, 60];
+        let secret = AxNode {
+            secure: true,
+            ..part("field", "", over, vec![])
+        };
+        let sheet = AxNode {
+            dialog: true,
+            ..part("group", "", over, vec![])
+        };
+        for other in [
+            part("window", "", over, vec![]),
+            part("button", "Delete", over, vec![]),
+            secret,
+            sheet,
+        ] {
+            assert!(
+                !takes([row(), vec![other.clone()]].concat(), "Report", ON_TOP),
+                "{other:?}"
+            );
+        }
+        assert!(!takes([row(), row()].concat(), "Report", ON_TOP), "which one?");
+        // Half scrolled out of its list.
+        let list = |h: i64| vec![part("group", "", [0, 0, 400, h], row())];
+        assert!(takes(list(140), "Report", ON_TOP) && !takes(list(110), "Report", ON_TOP));
+    }
+
+    #[test]
+    fn a_window_without_a_name_is_known_when_the_app_has_no_other_there() {
+        let row = part("row", "Report", [0, 100, 400, 40], vec![]);
+        let el = AxElement {
+            role: "row".into(),
+            title: Some("Report".into()),
+            y: 100,
+            w: 400,
+            h: 40,
+            ..Default::default()
+        };
+        let roots = [part("window", "", FILES, vec![row])];
+        for alone in [true, false] {
+            let top = TopWindow {
+                title: "Files".into(),
+                alone,
+                ..Default::default()
+            };
+            assert_eq!(takes_click(&roots, &el, [200, 120], &top, FILES), alone);
+        }
+    }
+
+    #[test]
+    fn a_click_is_not_for_a_control_inside_the_element() {
+        let with = |role: &str, name: &str, x: i64| {
+            let inner = part(
+                "group",
+                "",
+                [0, 100, 400, 40],
+                vec![part(role, name, [x, 105, 60, 30], vec![])],
+            );
+            takes(
+                vec![part("row", "Report", [0, 100, 400, 40], vec![inner])],
+                "Report",
+                ON_TOP,
+            )
+        };
+        assert!(!with("button", "Delete", 170), "in its middle");
+        assert!(!with("button", "", 170), "one that does not say what it is");
+        assert!(with("button", "Delete", 340), "at its end");
+        assert!(with("text", "Last week", 170), "a plain label");
+        assert!(with("cell", "report.txt", 170), "a part of the row");
+        assert!(with("button", "Report", 170), "the button of that name");
+    }
+
+    #[test]
+    fn an_item_of_an_open_menu_is_in_the_menus_own_window() {
+        let menu = || {
+            let item = part("menuitem", "Save As", [2, 60, 200, 20], vec![]);
+            vec![
+                part("menuitem", "File", [0, 0, 40, 20], vec![item]),
+                part("button", "Behind", [90, 60, 40, 20], vec![]),
+            ]
+        };
+        let popup = ("", [0, 20, 204, 300], true);
+        assert!(takes(menu(), "Save As", popup));
+        assert!(!takes(menu(), "Save As", ON_TOP), "the menu has gone");
+        assert!(!takes(menu(), "Save As", ("", [80, 40, 90, 90], true)), "another menu");
+        assert!(takes(menu(), "File", ON_TOP) && !takes(menu(), "Behind", popup));
+    }
 
     const APP: TargetBinding = TargetBinding {
         pid: 42,

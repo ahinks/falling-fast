@@ -210,6 +210,19 @@ def next_step(exc: BaseException) -> str | None:
     return None
 
 
+# llama.cpp without its picture file, vLLM, LM Studio, OpenRouter, Ollama.
+_NO_PICTURES = re.compile(
+    r"image input is not supported|not a multimodal model|support image input"
+    r"|(?:does not|doesn't|do not) support (?:images?|vision)|missing data required for image input",
+    re.I,
+)
+
+
+def takes_no_pictures(exc: BaseException) -> bool:
+    """The model refused the request because of the picture in it."""
+    return any(isinstance(e, ProviderError) and _NO_PICTURES.search(str(e)) for e in _chain(exc))
+
+
 def unreadable_reply(exc: BaseException) -> bool:
     """The model server ended the stream because it could not parse the
     model's own reply (public #1060): Ollama runs its Qwen tool-call parser

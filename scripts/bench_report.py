@@ -723,6 +723,15 @@ def task_scores(runs_dir: Path) -> list[str]:
         )
         if data["stopped"]:
             notes.append(f"- `{path.name}` stopped early: {data['stopped']}.")
+        if failed := [r for r in runs if not r["passed"]]:
+            names = ", ".join(f"`{t}`" for t in dict.fromkeys(r["task"] for r in failed))
+            noticed = [r for r in failed if r["outcome"] in ("stuck", "max_turns", "unverified", "error")]
+            notes.append(
+                f"- Not passed by `{data['model']}`: {names}. In {len(noticed)} of "
+                f"these {len(failed)} the task ended as stuck or out of turns, which is when a stronger backup model "
+                "takes over. In the others the model said it was done, or stopped to say something."
+            )
+        notes += [f"- {note}" for note in data.get("notes", ())]
     if not rows:
         return []
     return [
@@ -742,9 +751,53 @@ def task_scores(runs_dir: Path) -> list[str]:
     ]
 
 
+def apps_table(runs_dir: Path) -> list[str]:
+    """Falling Fast's own: everyday apps on the assistant's own desktop
+    (scripts/bench_apps.py). Nothing without its results file."""
+    path = runs_dir / "live" / "desktop-apps.json"
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    apps = data["apps"]
+    rows = []
+    for a in apps:
+        opened = [s for s in a["open_s"] if s is not None]
+        lands = a["landed"]
+        rows.append(
+            f"| {a['app']} {a['version']} | {a['toolkit']} | {a['request']} | {a['passed']}/{a['rounds']} "
+            f"| {f'{statistics.median(opened):.1f} s' if opened else 'did not open'} "
+            f"| {max(a['controls'])} | {lands.get('without_mouse', 0)} / {lands.get('mouse', 0)} / {lands.get('keyboard', 0)} |"
+        )
+    return [
+        "## Everyday Linux apps on a desktop of its own",
+        "",
+        f"Falling Fast's own numbers, {data['date']}, on {data['system']}. Real apps from the distribution, on the "
+        "assistant's hidden desktop. **No model decides here:** the steps are written beforehand, so this measures "
+        "whether Falling Fast can see and use the app, and not whether a model would choose the right steps. Code "
+        "judges what the app shows or saved.",
+        "",
+        "| App | Made with | Task | Passed | Opens in | Controls listed | Steps: without the pointer / with it / keys |",
+        "|---|---|---|---:|---:|---:|---:|",
+        *rows,
+        "",
+        f"- **{sum(a['passed'] for a in apps)} of {sum(a['rounds'] for a in apps)} runs passed.** The pointer here is the hidden desktop's own, never yours.",
+        *(
+            ["- Pointer, focus and windows of the visible desktop stayed as they were in every run."]
+            if all(a["user_desktop_unchanged"] for a in apps)
+            else []
+        ),
+        "- These apps were also used to find and fix what broke, so they are not new to it. Others may still trip it up.",
+        "- A test machine with a virtual screen, not a desktop somebody works on.",
+        "",
+        "Rerun: `scripts/bench_apps.py`.",
+        "",
+    ]
+
+
 def render(runs_dir: Path = RUNS) -> str:
     live, desktop, scores = live_table(runs_dir), desktop_table(runs_dir), task_scores(runs_dir)
-    own = ("four", "five", "six", "seven")[bool(live) + bool(desktop) + bool(scores)]
+    apps = apps_table(runs_dir)
+    own = ("four", "five", "six", "seven", "eight")[bool(live) + bool(desktop) + bool(scores) + bool(apps)]
     lines = [
         "# Benchmarks",
         "",
@@ -753,6 +806,7 @@ def render(runs_dir: Path = RUNS) -> str:
         "",
         *live,
         *desktop,
+        *apps,
         *text_first_table(runs_dir),
         "",
         *dexter_table(runs_dir),

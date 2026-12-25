@@ -98,7 +98,7 @@ git pull
 makepkg -si
 ```
 
-The version is `<version>.r<commits>.g<hash>` (now 0.3.0), so each new commit on `main` is a
+The version is `<version>.r<commits>.g<hash>` (now 2.0.0), so each new commit on `main` is a
 newer package.
 
 ## For contributors

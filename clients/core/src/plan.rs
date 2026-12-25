@@ -15,6 +15,14 @@ pub struct Mapping {
 }
 
 impl Mapping {
+    /// A rectangle in global points, in pixels of the frame.
+    pub fn to_frame(&self, r: [f64; 4]) -> [i64; 4] {
+        let scale = [0, 1].map(|i| f64::from(self.frame[i]) / self.region[i + 2]);
+        std::array::from_fn(|i| {
+            let from = if i < 2 { self.region[i] } else { 0.0 };
+            ((r[i] - from) * scale[i % 2]).round() as i64
+        })
+    }
     pub fn to_global(&self, px: i64, py: i64) -> Result<(f64, f64), String> {
         let [w, h] = self.frame;
         if px < 0 || py < 0 || px >= w as i64 || py >= h as i64 {

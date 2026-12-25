@@ -28,9 +28,18 @@ OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
 # takes `grammar`, vLLM `structured_outputs.grammar`; LM Studio and Ollama
 # take only a JSON schema and get nothing. A model that thinks would be held to
 # the commands while it thinks, so it is left alone whenever that may be so.
-GRAMMAR_FIELDS = {"llamacpp": lambda g: {"grammar": g}, "vllm": lambda g: {"structured_outputs": {"grammar": g}}}
+# llama.cpp can switch it off for one request (Qwen3.5 and others take
+# `enable_thinking`), and shows that the reply then starts after an empty,
+# closed thought: "llamacpp-quiet".
+QUIET = {"chat_template_kwargs": {"enable_thinking": False}}
+GRAMMAR_FIELDS = {
+    "llamacpp": lambda g: {"grammar": g},
+    "llamacpp-quiet": lambda g: {"grammar": g, **QUIET},
+    "vllm": lambda g: {"structured_outputs": {"grammar": g}},
+}
 # A llama.cpp chat template with any of these can think.
 _THINKS_TEMPLATE = re.compile(r"think|reason|<\|channel", re.I)
+_CLOSED_THOUGHT = re.compile(r"<think>\s*</think>\s*\Z")
 # vLLM does not show its template: only model families that do not think.
 _PLAIN_MODEL = re.compile(
     r"llama-?[23]|qwen2|qwen3-vl|gemma-?[23](?!\d)|mistral|mixtral|ministral|pixtral|phi-?[34]|smol|internvl", re.I
@@ -50,7 +59,7 @@ def _near(base_url: str) -> bool:
 
 
 async def grammar_kind(vendor: str, base_url: str, model: str, headers: dict[str, str]) -> str | None:
-    """ "llamacpp", "vllm" or None, asked of the server once (`owned_by` in its
+    """ "llamacpp", "llamacpp-quiet", "vllm" or None, asked of the server once (`owned_by` in its
     model list). No grammar is sent to a server that does not say which it is."""
     key = (base_url, model)
     if key in _grammar_kinds:
@@ -72,6 +81,11 @@ async def grammar_kind(vendor: str, base_url: str, model: str, headers: dict[str
             template = props.json().get("chat_template") if props.status_code == 200 else None
             if template and not _THINKS_TEMPLATE.search(template):
                 kind = "llamacpp"
+            elif template:
+                body = {"model": model, "messages": [{"role": "user", "content": "hi"}], **QUIET}
+                shown = await http.post(f"{root}/apply-template", json=body, headers=headers, timeout=2.0)
+                if shown.status_code == 200 and _CLOSED_THOUGHT.search(shown.json()["prompt"]):
+                    kind = "llamacpp-quiet"
     except (httpx.TransportError, httpx.InvalidURL):
         return None  # not reachable now: ask again next time
     except (ValueError, KeyError, TypeError, AttributeError):

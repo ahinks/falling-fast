@@ -21,17 +21,20 @@ use fallingfast_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 pub fn role(name: &str) -> (&'static str, bool) {
     match name {
         "password text" => ("field", true),
-        "push button" | "toggle button" | "button" => ("button", false),
+        "push button" | "toggle button" | "button" | "button menu" | "push button menu" => ("button", false),
         "switch" => ("checkbox", false),
-        "text" | "entry" | "editbar" => ("field", false),
+        // GTK 4 has names of its own, ARIA's ("text box", "option").
+        "text" | "entry" | "editbar" | "text box" | "search box" => ("field", false),
         "terminal" => ("terminal", false), // not a text field for the focus floor: Return runs a command
         "link" => ("link", false),
-        "page tab" => ("tab", false),
-        "menu item" | "check menu item" | "radio menu item" => ("menuitem", false),
-        "table cell" => ("cell", false),
-        "list item" | "table row" | "tree item" => ("row", false),
-        "check box" => ("checkbox", false),
-        "radio button" => ("radio", false),
+        "page tab" | "tab" => ("tab", false),
+        "menu item" | "check menu item" | "radio menu item" | "menu item checkbox" | "menu item radio" => {
+            ("menuitem", false)
+        }
+        "table cell" | "grid cell" | "cell" => ("cell", false),
+        "list item" | "table row" | "tree item" | "row" | "option" => ("row", false),
+        "check box" | "checkbox" => ("checkbox", false),
+        "radio button" | "radio" => ("radio", false),
         "combo box" => ("combobox", false),
         "slider" | "spin button" => ("slider", false),
         "label" | "static" | "paragraph" | "heading" | "caption" => ("text", false),
@@ -82,8 +85,9 @@ pub mod state {
 pub fn shown_state(role_name: &str, states: &[u32]) -> Option<&'static str> {
     let has = |bit| has_state(states, bit);
     match role_name {
-        "page tab" => has(state::SELECTED).then_some("selected"),
-        "check box" | "radio button" | "switch" | "toggle button" | "check menu item" | "radio menu item" => {
+        "page tab" | "tab" => has(state::SELECTED).then_some("selected"),
+        "check box" | "checkbox" | "radio button" | "radio" | "switch" | "toggle button" | "check menu item"
+        | "radio menu item" | "menu item checkbox" | "menu item radio" => {
             Some(on_or_off(has(state::CHECKED), has(state::INDETERMINATE)))
         }
         _ if has(state::CHECKABLE) => Some(on_or_off(has(state::CHECKED), has(state::INDETERMINATE))),
@@ -218,6 +222,11 @@ pub trait Source {
     /// Action.DoAction on the first action named in `preferred`. An element
     /// with none of them is refused: action 0 could be anything.
     fn do_action(&mut self, obj: &ObjRef, preferred: &[&str]) -> Result<(), String>;
+    /// Whether the app may answer nothing any more once `do_action` has opened
+    /// a dialog. GTK 3 apps run many dialogs inside the call that opens them.
+    fn stalls(&mut self, _obj: &ObjRef) -> bool {
+        false
+    }
     fn grab_focus(&mut self, obj: &ObjRef) -> Result<(), String>;
     /// Questions an app has left unanswered so far.
     fn unanswered(&self) -> u32 {
@@ -242,8 +251,8 @@ pub const WALK_TIME: Duration = Duration::from_secs(5);
 const MAX_UNANSWERED: u32 = 3;
 /// Objects asked at once whether they show.
 const SHOWS_AT_ONCE: usize = 32;
-/// Actions tried in order for `press #N`.
-pub const PRESS_ACTIONS: [&str; 6] = ["click", "press", "activate", "toggle", "jump", "open"];
+/// Actions tried in order for `press #N`. Qt opens menus with `ShowMenu`.
+pub const PRESS_ACTIONS: [&str; 7] = ["click", "press", "activate", "jump", "open", "showmenu", "toggle"];
 
 /// Index of the first `preferred` action of an element with `count`
 /// actions, matched on each action's untranslated name (Action.GetName).
@@ -359,12 +368,22 @@ impl Walk<'_> {
         })
     }
 
-    fn node(&mut self, obj: &ObjRef, depth: usize) -> Option<Accessible> {
+    /// `parent`: the role name of what it is in.
+    fn node(&mut self, obj: &ObjRef, depth: usize, parent: &str) -> Option<Accessible> {
         if depth > MAX_DEPTH || self.nodes >= MAX_NODES || self.over() {
             return None;
         }
         self.nodes += 1;
-        let info = self.src.info(obj).ok()?;
+        let mut info = self.src.info(obj).ok()?;
+        // GTK 3 calls what opens a menu "menu" too ("File" in a menu bar).
+        let said = info.role_name.clone();
+        if info.role_name == "menu" && matches!(parent, "menu bar" | "menu") {
+            info.role_name = "menu item".into();
+        }
+        // LibreOffice has the menu bar it draws itself too, of no height.
+        if info.role_name == "menu bar" && info.extents.is_some_and(|e| e[3] <= 0) {
+            return None;
+        }
         // The application root has no SHOWING state; below it, hidden
         // subtrees (other tabs, closed menus) are skipped.
         let mut hidden = depth > 0 && !has_state(&info.states, state::SHOWING);
@@ -419,6 +438,7 @@ impl Walk<'_> {
         if secure {
             return Some(a);
         }
+        let at = self.listed.len();
         self.listed.push(Listed {
             role: norm.to_string(),
             title: some(&a.name),
@@ -430,12 +450,45 @@ impl Walk<'_> {
             if child.bus != obj.bus && !self.owned_by_target(&child.bus) {
                 continue;
             }
-            if let Some(c) = self.node(&child, depth + 1) {
+            if let Some(c) = self.node(&child, depth + 1, &said) {
                 a.children.push(c);
             }
         }
+        if some(&a.name).or(some(&a.description)).is_none() && NAMED_BY_TEXT.contains(&norm) {
+            a.name = written(&a.children);
+            self.listed[at].title = some(&a.name);
+        }
+        // GTK 4 puts the button that opens a menu in another one that takes no press.
+        let same = |c: &Accessible| role(&c.role_name).0 == "button" && c.name == a.name && c.rect == a.rect;
+        if norm == "button" && a.children.iter().any(same) {
+            a.role_name = "panel".into();
+            self.listed[at].role = "group".into();
+        }
         Some(a)
     }
+}
+
+/// Controls that are called what is written on them where the app gives them
+/// no name: rows of settings, items of GTK 4 menus.
+const NAMED_BY_TEXT: [&str; 7] = ["button", "menuitem", "row", "cell", "checkbox", "radio", "tab"];
+/// Texts that make such a name.
+const NAME_TEXTS: usize = 3;
+
+/// What is written in `nodes`, but not on the controls among them.
+fn written(nodes: &[Accessible]) -> String {
+    fn collect<'a>(nodes: &'a [Accessible], out: &mut Vec<&'a str>) {
+        for n in nodes.iter().filter(|n| !n.hidden) {
+            match role(&n.role_name) {
+                ("text", false) => out.extend(Some(n.name.trim()).filter(|t| !t.is_empty())),
+                ("group" | "image", false) => collect(&n.children, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(nodes, &mut out);
+    out.truncate(NAME_TEXTS);
+    out.join(" ")
 }
 
 /// Walk the target's applications into nodes (rects in frame pixels), and
@@ -476,7 +529,7 @@ fn read_tree_within(
         nodes: 0,
         listed: Vec::new(),
     };
-    let mut roots: Vec<Accessible> = apps.iter().filter_map(|app| w.node(app, 0)).collect();
+    let mut roots: Vec<Accessible> = apps.iter().filter_map(|app| w.node(app, 0, "")).collect();
     let (mut listed, cut) = (w.listed, w.cut);
     // Window coordinates place an element only when the frame is that window:
     // one window, the frame's size. Otherwise no element has a place, and after
@@ -653,6 +706,8 @@ pub mod tests {
         /// Objects that never answer, and the questions that timed out.
         pub frozen: HashSet<ObjRef>,
         pub unanswered: u32,
+        /// `Source::stalls`.
+        pub stalls: bool,
     }
 
     pub fn obj(bus: &str, path: &str) -> ObjRef {
@@ -868,6 +923,9 @@ pub mod tests {
         fn grab_focus(&mut self, o: &ObjRef) -> Result<(), String> {
             self.acted.push(("focus".into(), o.clone()));
             Ok(())
+        }
+        fn stalls(&mut self, _o: &ObjRef) -> bool {
+            self.stalls
         }
         fn unanswered(&self) -> u32 {
             self.unanswered
@@ -1199,6 +1257,98 @@ pub mod tests {
         let root = obj(":1.5", "/org/a11y/atspi/accessible/root");
         bus.nodes.get_mut(&root).unwrap().1.push(obj(":1.5", "/w2"));
         assert_eq!(listed(bus, [400, 300]), vec![]);
+    }
+
+    /// What is listed of a window with these in it: `[path, role name, name,
+    /// what it is in]`, 20 px high unless the name of its path ends in 0.
+    fn table_of(nodes: &[[&str; 4]]) -> Vec<(String, Option<String>)> {
+        let mut bus = FakeBus::default();
+        bus.pids.insert(":1.5".into(), 10);
+        let root = "/org/a11y/atspi/accessible/root";
+        for [path, role_name, name, _] in [[root, "application", "app", ""], ["/w", "frame", "W", root]]
+            .iter()
+            .chain(nodes)
+        {
+            let all = [["/w", "", "", root]];
+            let kids = all.iter().chain(nodes).filter(|n| n[3] == *path);
+            let kids = kids.map(|n| obj(":1.5", n[0])).collect();
+            let height = if path.ends_with('0') { 0 } else { 20 };
+            let role = if *role_name == "application" { 75 } else { 39 };
+            bus.add(obj(":1.5", path), role_name, role, name, [0, 0, 90, height], kids, None);
+        }
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let (roots, _) = read_tree(&mut bus, target, &probe, [0.0, 0.0, 400.0, 300.0], [400, 300], false).unwrap();
+        let (table, _) = element_table(&roots, target, [400, 300]);
+        table.into_iter().map(|e| (e.role, e.title)).collect()
+    }
+
+    fn pairs(all: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
+        all.iter().map(|(r, t)| (r.to_string(), some(t))).collect()
+    }
+
+    #[test]
+    fn what_opens_a_menu_is_a_menu_item() {
+        let bar = [
+            ["/bar", "menu bar", "", "/w"],
+            ["/file", "menu", "File", "/bar"],
+            ["/new", "menu", "New", "/file"],
+            // The one LibreOffice draws itself, of no height.
+            ["/bar0", "menu bar", "", "/w"],
+            ["/again", "menu", "File", "/bar0"],
+        ];
+        assert_eq!(table_of(&bar), pairs(&[("menuitem", "File"), ("menuitem", "New")]));
+        let gtk4 = [["/m", "menu", "Main", "/w"], ["/i", "menu item radio", "Fixed", "/m"]];
+        assert_eq!(table_of(&gtk4), pairs(&[("menuitem", "Fixed")]), "the popover is none");
+    }
+
+    #[test]
+    fn a_control_without_a_name_is_called_what_is_written_on_it() {
+        let row = [
+            ["/row", "row", "", "/w"],
+            ["/box", "generic", "", "/row"],
+            ["/a", "label", "Center New Windows", "/box"],
+            ["/on", "switch", "", "/box"],
+            ["/b", "label", "On", "/on"],
+        ];
+        let table = table_of(&row);
+        assert_eq!(table[..2], pairs(&[("row", "Center New Windows"), ("checkbox", "On")]));
+    }
+
+    #[test]
+    fn a_menu_button_of_gtk_4_is_listed_once() {
+        let twice = [
+            ["/out", "button", "Main Menu", "/w"],
+            ["/in", "toggle button", "Main Menu", "/out"],
+            ["/other", "button", "Split", "/w"],
+            ["/part", "button", "Arrow", "/other"],
+        ];
+        let want = [("button", "Main Menu"), ("button", "Split"), ("button", "Arrow")];
+        assert_eq!(table_of(&twice), pairs(&want));
+    }
+
+    #[test]
+    fn gtk_4_names_its_roles_as_aria_does() {
+        for (name, want) in [
+            ("text box", "field"),
+            ("search box", "field"),
+            ("checkbox", "checkbox"),
+            ("radio", "radio"),
+            ("tab", "tab"),
+            ("option", "row"),
+            ("grid cell", "cell"),
+            ("menu item checkbox", "menuitem"),
+            ("button menu", "button"),
+        ] {
+            assert_eq!(role(name), (want, false), "{name}");
+        }
+        // A password field of GTK 4 is a "text box" too: its number tells.
+        let password = NodeInfo {
+            role: ROLE_PASSWORD_TEXT,
+            role_name: "text box".into(),
+            ..Default::default()
+        };
+        assert!(password.secure());
     }
 
     #[test]

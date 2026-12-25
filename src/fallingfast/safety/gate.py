@@ -71,11 +71,12 @@ from ..commands import (
     element_dialog,
     element_name,
     element_names,
+    element_role,
     quote,
 )
 from ..decide import base as q
 from ..decide.base import Answer, Decider, MalformedDecision
-from ..decide.local import BACKS_OUT, NOT_SAVING, LocalDecider, normalize, readings, risky, words_of
+from ..decide.local import BACKS_OUT, NOT_SAVING, LocalDecider, in_your_name, normalize, readings, risky, words_of
 from ..platforms import resolve_platform
 from ..types import Frame
 from ..usage import usage_kw
@@ -2110,7 +2111,8 @@ class SafetyGate:
     def floor(cmd: Command, under: str = "", targets: Sequence[dict] = ()) -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
-        help "Move to Trash", a Submit button); or a button in a dialog whose
+        help "Move to Trash", a Submit button) or act for the user (button
+        "Book 22:00 seat", "Report all reviews as spam"); or a button in a dialog whose
         title or text is risky (OK under "Delete Report 12?"), unless the
         button backs out (Cancel, No)."""
         if under and risky(under):
@@ -2123,7 +2125,9 @@ class SafetyGate:
             dialog = element_dialog(el)
             # "Don't Save" throws the changes away; under a question about deleting it backs out.
             discards = NOT_SAVING.match(normalize(element_name(el))) and not risky(dialog)
-            if dock_bin or discards or any(risky(n) for n in names):
+            role = element_role(el)
+            acts = role in ("button", "link", "menuitem") and any(in_your_name(n, role == "button") for n in names)
+            if dock_bin or discards or acts or any(risky(n) for n in names):
                 return f"target is {element_describe(el)}"
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"

@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Capture, Frame};
+use fallingfast_client_core::backend::{Capture, Frame, TopWindow};
 use fallingfast_client_core::plan::Held;
 use fallingfast_client_core::privacy::{
     CapturePlan, HideFilter, ProcessProbe, Stacked, TargetBinding, WindowInfo, is_hidden_app,
@@ -68,6 +68,7 @@ struct Atoms {
     wm_desktop: u32,
     opacity: u32,
     opaque_region: u32,
+    wm_name: u32,
 }
 
 /// An X server that is not the user's: its display number and the secret
@@ -120,6 +121,7 @@ impl X11 {
             wm_desktop: atom(b"_NET_WM_DESKTOP")?,
             opacity: atom(b"_NET_WM_WINDOW_OPACITY")?,
             opaque_region: atom(b"_NET_WM_OPAQUE_REGION")?,
+            wm_name: atom(b"_NET_WM_NAME")?,
         };
         Ok(X11 {
             conn,
@@ -362,6 +364,53 @@ impl X11 {
             .filter(|s| !s.is_empty())
             .map(|s| String::from_utf8_lossy(s).into_owned())
             .collect()
+    }
+
+    fn title(&self, w: Window) -> String {
+        let get = self
+            .conn
+            .get_property(false, w, self.atoms.wm_name, AtomEnum::ANY, 0, 256);
+        let read = get.ok().and_then(|c| c.reply().ok()).map(|r| r.value);
+        String::from_utf8_lossy(&read.unwrap_or_default()).into_owned()
+    }
+
+    /// Where the shown windows of a process are, each with its title.
+    pub fn titled(&self, pid: u32) -> Vec<([i32; 4], String)> {
+        self.list()
+            .into_iter()
+            .filter(|w| w.pid == Some(pid) && w.viewable && !w.hidden)
+            .map(|w| (w.rect, self.title(w.id)))
+            .collect()
+    }
+
+    /// The windows at a point, topmost first, in the server's own order. None
+    /// when one of them does not say whose it is, or on any failure.
+    pub fn at(&self, x: i32, y: i32) -> Option<Vec<TopWindow>> {
+        let tree = self.conn.query_tree(self.root).ok()?.reply().ok()?;
+        let known = self.list();
+        let mut out = Vec::new();
+        for top in tree.children.into_iter().rev() {
+            let attrs = self.conn.get_window_attributes(top).ok()?.reply().ok()?;
+            if attrs.map_state != MapState::VIEWABLE || attrs.class == WindowClass::INPUT_ONLY {
+                continue;
+            }
+            let geo = self.conn.get_geometry(top).ok()?.reply().ok()?;
+            let border = 2 * i32::from(geo.border_width);
+            let inside =
+                |at: i32, from: i16, size: u16| (0..i32::from(size) + border).contains(&(at - i32::from(from)));
+            if !inside(x, geo.x, geo.width) || !inside(y, geo.y, geo.height) {
+                continue;
+            }
+            let w = known.iter().find(|w| w.frame == top)?;
+            out.push(TopWindow {
+                pid: w.pid?,
+                title: self.title(w.id),
+                rect: w.rect.map(f64::from),
+                popup: attrs.override_redirect && w.id == top,
+                ..Default::default()
+            });
+        }
+        Some(out)
     }
 
     /// The window the window manager says is in front.

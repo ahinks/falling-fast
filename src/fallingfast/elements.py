@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import veil
-from .commands import element_name, element_role, quote
+from .commands import Command, element_name, element_role, quote
 
 MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this many
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
@@ -62,11 +62,49 @@ ACTIONABLE = {
     "AXColorWell",
 } | {"button", "field", "link", "tab", "menuitem", "cell", "row", "checkbox", "radio", "combobox", "slider"}
 
+# Roles that keep keyboard focus once clicked or pressed (Return there
+# submits the field's form or does nothing; it presses no button).
+TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
+# What a press ticks. The keyboard focus then stays where it was, or is on the
+# box itself: a `type` that names no field after one of these is meant for
+# another field, and would land in the last one.
+TICK_ROLES = {"AXCheckBox", "AXRadioButton", "checkbox", "radio"}
+# Never a place to type in.
+NO_TEXT_ROLES = TICK_ROLES | {"AXLink", "link"}
 
 # Roles (element_role) that only show something, and the controls such a piece
 # may sit in.
 CONTENT_ROLES = {"text", "statictext", "image"}
 CONTROL_ROLES = {role.removeprefix("AX").lower() for role in ACTIONABLE}
+
+
+def has_a_field(elements: dict[int, dict]) -> bool:
+    """One of them takes text now."""
+    return any(el.get("role") in TEXT_ROLES and el.get("enabled") is not False for el in elements.values())
+
+
+def takes_no_text(el: dict, page: bool) -> bool:
+    """`page`: a web page, where a button is one. Some apps call a field so."""
+    role = el.get("role")
+    return role in NO_TEXT_ROLES or (page and role == "AXButton")
+
+
+def typed_nowhere(before: Command | None, cmd: Command, table: ElementTable | None) -> str | None:
+    """Why a typing line cannot be meant for where it would go: `type #3 "x"`
+    on a checkbox, or `type "x"` after `press #2` (a radio button) or after
+    `focus #1` (a link)."""
+    if table is None or cmd.verb not in ("type", "el_type"):
+        return None
+    at = cmd if cmd.verb == "el_type" else before
+    if at is None:
+        return None
+    el = at.args.get("element") or {}
+    if at.verb in ("el_type", "el_focus") and takes_no_text(el, table.page is not None):
+        n = at.args["el"]
+        return f"#{n} is a {element_role(el)} and takes no text. To use it: press #{n}"
+    if at.verb == "el_press" and el.get("role") in TICK_ROLES and has_a_field(table.elements):
+        return 'say which field it is for: type #N "..."'
+    return None
 
 
 def _adds_nothing(el: dict, controls: list[dict]) -> bool:

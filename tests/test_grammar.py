@@ -16,8 +16,8 @@ import pytest
 
 from fallingfast.brain.grammar import MAX_BROWSER_LINES, MAX_LINES, number_range, planner_grammar
 from fallingfast.brain.prompt import system_prompt
-from fallingfast.commands import Command, LineParser, parse_line
-from fallingfast.elements import parse_table
+from fallingfast.commands import Command, LineParser, Rejected, parse_line
+from fallingfast.elements import parse_table, typed_nowhere
 from fallingfast.providers import _http, openai_compatible
 from fallingfast.providers.base import Message
 from fallingfast.providers.fake import FakeProvider
@@ -153,14 +153,14 @@ def pattern(rules: dict, name: str = "root") -> re.Pattern:
     return re.compile(build(rules[name]))
 
 
-def table(w: int = W, h: int = H):
+def table(w: int = W, h: int = H, *more):
     els = [
         dict(n=1, role="field", placeholder="Search", x=4, y=10, w=80, h=16),
         dict(n=2, role="button", title="Send", x=90, y=10, w=30, h=16),
         dict(n=7, role="button", title="Redo", x=4, y=60, w=30, h=16, enabled=False),
         dict(n=143, role="link", title="Help", x=4, y=90, w=30, h=16),
     ]
-    return parse_table(dict(table="t", frame_seq=1, frame=[w, h], elements=els))
+    return parse_table(dict(table="t", frame_seq=1, frame=[w, h], elements=[*els, *more]))
 
 
 SESSIONS = {
@@ -174,6 +174,12 @@ SESSIONS = {
     "guide": {"guide": True, "elements": True, "platform": "linux"},
     "old guide": {"guide": True, "draw": False, "elements": True, "platform": "macos"},
 }
+
+
+def one_line(rules: dict) -> dict:
+    """The rules with `line` as every line on its own, whatever may follow it."""
+    parts = [rules[k] for k in ("nowhere", "firm", "loose") if k in rules]
+    return {**rules, "line": ("alt", [a for _, alts in parts for a in alts])} if parts else rules
 
 
 def build(kw: dict, w: int = W, h: int = H):
@@ -202,7 +208,8 @@ def test_every_sampled_reply_parses(kind):
                 find=kw.get("find", False),
             )
             lines = reply.removesuffix("\n").split("\n")
-            assert len(lines) <= limit
+            # A `type` that names no field comes on top of the line before it.
+            assert len(lines) - sum(x.startswith('type "') for x in lines) <= limit
             out = parser.feed(reply) + parser.flush()
             assert not parser.prose, (reply, parser.prose)
             assert len(out) == len(lines), reply
@@ -213,7 +220,7 @@ def test_every_sampled_reply_parses(kind):
 def test_every_line_rule_is_reached():
     """The sampler test means little unless each alternative is written."""
     for kind, kw in SESSIONS.items():
-        rules, *_ = build(kw)
+        rules = one_line(build(kw)[0])
         rng = random.Random(1)
         for alternative in rules["line"][1]:
             only = {**rules, "one": ("alt", [alternative])}
@@ -296,7 +303,7 @@ ACT = [
     ],
 )
 def test_offered_lines_are_allowed_and_others_are_not(kind, allowed, refused):
-    rules, *_ = build(SESSIONS[kind])
+    rules = one_line(build(SESSIONS[kind])[0])
     line = pattern(rules, "line")
     done = pattern(rules, "done") if "done" in rules else None
     for text in allowed:
@@ -312,6 +319,52 @@ def test_done_ends_a_reply():
     # The last line needs no newline: that is where a model ends.
     assert reply.fullmatch("click 1 2") and reply.fullmatch('click 1 2\ndone "x"')
     assert not reply.fullmatch("") and not reply.fullmatch("click 1 2click 3 4")
+
+
+def test_after_a_tick_typing_names_its_field():
+    """elements.typed_nowhere refuses the line; here it cannot be written."""
+    yes = dict(n=9, role="radio", title="Yes", x=4, y=70, w=30, h=8)
+    form = table(W, H, yes)
+    rules = read(planner_grammar(width=W, height=H, elements=form, browser=True))
+    reply = pattern(rules)
+    for good in (
+        'press #9\ntype #1 "2"\npress #2\ntype "x"',
+        'type "x"\npress #9\nclick 1 2\ntype "x"\ndone "x"',
+        'focus #1\ntype "x"\npress #9\ndone "x"\n',
+        "press #9\npress #9",
+        'type "x"\ndone "x"',
+        "focus #143\npress return",
+    ):
+        assert reply.fullmatch(good), good
+    for bad in (
+        'type #143 "Help"',
+        'focus #143\ntype "Help"',
+        'press #9\ntype "2"',
+        'click #9\ntype "2"\ndone "x"',
+        'type #9 "2"',
+    ):
+        assert not reply.fullmatch(bad), bad
+    # A page of links and buttons: nothing on it takes text.
+    parts = [dict(n=1, role="AXLink", title="Next", x=4, y=70, w=30, h=8)]
+    parts += [dict(n=2, role="AXButton", title="Buy", x=40, y=70, w=30, h=8)]
+    page = dict(table="t", frame_seq=1, frame=[W, H], elements=parts)
+    for form_, takes in (
+        (parse_table({**page, "page": {"url": "https://a.example"}}), False),
+        (parse_table(page), True),
+    ):
+        shop = pattern(read(planner_grammar(width=W, height=H, elements=form_, browser=True)))
+        assert shop.fullmatch('press #2\nfocus #1\npress return\ntype "x"')
+        for line in ('type #2 "x"', 'focus #2\ntype "x"'):
+            assert bool(shop.fullmatch(line)) == takes, line
+    rng = random.Random(5)
+    for _ in range(300):
+        parser = LineParser(width=W, height=H, elements=form)
+        out = parser.feed(sample(rules, rng)) + parser.flush()
+        assert not parser.prose
+        for before, p in zip([None, *out], out):
+            if isinstance(p, Rejected):
+                break  # and so ends the reply
+            assert not typed_nowhere(before, p, form), (before, p)
 
 
 def test_every_command_the_prompts_list_has_a_rule():
@@ -334,8 +387,9 @@ def test_number_range(low, high):
 
 
 # ------------------------------------------------------------- which servers
-def serve(owner, template="{{ messages }}", reject=None, seen=None):
-    """A model server's replies; `reject`: the status for a request with a grammar."""
+def serve(owner, template="{{ messages }}", reject=None, seen=None, shown=None):
+    """A model server's replies; `reject`: the status for a request with a grammar;
+    `shown`: how llama.cpp writes a request with thinking off (None: it cannot)."""
 
     def handle(request):
         seen.append(request)
@@ -345,6 +399,9 @@ def serve(owner, template="{{ messages }}", reject=None, seen=None):
         if path == "/props":
             return httpx.Response(200, json={"chat_template": template})
         body = json.loads(request.content)
+        if path == "/apply-template":
+            assert body["chat_template_kwargs"] == {"enable_thinking": False}
+            return httpx.Response(200 if shown else 404, json={"prompt": shown} if shown else {})
         if reject and ("grammar" in body or "structured_outputs" in body):
             return httpx.Response(reject, json={"error": {"message": "Failed to parse grammar"}})
         sse = 'data: {"choices":[{"delta":{"content":"click 1 2\\n"}}]}\n\ndata: [DONE]\n\n'
@@ -370,7 +427,7 @@ def ask(monkeypatch, client, *, turns=1, model="qwen2.5vl:7b", base="http://127.
 
 
 def bodies(seen):
-    return [json.loads(r.content) for r in seen if r.method == "POST"]
+    return [json.loads(r.content) for r in seen if r.url.path.endswith("/chat/completions")]
 
 
 @pytest.mark.parametrize(
@@ -403,6 +460,22 @@ def test_thinking_models_and_other_servers_are_left_alone(monkeypatch, how):
     client = serve(how.pop("owner", "llamacpp"), how.pop("template", "{{ messages }}"), seen=seen)
     ask(monkeypatch, client, **how)
     assert not {"grammar", "structured_outputs"} & set(bodies(seen)[0])
+
+
+@pytest.mark.parametrize(
+    "shown, held",
+    [
+        ("user hi assistant <think>\n\n</think>\n\n", True),
+        ("user hi assistant <think>\n", False),  # it would still think
+        ("user hi assistant", False),
+        ("<think></think> user hi assistant", False),
+    ],
+)
+def test_a_model_whose_thinking_llamacpp_can_switch_off_gets_the_grammar(monkeypatch, shown, held):
+    seen = []
+    ask(monkeypatch, serve("llamacpp", "{% if enable_thinking %}<think>", seen=seen, shown=shown), turns=2)
+    for body in bodies(seen):
+        assert ("grammar" in body) == ("chat_template_kwargs" in body) == held
 
 
 def test_a_server_that_refuses_the_grammar_is_asked_without_it_from_then_on(monkeypatch):

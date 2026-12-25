@@ -20,13 +20,12 @@ from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
 from ..commands import POINTER, Command, parse_line
-from ..elements import ElementStore, ElementTable
+from ..elements import TEXT_ROLES, ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
 from ..usage import UsageSink, usage_kw
 
 # Each set: the names a Mac uses, then those of the Windows and Linux clients.
-TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
 BUTTON_ROLES = {
     "AXButton",
     "AXMenuButton",

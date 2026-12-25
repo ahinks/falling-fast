@@ -68,8 +68,9 @@ class Decision(BaseModel):
 
 
 class Bridge:
-    def __init__(self):
+    def __init__(self, port: int | None = None):
         self.local = None
+        self.port = port
 
     async def close(self):
         if self.local:
@@ -91,35 +92,40 @@ class Bridge:
             return None
         return reader, writer, token
 
-    async def call(self, op, **args):
-        path = socket_path(int(os.getenv("FALLINGFAST_PORT", "8765")))
-        conn = None
+    async def ask(self, op, **args):
+        """The running brain's reply: {"value": ...}, or without one when it
+        has no session or does not run."""
+        path = socket_path(self.port or int(os.getenv("FALLINGFAST_PORT", "8765")))
         if sys.platform == "win32":
             conn = await self._open_windows(path)
         else:
             try:
-                reader, writer = await asyncio.open_unix_connection(path, limit=16 << 20)
-                conn = reader, writer, None
+                conn = (*await asyncio.open_unix_connection(path, limit=16 << 20), None)
             except (FileNotFoundError, ConnectionRefusedError):
-                pass
-        if conn is not None:
-            reader, writer, token = conn
-            request = dict(op=op, **args)
-            if token is not None:
-                request["token"] = token
-            try:
-                writer.write(json.dumps(request).encode() + b"\n")
-                await writer.drain()
-                response = json.loads(await reader.readline())
-            finally:
-                writer.close()
-            if token is not None and response.get("error") == "unauthorized":
-                response = {}  # endpoint file from an older run: use the local session
-            if "error" in response:
-                raise ValueError(response["error"])
-            if "value" in response:
-                await self.close()
-                return response["value"]
+                conn = None
+        if conn is None:
+            return {}
+        reader, writer, token = conn
+        request = dict(op=op, **args)
+        if token is not None:
+            request["token"] = token
+        try:
+            writer.write(json.dumps(request).encode() + b"\n")
+            await writer.drain()
+            response = json.loads(await reader.readline())
+        finally:
+            writer.close()
+        if token is not None and response.get("error") == "unauthorized":
+            return {}  # endpoint file from an older run: use the local session
+        if "error" in response:
+            raise ValueError(response["error"])
+        return response
+
+    async def call(self, op, **args):
+        reply = await self.ask(op, **args)
+        if "value" in reply:
+            await self.close()
+            return reply["value"]
         if args.get("place"):
             raise ValueError("Falling Fast is not running: the user opens it, then its side panel in the browser")
         if not self.local:

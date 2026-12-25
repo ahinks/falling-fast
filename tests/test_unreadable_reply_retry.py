@@ -30,7 +30,7 @@ class Planner(FakeProvider):
         self.replies = list(replies)
 
     async def stream(self, messages, **kw):
-        self.calls.append({"messages": messages, "images": 0})
+        self.calls.append({"messages": messages, "images": len(kw.get("images", ()))})
         reply = self.replies.pop(0) if self.replies else 'done "nothing left"\n'
         parts = reply if isinstance(reply, list) else [reply]
         for part in parts:

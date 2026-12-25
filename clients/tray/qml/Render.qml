@@ -118,7 +118,9 @@ Window {
                 replay: "",
                 offer: "",
                 kept: false,
-                plan: ""
+                plan: "",
+                answer: "",
+                saved: ""
             },
             {
                 aid: 1,
@@ -134,7 +136,9 @@ Window {
                 replay: "",
                 offer: "",
                 kept: false,
-                plan: ""
+                plan: "",
+                answer: "",
+                saved: ""
             },
             {
                 aid: 2,
@@ -150,7 +154,9 @@ Window {
                 replay: "Replayed",
                 offer: "Next time I can do this without the model",
                 kept: false,
-                plan: "Press \"Rename\"\nType \"Lisbon\" into \"Name\""
+                plan: "Press \"Rename\"\nType \"Lisbon\" into \"Name\"",
+                answer: "The 9:05 to Lisbon is the cheapest at 24 euros and takes 2 hours 50.\nThe 11:39 costs 31 euros and is 20 minutes faster.",
+                saved: "Saved as Documents/Falling Fast/Rename the photos.txt"
             }
         ]
     }
@@ -177,6 +183,40 @@ Window {
                         needs_key: false
                     }
                 ],
+                setup: {
+                    working: false,
+                    error: "",
+                    rows: [
+                        {
+                            id: "model",
+                            title: "Model",
+                            state: "ready",
+                            text: "qwen3-vl:4b-instruct answered in 1.1 seconds.",
+                            go: ""
+                        },
+                        {
+                            id: "browser",
+                            title: "Browser",
+                            state: "optional",
+                            text: "Not connected. Open your browser, or add the extension.",
+                            go: "browser"
+                        },
+                        {
+                            id: "voice",
+                            title: "Speaking",
+                            state: "ready",
+                            text: "Hold Ctrl+Space and speak.",
+                            go: ""
+                        },
+                        {
+                            id: "pointer",
+                            title: "Local pointer",
+                            state: "optional",
+                            text: "Finds buttons on this computer, so your model reads fewer pictures.",
+                            go: "engines"
+                        }
+                    ]
+                },
                 provider: "Local",
                 model: "",
                 default_model: "qwen3-vl:4b-instruct",

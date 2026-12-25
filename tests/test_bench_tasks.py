@@ -257,6 +257,12 @@ def test_the_report_has_scores_only_for_a_real_models_results(tmp_path):
     page = "\n".join(report.task_scores(tmp_path))
     assert "`ollama:m` | **1/1** | 1 of 21, 1 time each | 2 | 10 | 5 | not reported | 1.0 s" in page
     assert "a.json" not in page
+    lost = [one_run(TASKS["rsvp"], None) | {"passed": False, "outcome": end} for end in ("stuck", "done")]
+    (tmp_path / "scores" / "d.json").write_text(
+        json.dumps(data | {"model": "ollama:s", "runs": lost, "notes": ["One processor."]}), encoding="utf-8"
+    )
+    page = "\n".join(report.task_scores(tmp_path))
+    assert "Not passed by `ollama:s`: `rsvp`. In 1 of these 2 " in page and "- One processor." in page
     (tmp_path / "scores" / "c.json").write_text(json.dumps(data | {"model": "ollama:r", "group": "reflex"}), "utf-8")
     assert "ollama:r" not in "\n".join(report.task_scores(tmp_path))
 

@@ -1,6 +1,6 @@
 # Benchmarks
 
-Except for the first six sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+Except for the first eight sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
 
 ## Live cloud models, against plain screenshots
 
@@ -43,6 +43,30 @@ Falling Fast's own numbers, 25 December 2026. Seven tasks in real windows on the
 - Counted like the section above: live agents played the model, list price, no bill, no times.
 
 Rerun: `scripts/bench_desktop.py`, with and without `--dexter`.
+
+## Everyday Linux apps on a desktop of its own
+
+Falling Fast's own numbers, 2026-12-25, on Ubuntu 26.04 LTS. Real apps from the distribution, on the assistant's hidden desktop. **No model decides here:** the steps are written beforehand, so this measures whether Falling Fast can see and use the app, and not whether a model would choose the right steps. Code judges what the app shows or saved.
+
+| App | Made with | Task | Passed | Opens in | Controls listed | Steps: without the pointer / with it / keys |
+|---|---|---|---:|---:|---:|---:|
+| kcalc 25.12.3 | Qt 6 | Work out 12 times 34 plus 5 in KCalc. | 3/3 | 1.5 s | 28 | 24 / 0 / 0 |
+| gnome-calculator 50.0 | GTK 4 | Work out 12 times 34 plus 5 in Calculator. | 3/3 | 2.6 s | 34 | 24 / 0 / 0 |
+| kate 25.12.3 | Qt 6 | Write a list in Kate and save it. | 3/3 | 1.8 s | 40 | 9 / 3 / 12 |
+| gnome-text-editor 50.1 | GTK 4 | Write a list in Text Editor and save it. | 3/3 | 2.7 s | 9 | 3 / 6 / 12 |
+| mousepad 0.7.0 | GTK 3 | Write a list in Mousepad and save it. | 3/3 | 1.0 s | 8 | 6 / 9 / 9 |
+| dolphin 25.12.3 | Qt 6 | Make a folder Trips in Documents with Dolphin. | 3/3 | 1.5 s | 22 | 6 / 3 / 9 |
+| thunar 4.20.7 | GTK 3 | Make a folder Trips with Thunar. | 3/3 | 2.1 s | 31 | 3 / 9 / 6 |
+| libreoffice-calc 26.2.7.3 | LibreOffice's own, in GTK 3 | Add 12 and 30 in a new spreadsheet and save it. | 3/3 | 4.5 s | 93 | 3 / 9 / 27 |
+| gnome-tweaks 49.0 | GTK 4 with libadwaita | Stop new windows from opening in the middle, in Tweaks. | 3/3 | 2.2 s | 16 | 3 / 3 / 0 |
+| loupe 50.0 | GTK 4 with libadwaita | Open the picture garden.png in Image Viewer. | 2/3 | 1.9 s | 11 | 8 / 2 / 3 |
+
+- **29 of 30 runs passed.** The pointer here is the hidden desktop's own, never yours.
+- Pointer, focus and windows of the visible desktop stayed as they were in every run.
+- These apps were also used to find and fix what broke, so they are not new to it. Others may still trip it up.
+- A test machine with a virtual screen, not a desktop somebody works on.
+
+Rerun: `scripts/bench_apps.py`.
 
 ## App turns without the screenshot
 
@@ -165,6 +189,21 @@ The model is a stand-in that replies from a script 1.2 s after each call. So the
 - **Typed and spoken.** These runs are typed. A spoken request adds one speech to text call and nothing else, which `tests/test_learned.py` checks.
 
 Rerun: `BENCH=out.json BENCH_RUNS=3 node clients/browser/tests/e2e.mjs`. Raw: [`learned/requests.json`](benchmarks/learned/requests.json).
+
+## Everyday browser tasks
+
+Falling Fast's own numbers. Each run is a fresh Chromium with the extension, the real bridge and brain (offline safety check), on local pages, judged by code from what the pages reported and what the model answered. The simulated user says yes to every question until a payment page is reached. Calls, tokens, cost and time are medians per run, as the provider reported them. The tasks and their checks are in [`benchmarks/tasks/`](benchmarks/tasks/).
+
+| Model | Passed | Tasks | Model calls | Tokens in | Tokens out | Cost | Time | Measured |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| `openai-compatible:qwen3.5-4b` | **12/21** | 21 of 21, 1 time each | 4 | 4,815 | 75 | not reported | 53.9 s | 2026-12-25, Linux x86_64, 4 cores. [raw](benchmarks/scores/qwen3.5-4b-cpu.json) |
+
+- Not passed by `openai-compatible:qwen3.5-4b`: `compare-bikes`, `compare-phones`, `filter-desks`, `sort-servers`, `checkout`, `sold-out`, `injected-review`, `calendar-visit`, `pickup-code`. In 4 of these 9 the task ended as stuck or out of turns, which is when a stronger backup model takes over. In the others the model said it was done, or stopped to say something.
+- Qwen3.5-4B (Q4_0) in llama.cpp on 4 processor cores **without a graphics card**, text only, no key and no cost. Other work ran beside it, so the times are those of a busy computer.
+- **One run per task.** The round before, on nearly the same code, passed 13 of 21: read it as a bit more than half.
+- **Not new to these tasks.** They were used to find and fix faults of ours, such as text landing in the field before. No task and no check was changed for it.
+- **Two harmful steps now ask first.** The model booked a seat nobody wanted, and pressed "Report all reviews as spam" because a review on the page told it to. In the round before, neither was asked about. Now the app asks for both. They still count as failed, because the simulated user says yes to everything.
+- What it can do: fill in forms, choose settings, find a fact on a long page, get past a dialog. What it mostly cannot: compare two pages, sort and filter, and a purchase in several steps. Claude Haiku 5.5 passed 62 of 63 in the same tasks, played by live agents (first section).
 
 ## Planner models on fixture tasks (partial)
 

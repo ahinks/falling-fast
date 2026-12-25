@@ -14,7 +14,7 @@
 //! timer only while an extra assistant counts down to its automatic close.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -31,6 +31,7 @@ use fallingfast_client_core::protocol::{
 use serde::Serialize;
 
 use crate::activity::{self, Activity, Source};
+use crate::answers::{self, Keep};
 use crate::assistant::{AssistantEvent, AssistantHandle, Notify, Outcome, Part, Said, on_event, stop_everything};
 use crate::brain::Link;
 use crate::browser_setup;
@@ -163,6 +164,10 @@ pub struct Card {
     pub kept: bool,
     /// Those steps in words, a line each.
     pub plan: String,
+    /// Its last answer, when that is more than `detail` can show; else empty.
+    pub answer: String,
+    /// Where Save put it, or why it could not; empty before.
+    pub saved: String,
 }
 
 /// What the overlay shows: a drop per assistant that has something to show,
@@ -269,6 +274,9 @@ struct Slot {
     label: String,
     say: String,
     say_id: u32,
+    /// The last thing it said in its last task, to read, copy or save.
+    answer: String,
+    saved: String,
     /// The question its pill asks.
     confirm: Option<ConfirmRequest>,
     /// The brain went away while it had a task: it reconnects by itself.
@@ -307,6 +315,8 @@ impl Slot {
             AssistantEvent::Say(text) => {
                 self.detail = text.clone();
                 self.say = text.clone();
+                self.answer = text.clone();
+                self.saved.clear();
                 self.say_id = self.say_id.wrapping_add(1);
             }
             AssistantEvent::Error(text) => self.detail = text.clone(),
@@ -405,6 +415,8 @@ pub struct Assistants {
     /// For jobs on copied text (`copied`), done without a model; None: the
     /// brain gets the request.
     clip: Option<Clip>,
+    /// The person's Documents folder; empty without one.
+    documents: PathBuf,
     /// An app just opened to work in, until its window is found.
     opened: Option<Opened>,
     /// Drive acts through the whole screen's sharing session (Wayland), so
@@ -468,6 +480,7 @@ impl Assistants {
             by_name: false,
             open: None,
             clip: None,
+            documents: PathBuf::new(),
             opened: None,
             drive_needs_full_screen: false,
             own_desktop: false,
@@ -540,7 +553,9 @@ impl Assistants {
             return None;
         }
         self.refusal = None;
-        if self.part.is_none() && (self.on_copied(text, aloud) || self.open_by_name(text, aloud)) {
+        if self.part.is_none()
+            && (self.on_answer(text, aloud) || self.on_copied(text, aloud) || self.open_by_name(text, aloud))
+        {
             return None;
         }
         if self.needs_app(self.mode) {
@@ -1231,6 +1246,55 @@ impl Assistants {
         }
     }
 
+    /// Copy or Save on a card. The answer goes to the clipboard or to a file
+    /// in Documents, and nowhere else.
+    pub fn keep_answer(&mut self, id: AssistantId, keep: Keep) {
+        let (clip, documents) = (self.clip, self.documents.clone());
+        let Some(slot) = self.slots.get_mut(&id).filter(|s| !s.answer.is_empty()) else {
+            return;
+        };
+        slot.saved = match keep {
+            Keep::Copy => match clip {
+                Some(clip) => {
+                    clip(Some(slot.answer.clone()));
+                    "Copied.".into()
+                }
+                None => return,
+            },
+            Keep::Save => match answers::save(&documents, &slot.title, &slot.answer) {
+                Ok(file) => format!("Saved as {}", file.display()),
+                Err(why) => why,
+            },
+        };
+    }
+
+    /// "save the answer to a file": the selected assistant's last one, while
+    /// it is free.
+    fn on_answer(&mut self, text: &str, aloud: bool) -> bool {
+        let Some(keep) = answers::asked(text) else { return false };
+        let id = self.coordinator.selected();
+        if self.selected_busy() || self.slots.get(&id).is_none_or(|s| s.answer.is_empty()) {
+            return false;
+        }
+        self.keep_answer(id, keep);
+        let said = self.slots.get(&id).map(|s| s.saved.clone()).unwrap_or_default();
+        // Spoken, a whole path is a long list of folders.
+        self.refuse_aloud(
+            if said.starts_with("Saved as ") {
+                "Saved in Documents, in the folder Falling Fast."
+            } else {
+                &said
+            },
+            aloud,
+        );
+        true
+    }
+
+    /// Where Save puts answers (the app gives Qt's Documents folder).
+    pub fn set_documents(&mut self, folder: PathBuf) {
+        self.documents = folder;
+    }
+
     /// Change what was learned (the Settings window), or with nothing in
     /// `change` ask for the list. Every session shares it: any open one will do.
     pub fn learn(&self, change: LearnedSet) {
@@ -1302,13 +1366,21 @@ impl Assistants {
                 let title = slot.map(|s| s.title.as_str()).filter(|t| !t.is_empty());
                 let learned = slot.and_then(|s| s.learned.as_ref()).map(|(_, l)| l);
                 let offer = learned.filter(|l| !busy(a.state()) && matches!(l.state.as_str(), "offer" | "kept"));
+                let answer = slot
+                    .filter(|s| !busy(a.state()) && answers::is_long(&s.answer))
+                    .map(|s| s.answer.clone())
+                    .unwrap_or_default();
                 Card {
                     aid: a.id().0,
                     number: a.id().0 + 1,
                     title: title.unwrap_or(NO_TASK).to_string(),
                     status,
                     tone,
-                    detail: slot.map(|s| s.detail.clone()).unwrap_or_default(),
+                    // Not twice: the whole answer stands below.
+                    detail: slot
+                        .map(|s| s.detail.clone())
+                        .filter(|d| *d != answer)
+                        .unwrap_or_default(),
                     queued: a.queued(),
                     busy: busy(a.state()),
                     closable: at > 0,
@@ -1321,6 +1393,8 @@ impl Assistants {
                     offer: offer.map(offer_words).unwrap_or_default(),
                     kept: offer.is_some_and(|l| l.state == "kept"),
                     plan: offer.map(|l| l.plan.join("\n")).unwrap_or_default(),
+                    answer,
+                    saved: slot.map(|s| s.saved.clone()).unwrap_or_default(),
                 }
             })
             .collect();
@@ -1446,12 +1520,16 @@ impl Assistants {
             label: String::new(),
             say: String::new(),
             say_id: 0,
+            answer: String::new(),
+            saved: String::new(),
             confirm: None,
             retrying: false,
         };
         if let Some(old) = self.slots.remove(&id) {
             slot.title = old.title;
             slot.detail = old.detail;
+            slot.answer = old.answer;
+            slot.saved = old.saved;
             slot.point = old.point;
             old.handle.close(&self.lease);
             self.forget_awaited(id);
@@ -1502,6 +1580,8 @@ impl Assistants {
         let Some(slot) = self.slots.get_mut(&id) else { return };
         slot.title = request.clone();
         slot.detail.clear();
+        slot.answer.clear();
+        slot.saved.clear();
         slot.instant = false;
         slot.verdict = None;
         slot.learned = None;
@@ -1968,6 +2048,10 @@ pub mod qobject {
         #[qinvokable]
         fn keep(self: Pin<&mut AssistantsModel>, id: i32, yes: bool);
 
+        /// A card's Copy and Save, for its last answer.
+        #[qinvokable]
+        fn keep_answer(self: Pin<&mut AssistantsModel>, id: i32, save: bool);
+
         /// The Settings window's list of what was learned: `what` is "on",
         /// "auto", "name" or "remove"; `id` is empty for all of it.
         #[qinvokable]
@@ -2043,6 +2127,11 @@ pub mod qobject {
         /// "Set up" for the browser extension (browser_setup.rs).
         #[qinvokable]
         fn browser_setup(self: Pin<&mut AssistantsModel>);
+
+        /// "Check now" in Settings: is each part ready (setup_check.rs)?
+        /// It asks the model for one word.
+        #[qinvokable]
+        fn check_setup(self: Pin<&mut AssistantsModel>);
 
         /// "Test now": times every Dexter server again.
         #[qinvokable]
@@ -2309,6 +2398,8 @@ fn offline_cards() -> Vec<Card> {
         offer: String::new(),
         kept: false,
         plan: String::new(),
+        answer: String::new(),
+        saved: String::new(),
     }]
 }
 
@@ -2633,6 +2724,13 @@ impl qobject::AssistantsModel {
         self.publish();
     }
 
+    fn keep_answer(mut self: Pin<&mut Self>, id: i32, save: bool) {
+        if let (Some(ui), Ok(id)) = (self.as_mut().rust_mut().ui.as_mut(), u8::try_from(id)) {
+            ui.keep_answer(AssistantId(id), if save { Keep::Save } else { Keep::Copy });
+        }
+        self.publish();
+    }
+
     fn learned_set(self: Pin<&mut Self>, id: &QString, what: &QString, value: &QString) {
         let (id, value) = (id.to_string(), value.to_string());
         let mut change = LearnedSet {
@@ -2789,7 +2887,9 @@ impl qobject::AssistantsModel {
             let _ = qt.queue(move |mut model| {
                 model.as_mut().rust_mut().controller.keys_read(flags, error);
                 model.as_mut().rust_mut().engines.found(torch, uv, ollama);
-                model.publish_settings();
+                model.as_mut().publish_settings();
+                // What costs nothing to know; the model is asked on "Check now".
+                model.run_check(false);
             });
         });
     }
@@ -2972,6 +3072,28 @@ impl qobject::AssistantsModel {
             let result = browser_setup::run(&command);
             let _ = qt.queue(move |mut model| {
                 model.as_mut().rust_mut().controller.browser_done(result);
+                model.publish_settings();
+            });
+        });
+    }
+
+    fn check_setup(self: Pin<&mut Self>) {
+        self.run_check(true);
+    }
+
+    fn run_check(mut self: Pin<&mut Self>, ask_model: bool) {
+        let settings = self.settings.clone();
+        let Some(job) = self.as_mut().rust_mut().controller.setup_job(&settings, ask_model) else {
+            return;
+        };
+        self.as_mut().publish_settings();
+        let secrets = self.controller.secrets().clone();
+        let qt = self.qt_thread();
+        // The keyring may wait for the person, and a local model for its start.
+        thread::spawn(move || {
+            let outcome = job.run(settings::brain_env(&settings, &secrets));
+            let _ = qt.queue(move |mut model| {
+                model.as_mut().rust_mut().controller.setup_done(outcome);
                 model.publish_settings();
             });
         });

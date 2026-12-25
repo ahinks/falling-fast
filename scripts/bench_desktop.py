@@ -77,34 +77,25 @@ def right(saved, want) -> bool:
     return saved == empty | want
 
 
-def one(name: str, args, folder: Path) -> dict:
-    scene, words, want = TASKS[name]
-    apps = folder / "data" / "applications"
-    apps.mkdir(parents=True)
-    run = Path(tempfile.mkdtemp(prefix="ffb-"))  # sockets: a short path
-    states = {s: folder / f"{s}.json" for s in SCENES}
-    for s, state in states.items():
-        command = " ".join(f'"{part}"' for part in (args.app_python, APP, s, state))
-        (apps / f"bench-{s}.desktop").write_text(
-            f"[Desktop Entry]\nType=Application\nName=Planner {s.title()}\nExec={command}\nStartupWMClass=bench-{s}\n"
-        )
+def carry_out(request: str, args, folder: Path, brain: list[str], more_env: dict, seconds: int):
+    """The real brain and the real client for one request, with `folder` as the
+    home and `brain` as more of the brain's arguments. The ended client."""
+    run = tempfile.mkdtemp(prefix="ffb-")  # sockets: a short path
     at = port()
     env = {
         **{k: v for k, v in os.environ.items() if not k.startswith("FALLINGFAST_")},
         "HOME": str(folder),
         "XDG_DATA_HOME": str(folder / "data"),
-        "XDG_RUNTIME_DIR": str(run),
+        "XDG_RUNTIME_DIR": run,
         "PYTHONPATH": str(ROOT / "src"),
         "FALLINGFAST_OWN_DESKTOP": "xvfb",
         "FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL": args.url,
-        "FALLINGFAST_MAX_SECONDS": "1500",
-        "FALLINGFAST_POINTER_MAX_SECONDS": str(args.pointer_seconds),
+        "FALLINGFAST_MAX_SECONDS": str(seconds + 300),
+        **more_env,
     }
-    brain = [sys.executable, "-m", "fallingfast", "serve", "--port", str(at), "--provider", args.model]
-    brain += ["--runs-dir", str(folder / "runs")] + (["--pointer", f"dexter:{args.dexter}"] if args.dexter else [])
-    begun = time.monotonic()
+    brain = [sys.executable, "-m", "fallingfast", "serve", "--port", str(at), "--provider", args.model, *brain]
     with (folder / "brain.log").open("w") as log:
-        server = subprocess.Popen(brain, env=env, stdout=log, stderr=log)
+        server = subprocess.Popen([*brain, "--runs-dir", str(folder / "runs")], env=env, stdout=log, stderr=log)
         try:
             for _ in range(200):
                 try:
@@ -112,15 +103,31 @@ def one(name: str, args, folder: Path) -> dict:
                     break
                 except OSError:
                     time.sleep(0.1)
-            request = f"Open Planner {scene.title()}, {words}."
-            client = [*shlex.split(args.client), f"ws://127.0.0.1:{at}/v1/session", "1200", request]
-            out = subprocess.run(client, env=env, capture_output=True, text=True, timeout=1300)
+            client = [*shlex.split(args.client), f"ws://127.0.0.1:{at}/v1/session", str(seconds), request]
+            return subprocess.run(client, env=env, capture_output=True, text=True, timeout=seconds + 100)
         finally:
             server.send_signal(signal.SIGINT)
             try:
                 server.wait(10)
             except subprocess.TimeoutExpired:
                 server.kill()
+
+
+def one(name: str, args, folder: Path) -> dict:
+    scene, words, want = TASKS[name]
+    apps = folder / "data" / "applications"
+    apps.mkdir(parents=True)
+    states = {s: folder / f"{s}.json" for s in SCENES}
+    for s, state in states.items():
+        command = " ".join(f'"{part}"' for part in (args.app_python, APP, s, state))
+        (apps / f"bench-{s}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName=Planner {s.title()}\nExec={command}\nStartupWMClass=bench-{s}\n"
+        )
+    request = f"Open Planner {scene.title()}, {words}."
+    pointer = ["--pointer", f"dexter:{args.dexter}"] if args.dexter else []
+    slow = {"FALLINGFAST_POINTER_MAX_SECONDS": str(args.pointer_seconds)}
+    begun = time.monotonic()
+    out = carry_out(request, args, folder, pointer, slow, 1200)
     state = states[scene]
     saved = json.loads(state.read_text())["saved"] if state.exists() else None
     said = out.stdout.splitlines()

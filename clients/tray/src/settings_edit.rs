@@ -19,6 +19,7 @@ use crate::secrets::Secrets;
 use crate::settings::{
     self, CLEARTEXT_COPY, LOCAL_VENDORS, Look, PROVIDERS, PointerMode, Settings, dexter_key_account,
 };
+use crate::setup_check::{self, SetupCheck};
 use crate::skill;
 
 /// Copy under the pointer model switch.
@@ -114,6 +115,7 @@ pub struct SettingsController {
     timings: Timings,
     choice: Option<Choice>,
     browser: BrowserSetup,
+    setup: SetupCheck,
 }
 
 impl SettingsController {
@@ -135,6 +137,7 @@ impl SettingsController {
             timings: Timings::default(),
             choice: None,
             browser: BrowserSetup::default(),
+            setup: SetupCheck::default(),
         }
     }
 
@@ -230,6 +233,7 @@ impl SettingsController {
                 "skill": skill::state(skill::claude_folder().as_deref()),
             },
             "browser": self.browser.view(),
+            "setup": self.setup_view(s),
             "hidden_apps": s.hidden_apps,
             "speak_replies": s.speak_replies,
             "confirmations": s.confirmations,
@@ -318,6 +322,15 @@ impl SettingsController {
     }
 
     fn edit(&mut self, s: &mut Settings, field: &str, value: &str) -> Result<Effects, String> {
+        let before = s.clone();
+        let result = self.edit_field(s, field, value);
+        if brain_differs(&before, s) {
+            self.setup.forget();
+        }
+        result
+    }
+
+    fn edit_field(&mut self, s: &mut Settings, field: &str, value: &str) -> Result<Effects, String> {
         let on = || value == "true";
         let mut effects = Effects::default();
         match field {
@@ -550,6 +563,8 @@ impl SettingsController {
         self.message = match result {
             Ok((account, saved)) => {
                 self.saved.insert(account, saved);
+                // "The key was refused" was about the old one.
+                self.setup.forget();
                 String::new()
             }
             Err(why) => why,
@@ -631,6 +646,40 @@ impl SettingsController {
 
     pub fn browser_done(&mut self, result: Result<Vec<browser_setup::Step>, String>) {
         self.browser = result.map_or_else(BrowserSetup::Failed, BrowserSetup::Ready);
+    }
+
+    // ------------------------------------------------------------ is it ready
+
+    fn setup_view(&self, s: &Settings) -> Value {
+        let p = settings::provider(&s.provider);
+        let spec = settings::spec(s);
+        let pointer = match (s.pointer, &self.choice) {
+            (PointerMode::Fixed(i), _) => s.dexter_servers.get(i).map(|_| self.pointer_status(s)),
+            (PointerMode::Auto, Some(Choice::Server { .. } | Choice::Local { .. })) => {
+                Some(format!("{}.", self.pointer_status(s)))
+            }
+            _ => None,
+        };
+        self.setup.view(&setup_check::Facts {
+            provider: p.name,
+            model: spec.split_once(':').map_or(spec.as_str(), |(_, model)| model),
+            key_missing: p
+                .key_account
+                .is_some_and(|a| self.keys_known && !self.saved.get(a).copied().unwrap_or(false)),
+            spec: &spec,
+            pointer,
+            skill: skill::state(skill::claude_folder().as_deref()),
+            talk_key: &s.ptt_key,
+        })
+    }
+
+    /// The check for the thread that runs it; None while one runs.
+    pub fn setup_job(&mut self, s: &Settings, ask_model: bool) -> Option<setup_check::Job> {
+        self.setup.begin(&self.fallingfast, settings::spec(s), ask_model)
+    }
+
+    pub fn setup_done(&mut self, outcome: setup_check::Outcome) {
+        self.setup.done(outcome);
     }
 
     // ------------------------------------------------------------ HTTP server for other apps

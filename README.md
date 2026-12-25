@@ -64,9 +64,10 @@ It installs about 180 MB, most of it its own copy of Python. [Package details](c
 
 1. Open **Falling Fast** from the app menu. A purple drop appears in the tray.
 2. Settings opens by itself. Pick a model and paste its key, or pick a model that runs on your own computer.
-3. Tap **Ctrl+Space** and type `scroll down`. You are in **Dry run**: it shows what it would do and clicks nothing.
-4. Hold **Ctrl+Space** and say something harder, like "find the invoice from March and open it".
-5. When you trust it, switch to **Background**.
+3. Press **Check now** at the top of Settings. It tries your model, your browser, your voice and your pointer, says what is ready, and takes you to what is not.
+4. Tap **Ctrl+Space** and type `scroll down`. You are in **Dry run**: it shows what it would do and clicks nothing.
+5. Hold **Ctrl+Space** and say something harder, like "find the invoice from March and open it".
+6. When you trust it, switch to **Background**.
 
 To stop everything at any time, press **Super+Esc** (Win+Esc on Windows). KDE Plasma keeps Super+Esc for System Monitor, so there the stop key is **Super+Alt+Esc** unless you change it in System Settings.
 
@@ -145,6 +146,7 @@ We tested the server with a real MCP client, a real window on Linux and no key a
 - **Push to talk.** Tap Ctrl+Space to type, hold it to speak. Speech needs an OpenAI key, DeepSeek as your model, or [a speech model on your own computer](docs/manual.md#decision-and-speech-models). Replies can be read aloud by your desktop's own voice.
 - **Or no key at all.** Turn on **Listen for "hey falling fast"** and just say it, then your request. Off by default. The listener runs on your computer, and nothing you say before the phrase leaves it. [How it does in tests](docs/manual.md#wake-phrase-hey-falling-fast)
 - **Ask about one part of the screen.** Press the corner button in the ask field, drag a box, then type or say your question. The model gets only that part, not the whole screen.
+- **Keep an answer.** A long answer stays on its card. Read all of it, copy it, or press **Save** for a text file in Documents. "Save the answer" works too, without a model.
 - **Three assistants.** Say "meanwhile" to start another request while the first one works. Only one can use your mouse and keyboard at a time.
 - **Change your mind while it works.** Say "actually, the blue one" or "use Firefox instead". It reads that before its next step and drops what it had planned. In the browser panel, type it and press **Add**.
 - **Instant commands.** "Scroll down", "type hello world", "open Files" and "what is 15 percent of 80" run without asking the main AI model. "Open" takes any app in your menu, by its name.
@@ -180,7 +182,7 @@ It works in the browser, and in the tray when **Private** is on. A request that 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-browser-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-browser-light.png">
-    <img src="assets/falling-fast-browser-light.png" alt="The Falling Fast popover with Browser chosen. One request compares train sites while a second one waits for a yes before it presses Send." width="600">
+    <img src="assets/falling-fast-browser-light.png" alt="The Falling Fast popover with Browser chosen. One request found the cheapest train and offers to copy or save the answer, while a second one waits for a yes before it presses Send." width="600">
   </picture>
 </p>
 
@@ -197,7 +199,7 @@ The picture below shows the real panel with example pages and a scripted model. 
 - **Several at once.** Each assistant gets its own desktop, so nobody waits for the mouse.
 - **What it is not.** It is not a sandbox: apps there use your files. Turning it off closes its apps, saved or not. An app that allows one copy, like your open browser, cannot open there too.
 
-It is new and off until you turn it on. We tested it with small test apps on Linux and Windows, and classic Notepad on Windows, not yet with everyday apps on a real computer. Linux needs two small packages, or on KDE Plasma just what Plasma already has (experimental). Windows needs nothing. Windows has [more limits](docs/manual.md#a-desktop-of-its-own): no Store apps, no shortcuts, no dragging.
+It is new and off until you turn it on. On a Linux test machine, ten everyday apps passed [29 of 30 runs](BENCHMARKS.md#everyday-linux-apps-on-a-desktop-of-its-own), from KCalc and Kate to LibreOffice Calc, with the steps written beforehand. On Windows it is tested with classic Notepad and small test apps. Nobody has used it on their own computer yet. Linux needs two small packages, or on KDE Plasma just what Plasma already has (experimental). Windows needs nothing. Windows has [more limits](docs/manual.md#a-desktop-of-its-own): no Store apps, no shortcuts, no dragging.
 
 <p align="center">
   <picture>
@@ -226,7 +228,7 @@ It is new and off until you turn it on. We tested it with small test apps on Lin
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-settings-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-settings-light.png">
-    <img src="assets/falling-fast-settings-light.png" alt="Falling Fast Settings, where you pick the model, its key and the pointer." width="760">
+    <img src="assets/falling-fast-settings-light.png" alt="Falling Fast Settings. A list at the top says the model, the browser and speaking are ready. Below it you pick the model." width="760">
   </picture>
 </p>
 
@@ -293,7 +295,7 @@ What keeps it low:
 
 All 45 runs ended right, also with other words and when a button was renamed. When the page changed it was 0.7 to 2.5 s slower than starting fresh. [Method and raw numbers](BENCHMARKS.md#requests-it-learned-with-the-model-then-repeated)
 
-**Reading a web page costs less.** With no picture attached, buttons and links that have a name of their own go to the model without their screen position. On five public pages (Wikipedia, Hacker News, MDN, Arch Linux packages, Python docs) that is **10% to 22% fewer tokens** for the page in each turn, counted with one open tokenizer. Other models count a little differently, and whether it changes the answers is not measured with a real model yet.
+**Reading a web page costs less.** With no picture attached, buttons and links that have a name of their own go to the model without their screen position. On five public pages (Wikipedia, Hacker News, MDN, Arch Linux packages, Python docs) that is **10% to 22% fewer tokens** for the page in each turn, counted with one open tokenizer. Other models count a little differently, and the live runs below used this form.
 
 **An app does not need a screenshot every turn.** When a local pointer is set up, an app whose list of buttons and fields says enough goes to the model as text. It still gets the picture when it asks, when something it did changed nothing, and in apps without a good list. On six test screens that is **56% to 89% fewer tokens** in what changes each turn (35% to 45% when the fixed instructions count too), with the picture counted by Anthropic's and OpenAI's published rules. Whether answers stay as good is not measured with a real model yet, so without a local pointer it stays off. [Method and numbers](BENCHMARKS.md#app-turns-without-the-screenshot)
 
@@ -323,6 +325,18 @@ The busy column is the one to expect at home. The slower games include the time 
 | Claude Opus 5.6 | Screenshots | 21 of 21 | 10,249 | $42.80 |
 
 That is **58% to 61% fewer tokens in**, with as many tasks done. A small model inside Falling Fast did nearly everything the big one did, for about a thirty-fifth of the price. Tokens are counted, not billed: live agents played the model, so a bill will differ, and times are not known yet. Haiku first passed 58 of 63. One new line in the app's instructions fixed most of that, so these tasks are no longer new to it. The screenshot loop is our own. [Every run and every turn](BENCHMARKS.md#live-cloud-models-against-plain-screenshots). **Dexter is not part of these numbers:** in the browser the model picks from the page's own list of controls. Voice with a paid model is not measured yet.
+
+**The same tasks with a small model on your own computer.** Qwen3.5-4B, on 4 processor cores without a graphics card, no key, no cost (one run per task, 25 December 2026):
+
+| | Small local model | Claude Haiku 5.5 |
+|---|---|---|
+| **Tasks passed** | 12 of 21 | 62 of 63 |
+| **Good at** | Forms, settings, a fact on a long page, a dialog in the way | Nearly everything here |
+| **Not good at** | Comparing pages, sorting and filtering, buying in several steps | |
+| **Time per task** | 54 seconds | Not measured |
+| **Price per 1,000 tasks** | Nothing | $0.54 at list price |
+
+So let it do the simple things and name a stronger one under **Settings, Models, When it gets stuck, ask**. That one takes over when the small one gets stuck. It noticed that in 4 of its 9 failures. In the other 5 it stopped as if all was well, so check what it says. A larger local model on a graphics card should do better, which we have not measured. [Every number](BENCHMARKS.md#everyday-browser-tasks)
 
 **A cloud model decides, Dexter clicks.** Seven tasks in desktop windows under Linux, where part of the window is drawn and somebody has to look (25 December 2026):
 
@@ -364,7 +378,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 | **Browser** | Works in tabs of its own in your browser. Your mouse stays yours. Needs the [extension](clients/browser/README.md) |
 | **Drive** | Uses your real mouse and keyboard. **Locked for now** |
 
-- **It asks before what you cannot undo:** sending, deleting, paying, entering passwords. If you do not answer, that means no.
+- **It asks before what you cannot undo:** sending, deleting, paying, entering passwords, and what is done in your name, like booking or reporting somebody. If you do not answer, that means no.
 - **You can turn that off** in Settings, under Safety. Then it does those things without asking. Quitting an app, closing a window and requests from other AIs still ask.
 - **It refuses commands that can wipe or break your computer.** You can turn that off in the same place. Then it asks first, unless you turned asking off too.
 - **Super+Esc stops everything** (Super+Alt+Esc on KDE Plasma). This one has no off switch.
@@ -398,13 +412,13 @@ There are many projects like this. These are the closest ones, read in December 
 | **Replays your steps** | Learns them when you say so, and workflows you save | Routines | Not found | Not found | Not found | Learns them by itself |
 | **Assistants at once** | 3 | 1 | 3 | Not found | Not found | Not found |
 | **Usage shown per request** | Yes, voice and text apart | Yes | Not found | Yes | Cost table in its docs | Not found |
-| **Published tests** | Speed, call counts, and [21 browser tasks with two live models](BENCHMARKS.md#live-cloud-models-against-plain-screenshots), on our own pages | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
+| **Published tests** | Speed, call counts, and [21 browser tasks with two live models and a local one](BENCHMARKS.md#live-cloud-models-against-plain-screenshots) on our own pages, and ten everyday Linux apps | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
 
 **Also read, for ideas:** [localdive](https://github.com/EschatiaLabs/localdive), [Wingsuit](https://github.com/dalton-hq/wingsuit), [icode-dive](https://github.com/icodehq/icode-dive), [Actilo](https://github.com/HosniBelfeki/actilo), [Chute](https://github.com/RJ-14/chute), [SkydiveKit](https://github.com/weishuyue/SkydiveKit), [plonk](https://github.com/ppmpreetham/plonk), [another Freefall for Linux](https://github.com/colonelpanic8/freefall), [FastWinCUA](https://github.com/Bliggs1984/FastWinCUA), [agent-desktop](https://github.com/vercel-labs/agent-desktop) and [Magic Cursor](https://github.com/its-jani/magic-cursor).
 
 **Where the others are ahead of us:**
 
-- **Proof on real desktops.** OpenSky, OpenDive and Paraglide publish results from real runs. We have not yet.
+- **Proof on real desktops.** OpenSky, OpenDive and Paraglide publish results from real runs. Ours come from test machines and a hidden desktop, not yet from a desktop somebody works on.
 - **Easy install.** OpenSky has signed installers for all three systems.
 - **Airglide's own test** of ten requests gave Freefall 0.3.0 3 out of 10 and Airglide 10 out of 10. It was one run, on their list. We share Freefall's brain, so we take it seriously and have not repeated it yet.
 
@@ -423,13 +437,15 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 ## Next
 
 - [ ] Finish the real desktop checklist on KDE and Windows, then unlock Drive
-- [ ] Sign the Windows installer and publish a first release
-- [ ] Measure real token use and cost, voice and text
+- [ ] Sign the Windows installer
+- [ ] Measure a real bill and real speed with a paid key, voice and text (tokens are counted, see [the numbers](BENCHMARKS.md#live-cloud-models-against-plain-screenshots))
 - [ ] Browser extension: store packages
-- [ ] Measure how often a local model needs the stronger one, on real tasks
-- [ ] Run a public set of tasks with real models and publish how many succeed
+- [x] Measure how often a small local model needs the stronger one
+- [ ] The same with a larger local model on a graphics card
+- [x] Run a set of tasks with real models and publish how many succeed
 - [x] Own desktop on Windows, and on KDE without extra packages (a hidden KWin)
-- [ ] Own desktop: try everyday apps on a real computer
+- [x] Own desktop: ten everyday Linux apps, on a test machine
+- [ ] Own desktop: everyday apps on a computer somebody uses, and on Windows
 - [x] Own desktop: requests it learned open the app again and repeat the rest without a model
 - [x] Keep small local models to valid commands while they write (llama.cpp and vLLM)
 - [x] Start by voice without a key ("hey falling fast"), off by default. Still to be tried with real voices in real rooms

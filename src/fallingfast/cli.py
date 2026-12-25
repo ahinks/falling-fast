@@ -1084,7 +1084,7 @@ async def _run_async(args, cfg: Config) -> int:
         front_app=make_front_app() if live else None,
         config=BrainConfig(
             max_turns=cfg.turns_for("drive" if live else "dry-run"),
-            max_seconds=cfg.max_seconds,
+            max_seconds=cfg.seconds_for_a_task(),
             max_tokens=cfg.max_tokens,
             frames_per_turn=cfg.frames_per_turn,
             app_response_timeout_s=cfg.app_response_timeout_s,
@@ -1651,6 +1651,11 @@ def build_parser() -> argparse.ArgumentParser:
         "FALLINGFAST_DECIDER / FALLINGFAST_STT or --decider / --stt), never just because its key is set",
     )
     serve.set_defaults(func=cmd_serve)
+    check = sub.add_parser("check", help="is it ready: the browser, speech and, with --model, the model (JSON)")
+    check.add_argument("--model", action="store_true", help="ask the model for one word (billed like any call)")
+    for key in ("provider", "config"):
+        check.add_argument("--" + key)
+    check.set_defaults(func=cmd_check)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
     speech.add_argument(
@@ -2104,6 +2109,12 @@ def cmd_mcp(args):
     if args.http and os.environ.get("FALLINGFAST_EXIT_WITH_APP") == "1":
         exit_with_app()
     run(args.http)
+
+
+def cmd_check(args) -> int:
+    from .setup_check import main as check
+
+    return check(_config_from_args(args), args.model)
 
 
 def cmd_browser(args) -> int:

@@ -95,6 +95,17 @@ Linux needs `xorg-server-xvfb` and `openbox` (on Arch: `sudo pacman -S --needed 
 
 The hidden KWin runs apps that need Wayland too. It is experimental: tested in a virtual machine, not yet on a real Plasma desktop. It needs a graphics device, and older X11 apps on it take accented text only into a listed field. With `xorg-server-xvfb` and `openbox` installed those are used instead. `FALLINGFAST_OWN_DESKTOP=kwin` or `xvfb` picks one.
 
+Ten everyday apps were tried on it, three times each, with steps written beforehand: KCalc, GNOME Calculator, Kate, GNOME Text Editor, Mousepad, Dolphin, Thunar, LibreOffice Calc, GNOME Tweaks and Image Viewer. [Results](../BENCHMARKS.md#everyday-linux-apps-on-a-desktop-of-its-own). What is known not to work well:
+
+| Where | What happens |
+|---|---|
+| **LibreOffice Calc** | Its cells are not in the list of controls. Go to a cell with the Name Box |
+| **Dolphin, Thunar** | Dolphin's menu button and the files in Thunar's icon view are not listed. The model needs the picture for them |
+| **Image Viewer** | After a path is typed in its open dialog, now and then the folder opens and not the picture |
+| **Any app with a dialog open** | What is behind the dialog is still listed |
+
+A listed control that offers no press of its own is clicked with that desktop's own pointer, and only when nothing else lies on top of it. Your pointer is never used for that.
+
 On Windows it can do less:
 
 | On Windows | |
@@ -208,6 +219,12 @@ Copy something, open Falling Fast and say or type one of these. It happens on yo
 - On Wayland an app can read the clipboard only while its window is in use, so ask with the Falling Fast window open.
 - `1,234` is read as one thousand two hundred thirty four, and `1.234` as a little over one.
 - In Dry-run it does not run, and while a task works the words go to that task.
+
+## Keep an answer
+
+An answer too long for the card's one line stands on it in full, as text you can select. **Copy** puts it on the clipboard. **Save** writes a text file in your Documents folder, in **Falling Fast**, named after your request, and the card says where. A file that is already there is never written over.
+
+You can say it too, while that assistant is free: "copy the answer", "save the answer to a file". It works in every mode, with no model call. The next request clears the card, so save first.
 
 ## Later, or when something happens
 
@@ -329,9 +346,15 @@ Run `fallingfast serve` with the app connected and the MCP server drives the app
 
 Small models drift into prose and code fences. llama.cpp's server and vLLM can hold a reply to a grammar, so Falling Fast sends one with each turn: the commands this turn's prompt offers, and only the element numbers in this turn's table. It asks the server which kind it is once, for `openai-compatible:` and `vllm:` on this computer or your network, and for `vllm:` anywhere. A server that refuses the grammar is asked without it from then on.
 
-It stays off when the model may think, because a grammar would hold its thinking to commands too: with `reasoning_effort` set, with a llama.cpp chat template that mentions thinking or reasoning, and on vLLM for any model outside Llama 2 and 3, Qwen2, Qwen3-VL, Gemma 2 and 3, Mistral, Phi 3 and 4, SmolLM and InternVL. LM Studio and Ollama take only a JSON schema, so they get nothing.
+It stays off when the model may think, because a grammar would hold its thinking to commands too: with `reasoning_effort` set, and on vLLM for any model outside Llama 2 and 3, Qwen2, Qwen3-VL, Gemma 2 and 3, Mistral, Phi 3 and 4, SmolLM and InternVL. On a llama.cpp server, a model whose chat template can think is asked not to. The grammar goes along only when the server's own prompt then shows an empty, closed thought; otherwise it stays off. LM Studio and Ollama take only a JSON schema, so they get nothing.
+
+After ticking a box or an option, typing has to say which field it is for (`type #4 "2"`), with or without a grammar. Small models leave the number out there, and the text would go into the field before.
 
 A grammar cannot add numbers, so a box that runs past the edge is still refused when the line is read. It also means a confused model cannot answer in prose: it writes some command, which goes through the same safety checks as any other.
+
+### Models that cannot see pictures
+
+Some models read text only, and llama.cpp leaves pictures out unless it gets the model's picture file too. When the server says so, Falling Fast plans the same step again from the page's text and the list of controls, and sends that model no pictures for the rest of the task. That is enough for many web pages. On a computer without a graphics card it is also faster. What is only drawn, like a chart or a map, such a model cannot use.
 
 ### A stronger model when yours gets stuck
 
@@ -341,7 +364,7 @@ It takes over when the first model repeats itself without the screen changing, u
 
 It does not take over after you press stop, when the model asks you something, when the time limit ends the task, in dry run, or when nothing could check whether the last action worked, because repeating that one could send something twice. It takes over once per task. The safety gate, your daily limit and every question before sending, paying or deleting stay the same. A task that names its own model (`fallingfast_run_task` with `provider`) stays with that model.
 
-For the first model, these run in Ollama. The sizes are the downloads; which one your computer runs fast enough is best found by trying, because we have not measured them across machines.
+For the first model, these run in Ollama. The sizes are the downloads; which one your computer runs fast enough is best found by trying, because we have not measured them across machines. Without a graphics card a 4B model took about a minute for [a browser task](../BENCHMARKS.md#everyday-browser-tasks), and finished a bit more than half of them.
 
 | Model | Download |
 |---|---|
@@ -349,6 +372,10 @@ For the first model, these run in Ollama. The sizes are the downloads; which one
 | `qwen3-vl:4b-instruct` (the default) | 3.3 GB |
 | `qwen3-vl:8b-instruct` | 6.2 GB |
 | `qwen3-vl:30b-a3b-instruct` | 19.6 GB |
+
+### How long a request may take
+
+Two minutes with a cloud model, five with a model on this computer, because that one is slower and its time costs nothing. `max_seconds` in your own config file, or `FALLINGFAST_MAX_SECONDS`, sets another limit for both. Time spent waiting for something with `until` does not count.
 
 ### Decision and speech models
 
@@ -396,7 +423,7 @@ The simulated user says yes to every question the app asks, so a wrong step show
 
 A model that is not known to run on this computer is refused without `--yes-spend USD`. The run stops at that amount. OpenRouter reports what each call cost and the app asks in the middle of a task, which the script answers with no. Other providers report no cost, so they also need `--price IN,OUT` in USD per million tokens. The amount is then checked between tasks, so the last task can go past it. A run whose cost cannot be told stops the whole thing. Keys come from environment variables, as for the app.
 
-Results go to `runs/task_scores.json` (`--out` to change). To publish one, write it to `benchmarks/scores/NAME.json` and run `make bench-report`. No scores with a paid key are published yet.
+Results go to `runs/task_scores.json` (`--out` to change). To publish one, write it to `benchmarks/scores/NAME.json` and run `make bench-report`. A small local model's scores are in [BENCHMARKS.md](../BENCHMARKS.md#everyday-browser-tasks). No scores with a paid key are published yet.
 
 `scripts/bench_screenshots.py` does the same tasks from screenshots alone, to compare with. `scripts/bench_live_model/` lets a live agent without an API key be the model for both. Its results are in [BENCHMARKS.md](../BENCHMARKS.md#live-cloud-models-against-plain-screenshots).
 

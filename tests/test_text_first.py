@@ -117,6 +117,22 @@ def test_an_app_that_just_opened_gets_a_moment_to_name_its_controls():
     assert '#1 button "Open"' in r.context(1) and images(r)[1] == 0
 
 
+def test_an_app_that_has_drawn_nothing_yet_is_not_called_an_empty_desktop():
+    from fallingfast.types import Frame
+
+    buf = BytesIO()
+    Image.new("RGB", (W, H), "#202020").save(buf, "JPEG", quality=50)
+    r = Rig('open "Notes"\n', 'note "seen"\n', own_desktop=True, text_first=True)
+    r.elements.latest = None
+
+    def opened(rig):
+        rig.ring.push(Frame(buf.getvalue(), W, H, rig.clock.now(), display=DISPLAY), seq=99)
+
+    r.run(after=0.4, change=opened)
+    assert "The app shows nothing yet: wait 1000." in r.context(1)
+    assert "Your desktop is empty" not in r.context(1)
+
+
 def test_after_the_pointer_clicked_only_that_place_is_shown():
     r = rig('point "Click Harbour on the map"\n', 'note "seen"\n')
 

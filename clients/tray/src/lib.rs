@@ -5,6 +5,7 @@
 //! the QML and runs the app.
 
 pub mod activity;
+pub mod answers;
 pub mod app;
 pub mod assistant;
 pub mod bench;
@@ -34,6 +35,7 @@ pub mod pointer_auto;
 pub mod secrets;
 pub mod settings;
 pub mod settings_edit;
+pub mod setup_check;
 pub mod shake;
 pub mod single;
 pub mod skill;

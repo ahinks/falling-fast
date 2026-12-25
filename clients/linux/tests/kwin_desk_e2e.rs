@@ -11,7 +11,7 @@ use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, AxAction, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Input, NOT_OFFERED};
 use fallingfast_client_core::plan::PlannedEvent;
 use fallingfast_client_core::privacy::{CaptureScope, TargetBinding, element_table, plan_capture};
 use fallingfast_client_core::protocol::{AxElement, Mode};
@@ -231,7 +231,10 @@ fn an_app_runs_on_a_hidden_kwin() {
 
     // A dialog floats: its button is found where it is on the screen.
     let (app, table) = elements(&mut ax, "Ask me");
-    assert_eq!(ax.act(app, &el(&table, "Ask me"), &AxAction::Press), Ok("ax-press"));
+    let ask = el(&table, "Ask me");
+    let left = ax.act(app, &ask, &AxAction::Press).unwrap_err();
+    assert!(left.starts_with(NOT_OFFERED), "GTK 3: left to the pointer, not {left}");
+    post(&mut input, &click(&ask));
     let (_, table) = elements(&mut ax, "Yes");
     let yes = el(&table, "Yes");
     assert!(yes.x > 100 && yes.y > 100, "not at the corner: {yes:?}");

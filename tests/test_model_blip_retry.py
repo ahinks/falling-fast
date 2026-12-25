@@ -223,3 +223,31 @@ def test_a_wrong_gemini_key_is_a_key_to_enter_again():
     error = ProviderError("HTTP 400 from generativelanguage.googleapis.com: API key not valid.", status=400)
     assert next_step(error).startswith("Re-enter the key")
     assert next_step(ProviderError("HTTP 400 from x: bad request", status=400)) is None
+
+
+@pytest.mark.parametrize(
+    "said, status",
+    [
+        ("image input is not supported - hint: you may need to provide the mmproj", 500),  # llama.cpp
+        ("qwen3-4b is not a multimodal model", 400),  # vLLM
+        ("Model does not support images. Please use a model that does.", 400),  # LM Studio
+        ("No endpoints found that support image input", 404),  # OpenRouter
+    ],
+)
+def test_a_model_that_takes_no_pictures_goes_on_with_text(said, status):
+    exc = ProviderError(f"HTTP {status} from 127.0.0.1: {said}", status=status)
+    result, provider, backend, waits = run(exc, "inspect 0 0 50 50\nclick 100 200\n", "wait 1\n", max_turns=2)
+    assert result.status != "error", result.error
+    assert waits == [], "nothing to wait for"
+    assert [c["images"] for c in provider.calls] == [1, 0, 0]
+    assert turn_of(provider.calls[0]) == turn_of(provider.calls[1]) == "Turn 1 of 2"
+    told = provider.calls[1]["messages"][-1].content
+    assert "you get text only" in told and "To see it" not in told
+    assert "inspect failed: you get text only" in provider.calls[2]["messages"][-1].content
+    assert _clicks(backend) == 1
+
+
+def test_a_refused_picture_is_no_loop():
+    exc = ProviderError("HTTP 500 from 127.0.0.1: image input is not supported", status=500)
+    result, provider, _, _ = run(exc, exc, exc, max_turns=2)
+    assert result.status == "error" and len(provider.calls) == 3

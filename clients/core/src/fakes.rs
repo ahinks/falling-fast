@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input, TopWindow};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -80,8 +80,12 @@ pub struct FakeAccessibility {
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub reads: Rc<RefCell<Vec<TargetBinding>>>,
+    /// What it answers instead of acting.
+    pub refuses: Rc<RefCell<Option<String>>>,
     /// The app in front, on a desktop of the assistant's own.
     pub front: Rc<RefCell<Option<(TargetBinding, String)>>>,
+    /// The window on top there, at every point.
+    pub top: Rc<RefCell<Option<TopWindow>>>,
 }
 
 impl Accessibility for FakeAccessibility {
@@ -90,6 +94,9 @@ impl Accessibility for FakeAccessibility {
         Ok(self.tree.borrow().clone())
     }
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
+        if let Some(why) = self.refuses.borrow().clone() {
+            return Err(why);
+        }
         let name = element.title.clone().or(element.label.clone()).unwrap_or_default();
         self.acted.borrow_mut().push((name, action.clone()));
         Ok(match action {
@@ -101,6 +108,9 @@ impl Accessibility for FakeAccessibility {
     }
     fn front(&mut self) -> Option<(TargetBinding, String)> {
         self.front.borrow().clone()
+    }
+    fn window_at(&mut self, _x: f64, _y: f64) -> Option<TopWindow> {
+        self.top.borrow().clone()
     }
 }
 
@@ -197,6 +207,8 @@ pub struct FakeHandles {
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
+    pub ax_refuses: Rc<RefCell<Option<String>>>,
+    pub top: Rc<RefCell<Option<TopWindow>>>,
     pub posted: Rc<RefCell<Vec<(Mode, PlannedEvent)>>>,
     pub held: Rc<RefCell<Held>>,
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
@@ -228,6 +240,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),
         ax_reads: ax.reads.clone(),
+        ax_refuses: ax.refuses.clone(),
+        top: ax.top.clone(),
         posted: input.posted.clone(),
         held: input.held.clone(),
         released: input.released.clone(),

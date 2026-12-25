@@ -55,6 +55,23 @@ pub enum AxAction {
     },
 }
 
+/// How `Accessibility::act` begins its answer when an element offers no such
+/// action, and nothing was done to it.
+pub const NOT_OFFERED: &str = "bad_command: the element has no";
+
+/// The window on top at a point, on a desktop of the assistant's own.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TopWindow {
+    pub pid: u32,
+    pub title: String,
+    /// `[x, y, w, h]` in global points.
+    pub rect: [f64; 4],
+    /// A menu or another popup.
+    pub popup: bool,
+    /// Its app has no other window at that point.
+    pub alone: bool,
+}
+
 pub trait Accessibility {
     /// The bound target's accessibility tree, rects in pixels of the frame
     /// that shows `region` at `frame` size. Reads only that process.
@@ -70,6 +87,11 @@ pub trait Accessibility {
     /// The app in front with its name, on a desktop of the assistant's own
     /// (`ClientConfig::own_desktop`). Never asked on the user's.
     fn front(&mut self) -> Option<(TargetBinding, String)> {
+        None
+    }
+    /// The window on top at a point of that desktop. None when that is not
+    /// certain, or when two there cannot be told apart: then nothing is clicked.
+    fn window_at(&mut self, _x: f64, _y: f64) -> Option<TopWindow> {
         None
     }
 }

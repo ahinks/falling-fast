@@ -6,6 +6,7 @@
 //! end-to-end test exercises it against at-spi2-core and a GTK app.
 
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::future::poll_fn;
 use std::io::ErrorKind;
 use std::pin::Pin;
@@ -18,8 +19,11 @@ use zbus::Message;
 use zbus::blocking::Connection;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
-use crate::atspi::{NodeInfo, ObjRef, Source, has_state, press_action_index, state};
+use fallingfast_client_core::backend::NOT_OFFERED;
+
+use crate::atspi::{MAX_TEXT, NodeInfo, ObjRef, Source, has_state, press_action_index, role, state};
 use crate::display::{self, DisplayServer};
+use crate::x11::X11;
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
@@ -29,9 +33,12 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const ACTION: &str = "org.a11y.atspi.Action";
+const APPLICATION: &str = "org.a11y.atspi.Application";
 /// ATSPI_COORD_TYPE_SCREEN and ATSPI_COORD_TYPE_WINDOW.
 const COORD_SCREEN: u32 = 0;
 const COORD_WINDOW: u32 = 1;
+/// AtspiRole.
+const ROLE_ROOT_PANE: u32 = 46;
 /// A busy application must not stall the client.
 const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// The first call on a new session bus also starts at-spi2-core there.
@@ -48,6 +55,59 @@ pub struct DbusSource {
     kids: Option<(ObjRef, Vec<ObjRef>)>,
     /// Questions that timed out (`Source::unanswered`).
     unanswered: Cell<u32>,
+    /// The major version of GTK behind each connection, 0 for no GTK.
+    gtk: HashMap<String, u8>,
+    gtk4: Option<Gtk4>,
+    slip: Option<Slip>,
+}
+
+/// LibreOffice says where on the screen the things it draws itself are as if
+/// its window had no menu bar above them. Where they are in the window is right.
+#[derive(Clone, Copy)]
+struct Slip {
+    /// The screen's place less the window's, of all that is off.
+    of: [i32; 2],
+    by: [i32; 2],
+}
+
+impl Slip {
+    /// From the pane that has all of it, and what that pane fills.
+    fn new(screen: [i32; 4], window: [i32; 4], around: [i32; 4]) -> Option<Slip> {
+        let by = [around[0] - screen[0], around[1] - screen[1]];
+        let of = [screen[0].wrapping_sub(window[0]), screen[1].wrapping_sub(window[1])];
+        (by != [0, 0] && around[2..] == screen[2..]).then_some(Slip { of, by })
+    }
+
+    fn mend(self, [x, y, w, h]: [i32; 4], window: [i32; 4]) -> [i32; 4] {
+        if [x.wrapping_sub(window[0]), y.wrapping_sub(window[1])] != self.of {
+            return [x, y, w, h];
+        }
+        [x.saturating_add(self.by[0]), y.saturating_add(self.by[1]), w, h]
+    }
+}
+
+/// GTK 4 does not know where its windows are on the screen: asked for that,
+/// it puts every element in the corner. The X server knows.
+struct Gtk4 {
+    x: X11,
+    /// The windows of its apps, and what the elements of the one being read are
+    /// moved by.
+    tops: HashSet<ObjRef>,
+    corner: Option<[i32; 2]>,
+}
+
+/// What brings the elements of a GTK 4 window to their place on the screen.
+/// `own` is what the window says of itself: it counts its border twice, once
+/// for itself and once for what is in it, and the wrong way round.
+fn gtk4_corner(windows: &[([i32; 4], String)], title: &str, own: [i32; 4]) -> Option<[i32; 2]> {
+    let named = |w: &&([i32; 4], String)| w.1 == title;
+    let sized = |w: &&([i32; 4], String)| w.0[2..] == own[2..];
+    let found = windows
+        .iter()
+        .find(|w| named(w) && sized(w))
+        .or_else(|| windows.iter().find(named))
+        .or_else(|| windows.iter().find(sized))?;
+    Some([found.0[0] - 2 * own[0], found.0[1] - 2 * own[1]])
 }
 
 /// What goes with a question.
@@ -84,6 +144,16 @@ fn read<R: DeserializeOwned + Type>(answer: Result<Message, String>) -> Result<R
     answer?.body().deserialize::<R>().map_err(e)
 }
 
+/// `answer`, where an app that does not know the question has said that the
+/// element has no `what`, and has done nothing.
+fn offered<T>(answer: Result<T, String>, what: &str) -> Result<T, String> {
+    const UNKNOWN: [&str; 3] = ["Error.NotSupported", "Error.UnknownMethod", "Error.UnknownInterface"];
+    answer.map_err(|err| match UNKNOWN.iter().any(|u| err.contains(u)) {
+        true => format!("{NOT_OFFERED} {what}"),
+        false => err,
+    })
+}
+
 fn refs(kids: Vec<(String, OwnedObjectPath)>) -> Vec<ObjRef> {
     let one = |(bus, path): (String, OwnedObjectPath)| ObjRef {
         bus,
@@ -101,8 +171,49 @@ impl DbusSource {
         let mut src = DbusSource::through(&Connection::session().map_err(e)?)?;
         if display::detect(&|k| std::env::var(k).ok()) == DisplayServer::Wayland {
             src.coords = COORD_WINDOW;
+            return Ok(src);
         }
-        Ok(src)
+        Ok(match X11::connect() {
+            Ok(x) => src.on(x),
+            Err(_) => src,
+        })
+    }
+
+    /// The X server its apps' windows are on.
+    pub fn on(mut self, x: X11) -> DbusSource {
+        self.gtk4 = Some(Gtk4 {
+            x,
+            tops: HashSet::new(),
+            corner: None,
+        });
+        self
+    }
+
+    fn gtk(&mut self, bus: &str) -> u8 {
+        if let Some(known) = self.gtk.get(bus) {
+            return *known;
+        }
+        let said = |name| self.prop::<String>(bus, ROOT, APPLICATION, name);
+        let (Ok(toolkit), Ok(version)) = (said("ToolkitName"), said("Version")) else {
+            return 0;
+        };
+        let major = version.split('.').next().and_then(|v| v.parse().ok());
+        let is = major.filter(|_| toolkit.eq_ignore_ascii_case("gtk")).unwrap_or(0);
+        self.gtk.insert(bus.to_string(), is);
+        is
+    }
+
+    /// Extents from the corner of a GTK 4 window, moved to where they are on
+    /// the screen. None where its window is not found.
+    fn placed(&mut self, o: &ObjRef, title: &str, own: [i32; 4]) -> Option<[i32; 4]> {
+        if self.gtk4.as_ref()?.tops.contains(o) {
+            let pid = self.pid(&o.bus)?;
+            let gtk4 = self.gtk4.as_mut()?;
+            gtk4.corner = gtk4_corner(&gtk4.x.titled(pid), title, own);
+        }
+        let [dx, dy] = self.gtk4.as_ref()?.corner?;
+        let [x, y, w, h] = own;
+        Some([x.saturating_add(dx), y.saturating_add(dy), w, h])
     }
 
     /// The accessibility bus of the session bus at `address`, which is not
@@ -155,6 +266,9 @@ impl DbusSource {
             coords: COORD_SCREEN,
             kids: None,
             unanswered: Cell::new(0),
+            gtk: HashMap::new(),
+            gtk4: None,
+            slip: None,
         })
     }
 
@@ -213,6 +327,46 @@ impl DbusSource {
         T::try_from(v).map_err(e)
     }
 
+    fn extents(&self, o: &ObjRef, coords: u32) -> Option<[i32; 4]> {
+        let at: Result<(i32, i32, i32, i32), _> = self.call(&o.bus, &o.path, COMPONENT, "GetExtents", &(coords,));
+        at.ok().map(|(x, y, w, h)| [x, y, w, h])
+    }
+
+    fn parent(&self, o: &ObjRef) -> Option<ObjRef> {
+        let (bus, path): (String, OwnedObjectPath) = self.prop(&o.bus, &o.path, ACCESSIBLE, "Parent").ok()?;
+        let path = path.as_str().to_string();
+        (bus == o.bus).then_some(ObjRef { bus, path })
+    }
+
+    /// `own` as the screen has it, after a pane that is off has been met.
+    fn mended(&mut self, o: &ObjRef, role: u32, own: [i32; 4]) -> [i32; 4] {
+        if role == ROLE_ROOT_PANE {
+            let around = self.parent(o).and_then(|p| self.extents(&p, COORD_SCREEN));
+            let pair = self.extents(o, COORD_WINDOW).zip(around);
+            self.slip = pair.and_then(|(window, around)| Slip::new(own, window, around));
+        }
+        match self.slip {
+            Some(slip) if own[0] != i32::MIN => self.extents(o, COORD_WINDOW).map_or(own, |w| slip.mend(own, w)),
+            _ => own,
+        }
+    }
+
+    /// What is written on the labels an element says are its own: GTK 4 gives
+    /// the items of its menus no name.
+    fn labels(&self, o: &ObjRef) -> Vec<String> {
+        const LABELLED_BY: u32 = 2; // AtspiRelationType
+        type Relations = Vec<(u32, Vec<(String, OwnedObjectPath)>)>;
+        let all: Relations = self
+            .call(&o.bus, &o.path, ACCESSIBLE, "GetRelationSet", &())
+            .unwrap_or_default();
+        all.into_iter()
+            .filter(|(kind, _)| *kind == LABELLED_BY)
+            .flat_map(|(_, to)| to)
+            .filter(|(bus, _)| *bus == o.bus)
+            .filter_map(|(bus, path)| self.call(&bus, path.as_str(), TEXT, "GetText", &(0i32, MAX_TEXT)).ok())
+            .collect()
+    }
+
     /// Application names for `--private`, with each application's pid.
     pub fn app_names(&mut self) -> Vec<(u32, String)> {
         let mut out = Vec::new();
@@ -258,6 +412,8 @@ impl Source for DbusSource {
     /// All asked at once: one at a time, a window of a few hundred elements
     /// took most of a second to read.
     fn info(&mut self, o: &ObjRef) -> Result<NodeInfo, String> {
+        let gtk4 = self.gtk4.is_some() && self.gtk(&o.bus) == 4;
+        let coords = if gtk4 { COORD_WINDOW } else { self.coords };
         let prop = |name| (PROPERTIES, "Get", Ask::Prop(name));
         let mut got = self
             .ask(
@@ -268,7 +424,7 @@ impl Source for DbusSource {
                     (ACCESSIBLE, "GetRoleName", Ask::Nothing),
                     (ACCESSIBLE, "GetInterfaces", Ask::Nothing),
                     (ACCESSIBLE, "GetChildren", Ask::Nothing),
-                    (COMPONENT, "GetExtents", Ask::Number(self.coords)),
+                    (COMPONENT, "GetExtents", Ask::Number(coords)),
                     prop("Name"),
                     prop("Description"),
                 ],
@@ -290,6 +446,20 @@ impl Source for DbusSource {
         let mut text = || read::<OwnedValue>(next()).and_then(|v| String::try_from(v).map_err(e));
         info.name = text().unwrap_or_default();
         info.description = text().unwrap_or_default();
+        if o.path == ROOT {
+            self.slip = None;
+        }
+        if let (true, Some(own)) = (gtk4, info.extents) {
+            info.extents = self.placed(o, &info.name, own);
+        } else if let (COORD_SCREEN, Some(own)) = (coords, info.extents) {
+            info.extents = Some(self.mended(o, info.role, own));
+        }
+        if gtk4 && info.name.is_empty() && !matches!(role(&info.role_name).0, "group" | "text" | "image") {
+            info.name = self.labels(o).join(" ");
+        }
+        if let (ROOT, Some((_, windows)), Some(gtk4)) = (o.path.as_str(), &self.kids, &mut self.gtk4) {
+            gtk4.tops.extend(windows.iter().cloned());
+        }
         Ok(info)
     }
 
@@ -327,10 +497,15 @@ impl Source for DbusSource {
             .find_map(|k| all.get(*k).cloned())
     }
 
+    fn stalls(&mut self, o: &ObjRef) -> bool {
+        self.gtk(&o.bus) == 3
+    }
+
     fn do_action(&mut self, o: &ObjRef, preferred: &[&str]) -> Result<(), String> {
-        let actions: Vec<(String, String, String)> = self.call(&o.bus, &o.path, ACTION, "GetActions", &())?;
+        let actions: Vec<(String, String, String)> =
+            offered(self.call(&o.bus, &o.path, ACTION, "GetActions", &()), "action")?;
         if actions.is_empty() {
-            return Err("bad_command: the element has no action".into());
+            return Err(format!("{NOT_OFFERED} action"));
         }
         // GetActions lists the names in the desktop's language; GetName(i)
         // is the untranslated one that `preferred` holds (#1142).
@@ -339,7 +514,7 @@ impl Source for DbusSource {
         // Only a known press-like action: the first action of an unknown
         // element could do anything (delete, expand, open a menu).
         let index = press_action_index(actions.len(), &localized, untranslated, preferred)
-            .ok_or("bad_command: the element has no press action (click, press, activate, toggle, jump or open)")?;
+            .ok_or_else(|| format!("{NOT_OFFERED} press action ({})", preferred.join(", ")))?;
         let ok: bool = self.call(&o.bus, &o.path, ACTION, "DoAction", &(index,))?;
         if ok {
             Ok(())
@@ -349,11 +524,14 @@ impl Source for DbusSource {
     }
 
     fn grab_focus(&mut self, o: &ObjRef) -> Result<(), String> {
-        let ok: bool = self.call(&o.bus, &o.path, COMPONENT, "GrabFocus", &())?;
+        let ok: bool = offered(
+            self.call(&o.bus, &o.path, COMPONENT, "GrabFocus", &()),
+            "way to get the focus",
+        )?;
         if ok {
             Ok(())
         } else {
-            Err("bad_command: focus was refused".into())
+            Err(format!("{NOT_OFFERED} focus to take"))
         }
     }
 
@@ -365,8 +543,8 @@ impl Source for DbusSource {
         }
         // Where the app says how far away it is, the wheel does it better.
         let placed = |s: &mut Self| {
-            let r: Result<(i32, i32, i32, i32), _> = s.call(&o.bus, &o.path, COMPONENT, "GetExtents", &(s.coords,));
-            r.is_ok_and(|r| r.0 != i32::MIN && r.1 != i32::MIN)
+            s.extents(o, s.coords)
+                .is_some_and(|r| r[0] != i32::MIN && r[1] != i32::MIN)
         };
         let mut at = o.clone();
         for _ in 0..NEAR {
@@ -379,9 +557,9 @@ impl Source for DbusSource {
                     return Ok(());
                 }
             }
-            match self.prop::<(String, OwnedObjectPath)>(&at.bus, &at.path, ACCESSIBLE, "Parent") {
-                Ok((bus, path)) if bus == o.bus => at.path = path.as_str().to_string(),
-                _ => break,
+            match self.parent(&at) {
+                Some(parent) => at = parent,
+                None => break,
             }
         }
         Err("cannot_scroll_to".into())
@@ -401,5 +579,49 @@ impl Source for DbusSource {
         } else {
             Err("bad_command: the field refused the text".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gtk_4_window_is_found_by_its_title_and_size() {
+        let windows = [
+            ([10, 20, 400, 300], "One".to_string()),
+            ([500, 60, 200, 100], "Two".to_string()),
+        ];
+        // Its border counts double: what is in it is 5 px in, and says -5.
+        assert_eq!(gtk4_corner(&windows, "One", [-5, -5, 400, 300]), Some([20, 30]));
+        assert_eq!(gtk4_corner(&windows, "Two", [0, 0, 9, 9]), Some([500, 60]));
+        assert_eq!(gtk4_corner(&windows, "New title", [0, 0, 200, 100]), Some([500, 60]));
+        assert_eq!(
+            gtk4_corner(&windows, "Three", [0, 0, 9, 9]),
+            None,
+            "no place rather than a wrong one"
+        );
+    }
+
+    #[test]
+    fn what_libreoffice_draws_itself_is_moved_below_its_menu_bar() {
+        // A window at 57,50 with a menu bar 27 px high.
+        let slip = Slip::new([57, 50, 1165, 673], [0, 27, 1165, 673], [57, 77, 1165, 673]).unwrap();
+        assert_eq!(slip.mend([67, 60, 30, 30], [10, 37, 30, 30]), [67, 87, 30, 30]);
+        assert_eq!(
+            slip.mend([67, 87, 30, 30], [10, 37, 30, 30]),
+            [67, 87, 30, 30],
+            "GTK's own"
+        );
+        assert!(Slip::new([57, 50, 9, 9], [0, 0, 9, 9], [57, 50, 9, 9]).is_none());
+        assert!(Slip::new([57, 50, 9, 9], [0, 0, 9, 9], [57, 60, 90, 9]).is_none());
+    }
+
+    #[test]
+    fn only_a_question_the_app_does_not_know_did_nothing() {
+        let not = offered::<()>(Err("at-spi: org.freedesktop.DBus.Error.NotSupported: ".into()), "focus");
+        assert_eq!(not, Err(format!("{NOT_OFFERED} focus")));
+        let late = Err("at-spi: I/O error: timed out".to_string());
+        assert_eq!(offered::<()>(late.clone(), "focus"), late);
     }
 }

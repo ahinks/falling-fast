@@ -65,6 +65,12 @@ Item {
     }
 
     SignalSpy {
+        id: answerKept
+        target: popover
+        signalName: "answerKept"
+    }
+
+    SignalSpy {
         id: closed
         target: popover
         signalName: "closeRequested"
@@ -109,7 +115,9 @@ Item {
             replay: "",
             offer: "",
             kept: false,
-            plan: ""
+            plan: "",
+            answer: "",
+            saved: ""
         };
     }
 
@@ -173,6 +181,30 @@ Item {
             popover.cards = [again];
             verify(!findChild(popover, "offer-0").visible);
             verify(findChild(popover, "instant-0").visible);
+        }
+
+        function test_a_long_answer_can_be_read_copied_and_saved() {
+            const card = root.card(0, "Done", 0);
+            card.busy = false;
+            popover.cards = [card];
+            verify(!findChild(popover, "answer-0").visible);
+            card.answer = "The 9:05 is the cheapest of them all.\n".repeat(20);
+            popover.cards = [JSON.parse(JSON.stringify(card))];
+            verify(findChild(popover, "answer-0").visible);
+            const all = findChild(popover, "allOfIt-0");
+            verify(all.visible, "twenty lines are more than it shows at first");
+            const folded = findChild(popover, "answer-0").implicitHeight;
+            all.clicked();
+            tryVerify(() => findChild(popover, "answer-0").implicitHeight > folded + 100);
+            compare(all.label, "Less");
+            answerKept.clear();
+            findChild(popover, "copyAnswer-0").clicked();
+            findChild(popover, "saveAnswer-0").clicked();
+            compare([answerKept.signalArguments[0][1], answerKept.signalArguments[1][1]], [false, true]);
+            card.saved = "Copied.";
+            popover.cards = [JSON.parse(JSON.stringify(card))];
+            compare(findChild(popover, "saved-0").text, "Copied.");
+            compare(all.label, "Less", "it stays open");
         }
 
         function test_a_part_of_the_screen_can_be_marked_and_let_go() {

@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fallingfast_client_core::backend::{Accessibility, AxAction, Capture, Input};
+use fallingfast_client_core::backend::{Accessibility, AxAction, Capture, Input, TopWindow};
 use fallingfast_client_core::plan::PlannedEvent;
 use fallingfast_client_core::privacy::{AxNode, CaptureScope, ProcessProbe, TargetBinding, plan_capture};
 use fallingfast_client_core::protocol::{AxElement, DisplayInfo, Mode};
@@ -64,6 +64,9 @@ const WINDOW_WAIT: Duration = Duration::from_secs(8);
 /// A program that ended without a window gets this long for one another
 /// program shows on its behalf.
 const HANDED_ON: Duration = Duration::from_millis(1500);
+/// How long a window counts as a picture shown while the app loads (the one
+/// of LibreOffice), when the app says its own windows are called otherwise.
+const LOADING: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(50);
 /// KWin has a window before its app has drawn it, and a click in between goes
 /// to what is behind.
@@ -244,6 +247,14 @@ impl Link {
         Some((TargetBinding { pid, start_time }, name))
     }
 
+    /// The windows at a point, topmost first. None when that is not certain.
+    fn at(&self, x: i32, y: i32) -> Option<Vec<TopWindow>> {
+        match self {
+            Link::X(x11) => x11.at(x, y),
+            Link::Kwin(kwin) => Some(kwin.at(x, y)),
+        }
+    }
+
     /// Whether what it was opened to still runs.
     fn alive(&self) -> bool {
         match self {
@@ -266,13 +277,13 @@ impl Link {
         })
     }
 
-    fn accessibility(&self, bus: &str) -> Result<Box<dyn Accessibility>, String> {
+    fn accessibility(self, bus: &str) -> Result<Box<dyn Accessibility>, String> {
         let source = DbusSource::connect_to(bus)?;
         Ok(match self {
-            Link::X(_) => Box::new(AtspiAx::new(source, Box::new(ProcProbe))),
+            Link::X(x) => Box::new(AtspiAx::new(source.on(*x), Box::new(ProcProbe)).with_pointer()),
             Link::Kwin(kwin) => {
-                let placed = Placed::new(source.window_relative(), kwin.clone());
-                Box::new(AtspiAx::new(placed, Box::new(ProcProbe)))
+                let placed = Placed::new(source.window_relative(), kwin);
+                Box::new(AtspiAx::new(placed, Box::new(ProcProbe)).with_pointer())
             }
         })
     }
@@ -323,6 +334,8 @@ fn signal(group: u32, signal: &str) -> bool {
 #[derive(Default)]
 pub struct Desk {
     up: Mutex<Option<Up>>,
+    /// When text was last typed, until something waited for it.
+    typed: Mutex<Option<Instant>>,
 }
 
 impl Desk {
@@ -339,6 +352,12 @@ impl Desk {
             scale: 1.0,
             origin: [0.0, 0.0],
         }
+    }
+
+    /// Wait until the app has taken in what was typed.
+    fn taken_in(&self) {
+        let typed = lock(&self.typed).take();
+        thread::sleep(pause(typed));
     }
 
     /// A connection to it, starting it when it does not run (or died).
@@ -427,7 +446,7 @@ impl Desk {
     fn start(&self, app: &App) -> Result<String, String> {
         let (link, seat, _, bus) = self.connect()?;
         let has = |w: &Win| w.classes.iter().any(|c| app.owns_class(c));
-        if let Some(w) = link.windows().into_iter().find(has) {
+        if let Some(w) = link.windows().iter().find(|w| has(w)) {
             link.activate(&w.id)?;
             return Ok(app.name.clone());
         }
@@ -448,8 +467,15 @@ impl Desk {
         }
         let started = self.spawn(cmd)?;
         let (deadline, mut gone) = (Instant::now() + WINDOW_WAIT, None::<Instant>);
+        let mut first = None::<Instant>;
+        let is_new = |w: &Win| !before.contains(&w.id);
         while Instant::now() < deadline {
-            if link.windows().iter().any(|w| !before.contains(&w.id)) && link.settled() {
+            let windows = link.windows();
+            if windows.iter().any(is_new) {
+                first.get_or_insert_with(Instant::now);
+            }
+            let its_own = app.wm_class.is_none() || windows.iter().any(|w| is_new(w) && has(w));
+            if first.is_some_and(|at| its_own || at.elapsed() > LOADING) && link.settled() {
                 if matches!(seat, Seat::Kwin(_)) {
                     thread::sleep(DRAWN);
                 }
@@ -630,8 +656,18 @@ fn random() -> Result<[u8; 16], String> {
 /// `cmd` so that it ends with the thread that starts it, in a process group
 /// of its own (its helpers are stopped with it).
 pub(crate) fn tied(cmd: &Command) -> Command {
+    tied_by("TERM", cmd)
+}
+
+/// An app. When we are killed there is nobody left to ask it twice, and
+/// LibreOffice's launcher blocks TERM: it stayed for good.
+fn tied_app(cmd: &Command) -> Command {
+    tied_by("KILL", cmd)
+}
+
+fn tied_by(signal: &str, cmd: &Command) -> Command {
     let mut out = Command::new("setpriv");
-    out.args(["--pdeathsig", "TERM", "--"])
+    out.args(["--pdeathsig", signal, "--"])
         .arg(cmd.get_program())
         .args(cmd.get_args());
     for (name, value) in cmd.get_envs() {
@@ -737,7 +773,7 @@ fn keep(kind: Kind, ready: &Ready, inbox: &Receiver<Ask>) {
         // Also a moment to reap what ended.
         match inbox.recv_timeout(Duration::from_millis(250)) {
             Ok(Ask::Start(cmd, reply)) => {
-                let started = Group::start(&mut tied(&cmd), &cmd.get_program().to_string_lossy());
+                let started = Group::start(&mut tied_app(&cmd), &cmd.get_program().to_string_lossy());
                 let _ = reply.send(started.map(|g| {
                     let started = g.started.clone();
                     apps.push(g);
@@ -893,6 +929,16 @@ fn off_layout(events: &[PlannedEvent]) -> bool {
         .any(|e| matches!(e, PlannedEvent::Unicode { text } if !text.is_ascii()))
 }
 
+/// How long after some text the next key, click or press comes: LibreOffice
+/// puts typed text aside and a key overtakes it, and a file dialog told to open
+/// what was just typed opens the half of it that it has read.
+const TAKEN_IN: Duration = Duration::from_millis(400);
+
+/// What is left of `TAKEN_IN`, text having ended at `typed`.
+fn pause(typed: Option<Instant>) -> Duration {
+    typed.map_or(Duration::ZERO, |at| TAKEN_IN.saturating_sub(at.elapsed()))
+}
+
 /// A pointer and a keyboard on the desktop, and `open`.
 pub struct DeskInput {
     desk: Arc<Desk>,
@@ -929,7 +975,13 @@ impl Input for DeskInput {
             self.hid = Some((id, link.input()?));
         }
         let (_, hid) = self.hid.as_mut().ok_or("no input")?;
+        if !matches!(events.first(), Some(PlannedEvent::Unicode { .. })) {
+            self.desk.taken_in();
+        }
         let done = hid.post(events, Mode::Drive, None);
+        if matches!(events.last(), Some(PlannedEvent::Unicode { .. })) {
+            *lock(&self.desk.typed) = Some(Instant::now());
+        }
         if done.is_err() && self.desk.look().is_none() {
             self.hid = None; // it died; the next post starts another
         }
@@ -951,6 +1003,17 @@ impl Input for DeskInput {
     fn open(&mut self, name: &str) -> Result<String, String> {
         self.desk.open(name)
     }
+}
+
+/// The first of the windows at a point, topmost first. None when another one
+/// of its app has its title and size: which of them an element is in is not known.
+fn certain(windows: Vec<TopWindow>) -> Option<TopWindow> {
+    let (top, below) = windows.split_first()?;
+    let twin = |w: &TopWindow| w.pid == top.pid && w.title == top.title && w.rect[2..] == top.rect[2..];
+    (!below.iter().any(twin)).then(|| TopWindow {
+        alone: below.iter().all(|w| w.pid != top.pid),
+        ..top.clone()
+    })
 }
 
 /// The controls of the app in front of the desktop. A help, never a need:
@@ -996,6 +1059,7 @@ impl Accessibility for DeskAx {
     }
 
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
+        self.desk.taken_in();
         self.ax()?.act(target, element, action)
     }
 
@@ -1005,6 +1069,10 @@ impl Accessibility for DeskAx {
             (self.link, self.ax) = (self.desk.look().map(|link| (now, link)), None);
         }
         self.link.as_ref()?.1.front()
+    }
+
+    fn window_at(&mut self, x: f64, y: f64) -> Option<TopWindow> {
+        certain(self.desk.look()?.at(x as i32, y as i32)?)
     }
 }
 
@@ -1017,6 +1085,36 @@ mod tests {
         assert!(short(Some(Path::new("/run/user/1000"))).is_some());
         assert_eq!(short(Some(Path::new(&format!("/home/{}", "a".repeat(60))))), None);
         assert_eq!(short(None), None);
+    }
+
+    #[test]
+    fn of_two_windows_that_look_the_same_neither_is_certain() {
+        let window = |title: &str, x: f64| TopWindow {
+            pid: 1,
+            title: title.into(),
+            rect: [x, 0.0, 90.0, 60.0],
+            popup: false,
+            alone: false,
+        };
+        let (one, two) = (window("One", 0.0), window("Two", 0.0));
+        assert_eq!(certain(vec![one.clone(), two]), Some(one.clone()));
+        assert!(certain(vec![one.clone()]).unwrap().alone);
+        assert_eq!(certain(vec![one, window("One", 5.0)]), None);
+        assert_eq!(certain(vec![]), None);
+    }
+
+    #[test]
+    fn a_press_waits_until_typed_text_is_taken_in() {
+        assert_eq!(pause(None), Duration::ZERO);
+        assert!(pause(Some(Instant::now())) > TAKEN_IN / 2);
+        assert_eq!(pause(Instant::now().checked_sub(TAKEN_IN)), Duration::ZERO);
+        // One through accessibility too, and once: nothing is left to wait for.
+        let desk = Desk::new();
+        *lock(&desk.typed) = Some(Instant::now());
+        let (at, mut ax) = (Instant::now(), DeskAx::new(desk.clone()));
+        let target = TargetBinding { pid: 1, start_time: 1 };
+        let _ = ax.act(target, &AxElement::default(), &AxAction::Press);
+        assert!(at.elapsed() > TAKEN_IN / 2 && lock(&desk.typed).is_none());
     }
 
     #[test]
@@ -1055,6 +1153,33 @@ mod tests {
         );
         assert_eq!(env.get(std::ffi::OsStr::new("WAYLAND_DISPLAY")), Some(&None), "removed");
         assert_eq!(tied.get_args().last().and_then(|a| a.to_str()), Some("app"));
+    }
+
+    #[test]
+    fn an_app_that_blocks_term_does_not_outlive_us() {
+        // A shell cannot block a signal. Ignoring it is as deaf.
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "trap '' TERM; while :; do sleep 0.1; done"]);
+        let started = thread::spawn(move || {
+            let child = tied_app(&cmd).spawn().expect("setpriv");
+            // Only once it is the app has setpriv asked for the signal.
+            let name = format!("/proc/{}/comm", child.id());
+            let until = Instant::now() + Duration::from_secs(5);
+            while std::fs::read_to_string(&name).is_ok_and(|n| n.trim() != "sh") && Instant::now() < until {
+                thread::sleep(Duration::from_millis(5));
+            }
+            child
+        });
+        let mut child = started.join().expect("the thread");
+        // Its thread has ended, which is what being killed looks like to it.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while child.try_wait().expect("wait").is_none() {
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                panic!("still there");
+            }
+            thread::sleep(POLL);
+        }
     }
 
     #[test]

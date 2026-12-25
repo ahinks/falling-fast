@@ -27,6 +27,10 @@ mod ffi {
         #[namespace = "fallingfast"]
         #[cxx_name = "clipboardText"]
         fn clipboard_text() -> QString;
+
+        #[namespace = "fallingfast"]
+        #[cxx_name = "documentsFolder"]
+        fn documents_folder() -> QString;
         /// How far right the pointer is; NaN on Wayland. GUI thread only.
         #[namespace = "fallingfast"]
         #[cxx_name = "pointerX"]
@@ -37,6 +41,11 @@ mod ffi {
 pub use ffi::{copy_to_clipboard, new_application, pointer_x};
 
 /// The clipboard for jobs on copied text (`ui::Clip`).
+/// The person's Documents folder; empty without one.
+pub fn documents() -> String {
+    ffi::documents_folder().to_string()
+}
+
 pub fn clip(put: Option<String>) -> String {
     match put {
         Some(text) => {
