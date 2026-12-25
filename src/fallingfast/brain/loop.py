@@ -2795,7 +2795,10 @@ class Brain:
                     self.print("interrupted: waiting for the user to be idle for 1.5 s")
                     while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
                         await asyncio.sleep(0.1)
-                    self.feedback.append("The user interrupted; re-check the screen before acting.")
+                    if self.takeovers != self._waited_for:
+                        self.feedback.append("The user interrupted; re-check the screen before acting.")
+                    else:  # a line that failed did, not the user
+                        self.feedback.append("The lines after it did not run; re-check the screen before acting.")
                 self._waited_for = self.takeovers
                 self.interrupted.clear()
             if self.added.new:

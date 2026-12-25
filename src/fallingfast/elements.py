@@ -391,9 +391,10 @@ class ElementStore:
                     self._changed.clear()
                     await self._changed.wait()
 
-    async def wait_for(self, seq: int, width: int, height: int, timeout: float = 0.3) -> ElementTable | None:
+    async def wait_for(self, seq: int, width: int, height: int, timeout: float = 1.5) -> ElementTable | None:
         """The newest table for this frame size, waiting (bounded) for one
-        read at or after frame `seq` when the newest is older."""
+        read at or after frame `seq` when the newest is older. LibreOffice needs
+        over 0.3 s to list a dialog it has just opened."""
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout
         while True:

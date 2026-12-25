@@ -425,6 +425,7 @@ def test_stale_element_result_replans_on_a_newer_frame(monkeypatch):
             await send(ws, "input.text.append", text="press search")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             await ws.send(frame(18, "red"))
+            await send(ws, "ax.elements", **(payload(SEARCH) | {"frame_seq": 18}))
             await send(
                 ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=False, error="stale_target")]
             )
@@ -433,7 +434,20 @@ def test_stale_element_result_replans_on_a_newer_frame(monkeypatch):
             await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
             await until(ws, "task.updated", state="done")
             # The replanned turn saw the stale_target feedback.
-            assert "stale_target" in planner.calls[1]["messages"][1].content
+            seen = planner.calls[1]["messages"][1].content
+            assert "stale_target" in seen and "user interrupted" not in seen
+
+    asyncio.run(run())
+
+
+def test_a_turn_waits_for_the_list_that_goes_with_its_picture():
+    async def run():
+        t = ElementStore()
+        t.receive(payload(FIELD, SEARCH) | {"frame_seq": 1})
+        late = asyncio.get_running_loop().call_later(0.6, t.receive, payload(SEARCH) | {"frame_seq": 2})
+        got = await t.wait_for(2, t.latest.width, t.latest.height)
+        late.cancel()
+        assert got.frame_seq == 2
 
     asyncio.run(run())
 

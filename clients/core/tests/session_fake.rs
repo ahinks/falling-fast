@@ -1023,7 +1023,7 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
     for top in [None, on_top("Save?", APP.pid), on_top("Kate", APP.pid + 1)] {
         *h.top.borrow_mut() = top;
         let r = command(&mut brain, &mut c, press(json!({})));
-        assert_eq!(r[0]["error"], json!(format!("{NOT_OFFERED} action")));
+        assert_eq!(r[0]["error"], json!("element_covered"));
     }
     assert!(h.posted.borrow().is_empty());
     *h.top.borrow_mut() = on_top("Kate", APP.pid);
@@ -1498,6 +1498,39 @@ fn a_wait_holds_back_later_commands_and_the_session_stays_responsive() {
     );
     assert_eq!(ids(brain.expect("computer.command.results")), ["c2", "c3", "c4"]);
     assert_eq!(c.due(), None);
+}
+
+#[test]
+fn text_waits_until_the_app_has_answered_a_click() {
+    let (mut c, mut brain, h) = drive_session();
+    let start = Instant::now();
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "click 10 10"), cmd("c2", "type \"a\""), cmd("c3", "press b")]}),
+    );
+    c.pump(T).unwrap();
+    let clicked = h.posted.borrow().len();
+    assert!(c.results.len() == 1 && c.due().is_some(), "the text waits");
+    while c.results.len() < 3 {
+        c.pump(Duration::from_secs(5)).unwrap();
+    }
+    let took = start.elapsed();
+    assert!(h.posted.borrow().len() > clicked && c.results.iter().all(|r| r.ok));
+    assert!(
+        took >= Duration::from_millis(400) && took < Duration::from_millis(790),
+        "once, not before each key: {took:?}"
+    );
+    // A shortcut can open a window for text, but keys after it need no wait.
+    let start = Instant::now();
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c4", "press ctrl+a"), cmd("c5", "press b"), cmd("c6", "press ctrl+o")]}),
+    );
+    c.pump(T).unwrap();
+    assert!(c.results.len() == 6 && start.elapsed() < Duration::from_millis(390));
+    brain.say("computer.commands", json!({"cmds": [cmd("c7", "type \"a\"")]}));
+    c.pump(T).unwrap();
+    assert!(c.results.len() == 6 && c.due().is_some());
 }
 
 #[test]

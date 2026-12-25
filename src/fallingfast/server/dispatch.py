@@ -431,6 +431,8 @@ RECOVERY_HINTS = {
     "name only the rows it shows.",
     "cannot_scroll_to": "this app does not scroll to its items when asked. Use scroll.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
+    "element_covered": "something is in front of that element, such as an open dialog. Deal with that first, "
+    "using this turn's list.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "

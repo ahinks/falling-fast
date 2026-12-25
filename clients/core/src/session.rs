@@ -149,6 +149,11 @@ fn refusal_hint(events: &[plan::PlannedEvent]) -> Option<&'static str> {
     }
 }
 
+/// How long after a press or a click the next key or text goes out, and text
+/// after a shortcut. An app that opens something for it (Kate: New File, a
+/// file dialog on Ctrl+O) loses what comes sooner.
+const ANSWERED: Duration = Duration::from_millis(400);
+
 /// How often a line that types for seconds looks for a stop from the brain.
 const STOP_LOOK: Duration = Duration::from_millis(100);
 
@@ -186,6 +191,9 @@ pub struct Client<T: Transport> {
     queue: VecDeque<WireCommand>,
     /// When the `wait` at the front of the queue is over.
     wake: Option<Instant>,
+    /// When the last press, click or shortcut was carried out, and whether
+    /// keys wait for it as text does: see `ANSWERED`.
+    pressed: Option<(Instant, bool)>,
     /// Results not sent yet.
     finished: Vec<CommandResult>,
     /// The task the brain last said is active (task.updated), if any.
@@ -238,6 +246,7 @@ impl<T: Transport> Client<T> {
             arbiter: InputArbiter::new(),
             queue: VecDeque::new(),
             wake: None,
+            pressed: None,
             finished: Vec::new(),
             active_task: None,
             armed_for: None,
@@ -756,7 +765,27 @@ impl<T: Transport> Client<T> {
                 }
                 self.wake = None;
             }
+            let line = lines::parse(&c.line).ok();
+            if let Some((at, keys_too)) = self.pressed
+                && (matches!(line, Some(Line::Type { .. })) || keys_too && matches!(line, Some(Line::Press { .. })))
+                && !self.stopped
+            {
+                let due = at + ANSWERED;
+                if Instant::now() < due {
+                    self.wake = Some(due);
+                    break;
+                }
+                self.wake = None;
+            }
             let result = self.execute(&c);
+            let opens = match line {
+                Some(Line::PressElement { .. } | Line::Click { .. } | Line::Double { .. }) => Some(true),
+                Some(Line::Press { keys }) if keys.len() > 1 => Some(false),
+                _ => None,
+            };
+            self.pressed = opens
+                .filter(|_| result.ok && self.cfg.mode != Mode::DryRun)
+                .map(|keys_too| (Instant::now(), keys_too));
             // Gone: the user stepped in meanwhile, and it was answered then.
             if self.queue.front().is_some_and(|q| q.cmd_id == c.cmd_id) {
                 self.finished.push(result);
@@ -1139,7 +1168,8 @@ impl<T: Transport> Client<T> {
                 if c.ax_only {
                     return Err("ax_focus_failed".into());
                 }
-                self.click_element(target, &current, &m, &tree)?.ok_or(e)?
+                self.click_element(target, &current, &m, &tree)?
+                    .ok_or("element_covered")?
             }
             done => done?,
         };
