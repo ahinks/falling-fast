@@ -451,7 +451,7 @@ def landed(turns: list, log: str) -> dict:
     """How the lines that press or focus a control were carried out, and the
     text and keys: through accessibility, or by the hidden desktop's own mouse
     and keyboard (never the person's). Each line sent is one command of the client's log, in order."""
-    sent = [line for _, lines in turns for line in lines.splitlines() if not line.startswith("done")]
+    sent = [line for _, lines in turns for line in lines.splitlines() if line.strip() and not line.startswith("done")]
     done = re.findall(r"^c_\d+ ok=(\w+) via=(\S*)", log, re.M)
     out = Counter()
     for line, (ok, via) in zip(sent, done, strict=False):
