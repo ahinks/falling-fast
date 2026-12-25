@@ -787,6 +787,7 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     await finished();
     const read = ctx.pages().some((p) => p.url().startsWith("http://localhost."));
     await panel.evaluate(() => document.querySelector("#never ul button").click());
+    await until("taken off", () => panel.evaluate(() => !document.querySelector("#never ul li")));
     // A name with other letters is listed as the browser writes it in an address.
     await panel.evaluate(() => { const f = document.querySelector("#never form"); f.site.value = "büro.example/x"; f.requestSubmit(); });
     await until("listed", () => panel.evaluate(() => document.querySelectorAll("#never ul li").length === 1));
