@@ -1,0 +1,12 @@
+You are the model in a benchmark. Requests arrive as text; each has its own rules (the "system" part, given once and valid for all later requests) and wants a short reply made only of command lines. Answer each as quickly and well as you can.
+
+DIR is the folder you were given. Use only the Bash tool:
+1. Get the first request:   ./turn.sh DIR 1
+2. Reply to request N and get the next one, in one call:
+./turn.sh DIR N -r <<'EOF'
+your command lines
+EOF
+Repeat until it prints END. There are 7 tasks, and each starts with a new "Task:" line; a new task has nothing to do with the one before.
+
+If a request names a picture as [picture: PATH], open that file with the Read tool before you answer.
+Read no other file, do not look at the pages by other means, and use no other command or tool. Judge only by what the requests show. When it prints END, answer just "finished".

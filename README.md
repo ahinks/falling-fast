@@ -313,7 +313,16 @@ All 45 runs ended right, also with other words and when a button was renamed. Wh
 
 The busy column is the one to expect at home. The slower games include the time the page itself makes you wait. [How to run them](docs/manual.md#reflex-tests)
 
-**Real token and dollar savings: not measured yet.** That needs a run with real, paid models. The benchmark for it is ready (`bench.py --real`), and its results will go here, for voice and for text.
+**What it saves with live cloud models.** The same model did the same 21 browser tasks inside Falling Fast and from plain screenshots, judged by code (25 December 2026):
+
+| Model | Way | Tasks passed | Tokens in per task | List price per 1,000 tasks |
+|---|---|---:|---:|---:|
+| Claude Haiku 5.5 | **Falling Fast** | 62 of 63 | **5,022** | **$0.54** |
+| Claude Haiku 5.5 | Screenshots | 60 of 63 | 12,821 | $1.34 |
+| Claude Opus 5.6 | **Falling Fast** | 21 of 21 | **4,316** | **$18.68** |
+| Claude Opus 5.6 | Screenshots | 21 of 21 | 10,249 | $42.80 |
+
+That is **58% to 61% fewer tokens in**, with as many tasks done. A small model inside Falling Fast did nearly everything the big one did, for about a thirty-fifth of the price. Tokens are counted, not billed: live agents played the model, so a bill will differ, and times are not known yet. Haiku first passed 58 of 63. One new line in the app's instructions fixed most of that, so these tasks are no longer new to it. The screenshot loop is our own. [Every run and every turn](BENCHMARKS.md#live-cloud-models-against-plain-screenshots). **Dexter is not part of these numbers:** in the browser the model picks from the page's own list of controls. A cloud model with Dexter in desktop apps, and voice with a paid model, are not measured yet.
 
 **Speed and weight**, measured on a 4 core cloud machine with no graphics card, with stand-in models (21 December 2026):
 
@@ -378,7 +387,7 @@ There are many projects like this. These are the closest ones, read in December 
 | **Replays your steps** | Learns them when you say so, and workflows you save | Routines | Not found | Not found | Not found | Learns them by itself |
 | **Assistants at once** | 3 | 1 | 3 | Not found | Not found | Not found |
 | **Usage shown per request** | Yes, voice and text apart | Yes | Not found | Yes | Cost table in its docs | Not found |
-| **Published tests** | Speed and call counts. **No task success scores yet** ([the tool to measure them](docs/manual.md#task-scores) is here) | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
+| **Published tests** | Speed, call counts, and [21 browser tasks with two live models](BENCHMARKS.md#live-cloud-models-against-plain-screenshots), on our own pages | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
 
 **Also read, for ideas:** [localdive](https://github.com/EschatiaLabs/localdive), [Wingsuit](https://github.com/dalton-hq/wingsuit), [icode-dive](https://github.com/icodehq/icode-dive), [Actilo](https://github.com/HosniBelfeki/actilo), [Chute](https://github.com/RJ-14/chute), [SkydiveKit](https://github.com/weishuyue/SkydiveKit), [plonk](https://github.com/ppmpreetham/plonk), [another Freefall for Linux](https://github.com/colonelpanic8/freefall), [FastWinCUA](https://github.com/Bliggs1984/FastWinCUA), [agent-desktop](https://github.com/vercel-labs/agent-desktop) and [Magic Cursor](https://github.com/its-jani/magic-cursor).
 

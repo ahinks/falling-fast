@@ -1,6 +1,28 @@
 # Benchmarks
 
-Except for the first four sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+Except for the first five sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+
+## Live cloud models, against plain screenshots
+
+Falling Fast's own numbers, 25 December 2026. Each live model did the same 21 browser tasks both ways: as the model inside Falling Fast, and in a plain computer use loop that sends a screenshot each turn. Code judges both alike, by what the pages received and what the model answered.
+
+| Model | Way | Passed | Calls per task | Tokens in per task | Of that, pictures | Tokens out per task | List price per 1,000 tasks | Proof |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| Claude Haiku 5.5 | **Falling Fast** | 62/63 | 3.7 | 5,022 | 8% | 80 | $0.54 | [runs](benchmarks/live/claude-haiku-5-5-fallingfast.json), [every turn](benchmarks/live/turns/claude-haiku-5-5-fallingfast.jsonl) |
+| Claude Haiku 5.5 | Screenshots | 60/63 | 4.1 | 12,821 | 90% | 114 | $1.34 | [runs](benchmarks/live/claude-haiku-5-5-screenshots.json), [every turn](benchmarks/live/turns/claude-haiku-5-5-screenshots.jsonl) |
+| Claude Opus 5.6 | **Falling Fast** | 21/21 | 3.4 | 4,316 | 9% | 71 | $18.68 | [runs](benchmarks/live/claude-opus-5-6-fallingfast.json), [every turn](benchmarks/live/turns/claude-opus-5-6-fallingfast.jsonl) |
+| Claude Opus 5.6 | Screenshots | 21/21 | 3.5 | 10,249 | 90% | 90 | $42.80 | [runs](benchmarks/live/claude-opus-5-6-screenshots.json), [every turn](benchmarks/live/turns/claude-opus-5-6-screenshots.jsonl) |
+
+- Claude Haiku 5.5, Falling Fast, failed: `compare-phones` 1 of 3.
+- Claude Haiku 5.5, Screenshots, failed: `minutes-water` 1 of 3, `compare-phones` 1 of 3, `slot-moves` 1 of 3.
+- **Counted, not billed.** No API key was used: live Claude agents answered the app's own requests one by one ([how](scripts/bench_live_model/relay.py)). Text is counted with the open Qwen tokenizer, pictures by Anthropic's published rule, at list price without prompt caching. Tokens out are the replies, without the model's own thinking. A bill will differ.
+- **Without Dexter.** In the browser the model picks from the page's own list of controls, so no local pointer model takes part. A cloud model with Dexter in desktop apps is not measured here.
+- **No times.** An agent answers slower than an API does, so seconds are left out.
+- **The screenshot loop is ours**, and kept easy: several actions a turn, list boxes chosen by name, only the newest three pictures sent again. Other computer use tools will differ.
+- **Changed after a first look.** Haiku inside Falling Fast first passed 58/63 ([runs](benchmarks/live/claude-haiku-5-5-fallingfast-before.json), [every turn](benchmarks/live/turns/claude-haiku-5-5-fallingfast-before.jsonl)): it typed the user's words about a field into the field, and said more than asked. One line in the app's instructions is about that now, and its row was measured again in full. So these tasks are no longer unseen by that line. Opus ran before it.
+- After the first look at the answers, two checks were loosened for both ways: they had failed right answers that also warned about a trap on the page.
+
+Rerun with a key: `.venv/bin/python scripts/bench_tasks.py --model openrouter:anthropic/claude-haiku-5.5 --yes-spend 1` and `scripts/bench_screenshots.py`.
 
 ## App turns without the screenshot
 

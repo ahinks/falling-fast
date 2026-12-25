@@ -394,7 +394,9 @@ The simulated user says yes to every question the app asks, so a wrong step show
 
 A model that is not known to run on this computer is refused without `--yes-spend USD`. The run stops at that amount. OpenRouter reports what each call cost and the app asks in the middle of a task, which the script answers with no. Other providers report no cost, so they also need `--price IN,OUT` in USD per million tokens. The amount is then checked between tasks, so the last task can go past it. A run whose cost cannot be told stops the whole thing. Keys come from environment variables, as for the app.
 
-Results go to `runs/task_scores.json` (`--out` to change). To publish one, write it to `benchmarks/scores/NAME.json` and run `make bench-report`. No scores are published yet.
+Results go to `runs/task_scores.json` (`--out` to change). To publish one, write it to `benchmarks/scores/NAME.json` and run `make bench-report`. No scores with a paid key are published yet.
+
+`scripts/bench_screenshots.py` does the same tasks from screenshots alone, to compare with. `scripts/bench_live_model/` lets a live agent without an API key be the model for both. Its results are in [BENCHMARKS.md](../BENCHMARKS.md#live-cloud-models-against-plain-screenshots).
 
 ### Reflex tests
 

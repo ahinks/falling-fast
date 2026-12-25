@@ -12,6 +12,7 @@ import argparse
 import json
 import statistics
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -573,6 +574,74 @@ def handover_table(runs_dir: Path) -> list[str]:
     ]
 
 
+# USD per million tokens, in and out: https://platform.claude.com/docs/en/about-claude/pricing
+LIVE_MODELS = {"claude-haiku-5-5": ("Claude Haiku 5.5", 0.10, 0.50), "claude-opus-5-6": ("Claude Opus 5.6", 4.0, 20.0)}
+LIVE_WAYS = {"fallingfast": "**Falling Fast**", "screenshots": "Screenshots"}
+
+
+def live_table(runs_dir: Path) -> list[str]:
+    """Live cloud models on the everyday tasks, inside Falling Fast and from screenshots alone."""
+    rows, wrong = [], []
+    for model, (name, price_in, price_out) in LIVE_MODELS.items():
+        for way, label in LIVE_WAYS.items():
+            path = runs_dir / "live" / f"{model}-{way}.json"
+            if not path.exists():
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+            runs = data["runs"]
+            calls, tokens_in, tokens_out = (
+                sum(r[k] for r in runs) for k in ("model_calls", "input_tokens", "output_tokens")
+            )
+            cost = (tokens_in * price_in + tokens_out * price_out) / 1e6
+            rows.append(
+                f"| {name} | {label} | {sum(r['passed'] for r in runs)}/{len(runs)} | {calls / len(runs):.1f} "
+                f"| {tokens_in / len(runs):,.0f} | {data['picture_tokens'] / tokens_in:.0%} | {tokens_out / len(runs):,.0f} "
+                f"| ${1000 * cost / len(runs):,.2f} | [runs](benchmarks/live/{path.name}), "
+                f"[every turn](benchmarks/live/turns/{path.stem}.jsonl) |"
+            )
+            failed = Counter(r["task"] for r in runs if not r["passed"])
+            if failed:
+                said = ", ".join(f"`{task}` {n} of {data['rounds']}" for task, n in failed.items())
+                wrong.append(f"- {name}, {label.strip('*')}, failed: {said}.")
+    if not rows:
+        return []
+    first = json.loads((runs_dir / "live" / "claude-haiku-5-5-fallingfast-before.json").read_text(encoding="utf-8"))
+    was = f"{sum(r['passed'] for r in first['runs'])}/{len(first['runs'])}"
+    return [
+        "## Live cloud models, against plain screenshots",
+        "",
+        "Falling Fast's own numbers, 25 December 2026. Each live model did the same 21 browser tasks both ways: "
+        "as the model inside Falling Fast, and in a plain computer use loop that sends a screenshot each turn. "
+        "Code judges both alike, by what the pages received and what the model answered.",
+        "",
+        "| Model | Way | Passed | Calls per task | Tokens in per task | Of that, pictures | Tokens out per task | List price per 1,000 tasks | Proof |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|",
+        *rows,
+        "",
+        *wrong,
+        "- **Counted, not billed.** No API key was used: live Claude agents answered the app's own requests one by one "
+        "([how](scripts/bench_live_model/relay.py)). Text is counted with the open Qwen tokenizer, pictures by "
+        "Anthropic's published rule, at list price without prompt caching. Tokens out are the replies, without the "
+        "model's own thinking. A bill will differ.",
+        "- **Without Dexter.** In the browser the model picks from the page's own list of controls, so no local pointer "
+        "model takes part. A cloud model with Dexter in desktop apps is not measured here.",
+        "- **No times.** An agent answers slower than an API does, so seconds are left out.",
+        "- **The screenshot loop is ours**, and kept easy: several actions a turn, list boxes chosen by name, only the "
+        "newest three pictures sent again. Other computer use tools will differ.",
+        f"- **Changed after a first look.** Haiku inside Falling Fast first passed {was} "
+        "([runs](benchmarks/live/claude-haiku-5-5-fallingfast-before.json), "
+        "[every turn](benchmarks/live/turns/claude-haiku-5-5-fallingfast-before.jsonl)): it typed the user's words about "
+        "a field into the field, and said more than asked. One line in the app's instructions is about that now, and its "
+        "row was measured again in full. So these tasks are no longer unseen by that line. Opus ran before it.",
+        "- After the first look at the answers, two checks were loosened for both ways: they had failed right answers "
+        "that also warned about a trap on the page.",
+        "",
+        "Rerun with a key: `.venv/bin/python scripts/bench_tasks.py --model openrouter:anthropic/claude-haiku-5.5 "
+        "--yes-spend 1` and `scripts/bench_screenshots.py`.",
+        "",
+    ]
+
+
 def task_scores(runs_dir: Path) -> list[str]:
     """Falling Fast's own: tasks a model finished (scripts/bench_tasks.py).
     Nothing without a results file of a real model in benchmarks/scores/."""
@@ -617,13 +686,15 @@ def task_scores(runs_dir: Path) -> list[str]:
 
 
 def render(runs_dir: Path = RUNS) -> str:
-    scores = task_scores(runs_dir)
+    live, scores = live_table(runs_dir), task_scores(runs_dir)
+    own = ("four", "five", "six")[bool(live) + bool(scores)]
     lines = [
         "# Benchmarks",
         "",
-        f"Except for the first {'five' if scores else 'four'} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
+        f"Except for the first {own} sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. "
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
         "",
+        *live,
         *text_first_table(runs_dir),
         "",
         *dexter_table(runs_dir),
