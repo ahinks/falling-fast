@@ -197,17 +197,17 @@ fn an_app_on_its_own_desktop_is_read_clicked_and_typed_into() {
         read(&log).contains(&format!("pressed name={TEXT}\n"))
     });
 
-    // By element: UI Automation from the desktop's thread.
+    // By element: UI Automation from the desktop's thread. It takes the place of what the field holds.
     let seen = look(&mut ax, &desk);
     let field = element(&seen, "field", |e| e.role == "field").clone();
-    let via = ax.act(seen.app, &field, &AxAction::Insert(" más".into()));
+    let via = ax.act(seen.app, &field, &AxAction::Insert("más".into()));
     assert_eq!(via, Ok("ax-value"), "{}", desk.describe());
     let seen = look(&mut ax, &desk);
     let button = element(&seen, "button", |e| e.title.as_deref() == Some("Press me")).clone();
     let via = ax.act(seen.app, &button, &AxAction::Press);
     assert_eq!(via, Ok("ax-press"), "{}", desk.describe());
     wait_for("UI Automation did not press the button", &desk, || {
-        read(&log).contains(&format!("pressed name={TEXT} más\n"))
+        read(&log).contains("pressed name=más\n")
     });
     let again = read(&log).matches("pressed").count();
     assert_eq!(again, 2, "{}", read(&log));

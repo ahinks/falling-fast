@@ -47,6 +47,8 @@ pub trait Capture {
 pub enum AxAction {
     Press,
     Focus,
+    /// Text for a field: instead of what a field of one line holds, or of what
+    /// is selected in a longer one, as if typed there.
     Insert(String),
     /// Scroll it into view, pressing nothing. `focus`: it may take the
     /// focus, for apps that only scroll to what has it.

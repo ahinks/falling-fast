@@ -121,6 +121,9 @@ pub trait Hid {
     }
 }
 
+/// About as fast as a hand.
+const BETWEEN_CLICKS: u64 = 60;
+
 /// Drive's input over a device. It tracks the keys and buttons the agent
 /// holds down, so Esc twice, a takeover, a stop, a failed post and exit
 /// (core calls `release_all` for each) let go of them. Other modes post
@@ -139,7 +142,13 @@ impl<H: Hid> HidInput<H> {
     }
 
     fn send_all(&mut self, events: &[PlannedEvent]) -> Result<(), String> {
+        let mut before: Option<&PlannedEvent> = None;
         for event in events {
+            // A double click: with no time between the clicks, Dolphin only selects the folder.
+            if let (Some(PlannedEvent::MouseUp { .. }), PlannedEvent::MouseDown { .. }) = (before, event) {
+                self.hid.send(&Op::Sleep { ms: BETWEEN_CLICKS })?;
+            }
+            before = Some(event);
             for op in ops(std::slice::from_ref(event))? {
                 self.hid.send(&op)?;
             }
@@ -337,6 +346,16 @@ mod tests {
         } else {
             PlannedEvent::KeyUp { key }
         }
+    }
+
+    #[test]
+    fn a_double_click_has_time_between_its_clicks() {
+        let mut input = HidInput::with(Recording::default());
+        let button = Button::Left;
+        let click = [PlannedEvent::MouseDown { button }, PlannedEvent::MouseUp { button }];
+        input.post(&[click.clone(), click].concat(), Mode::Drive, None).unwrap();
+        assert_eq!(input.hid.sent.len(), 5);
+        assert_eq!(input.hid.sent[2], Op::Sleep { ms: BETWEEN_CLICKS });
     }
 
     #[test]

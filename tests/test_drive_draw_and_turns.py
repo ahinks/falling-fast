@@ -1,4 +1,4 @@
-"""Drive mode: the planner knows it can draw with the mouse, and gets 10 turns.
+"""Drive mode: the planner knows it can draw with the mouse, and work gets 10 turns.
 
 Gemini Flash Lite answered "I can't draw" to a Drive task that asked for a
 drawing: nothing in the prompt said a drag draws. And 4 of 14 real Drive runs
@@ -13,7 +13,7 @@ import pytest
 
 from fallingfast.brain.prompt import DRAW_IN_APP, DRAW_SECTION, system_prompt
 from fallingfast.cli import _config_from_args, build_parser
-from fallingfast.config import DEFAULT_MAX_TURNS, DRIVE_MAX_TURNS, Config, ConfigError, load_config
+from fallingfast.config import DEFAULT_MAX_TURNS, WORK_MAX_TURNS, Config, ConfigError, load_config
 from fallingfast.providers.fake import FakeProvider
 from fallingfast.server.session import Session
 from fallingfast.types import Frame
@@ -66,11 +66,12 @@ def test_a_drawing_path_in_the_prompt_parses_and_runs_as_a_drag():
 # ---------------------------------------------------------------- turn limit
 
 
-def test_drive_gets_ten_turns_and_other_modes_keep_six():
+def test_modes_that_work_get_ten_turns_and_the_others_keep_six():
     cfg = Config()
-    assert (DEFAULT_MAX_TURNS, DRIVE_MAX_TURNS) == (6, 10)
-    assert cfg.turns_for("drive") == 10
-    for mode in ("dry-run", "background", "guide"):
+    assert (DEFAULT_MAX_TURNS, WORK_MAX_TURNS) == (6, 10)
+    for mode in ("drive", "background", "browser"):
+        assert cfg.turns_for(mode) == 10
+    for mode in ("dry-run", "guide"):
         assert cfg.turns_for(mode) == 6
 
 
@@ -110,7 +111,8 @@ def _session(mode, **cfg):
     "mode, cfg, turns",
     [
         ("drive", {}, 10),
-        ("background", {}, 6),
+        ("background", {}, 10),
+        ("browser", {}, 10),
         ("dry-run", {}, 6),
         ("drive", {"max_turns": 5}, 5),
         ("background", {"max_turns": 12}, 12),
@@ -131,21 +133,21 @@ def test_the_app_session_gives_the_brain_the_modes_turn_limit(mode, cfg, turns):
 
 
 def test_the_repeat_detector_still_stops_a_ten_turn_run_at_turn_three():
-    brain, provider, backend, _ = _live("click 746 519\n", max_turns=DRIVE_MAX_TURNS)
+    brain, provider, backend, _ = _live("click 746 519\n", max_turns=WORK_MAX_TURNS)
     result = asyncio.run(brain.run("open the video"))
     assert result.status == "stuck" and result.turns == 3
     assert len(provider.calls) == 3 and _clicks(backend) == 2
 
 
 def test_a_run_that_keeps_changing_the_screen_stops_at_ten_turns():
-    brain, _, backend, _ = _live("click 900 700\n", max_turns=DRIVE_MAX_TURNS)
+    brain, _, backend, _ = _live("click 900 700\n", max_turns=WORK_MAX_TURNS)
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("finish the setup wizard"))
     assert result.status == "max_turns" and result.turns == 10 and _clicks(backend) == 10
 
 
 def test_esc_twice_stops_a_ten_turn_run():
-    brain, _, backend, _ = _live("click 900 700\n", max_turns=DRIVE_MAX_TURNS)
+    brain, _, backend, _ = _live("click 900 700\n", max_turns=WORK_MAX_TURNS)
     _screen_moves_after_each_action(brain)
 
     async def go():
@@ -161,7 +163,7 @@ def test_esc_twice_stops_a_ten_turn_run():
         return result
 
     result = asyncio.run(go())
-    assert result.status == "stopped" and result.turns < DRIVE_MAX_TURNS
+    assert result.status == "stopped" and result.turns < WORK_MAX_TURNS
     assert brain.killswitch.reason == "Esc pressed twice"
 
 
@@ -186,7 +188,7 @@ def test_the_apps_esc_twice_stops_a_drive_task_with_the_default_turns():
         s.emit, s.request = emit, request
         try:
             brain = s.brain(model=FakeProvider(script=[f"click {10 * i} 10\n" for i in range(1, 20)]))
-            assert brain.cfg.max_turns == DRIVE_MAX_TURNS
+            assert brain.cfg.max_turns == WORK_MAX_TURNS
             s.job = asyncio.create_task(brain.run("click along the row"))
             await asyncio.gather(s.job, return_exceptions=True)
             await asyncio.gather(*escape)
@@ -195,4 +197,4 @@ def test_the_apps_esc_twice_stops_a_drive_task_with_the_default_turns():
             await s.close()
 
     stopped, clicks = asyncio.run(run())
-    assert stopped and clicks < DRIVE_MAX_TURNS
+    assert stopped and clicks < WORK_MAX_TURNS

@@ -93,7 +93,10 @@ impl<S: Source> Accessibility for AtspiAx<S> {
                 self.src.do_action(&found, all).map(|_| "ax-press")
             }
             AxAction::Focus => self.src.grab_focus(&found).map(|_| "ax-focus"),
-            AxAction::Insert(text) => self.src.insert_text(&found, text).map(|_| "ax-insert"),
+            AxAction::Insert(text) => {
+                let over = element.single_line == Some(true);
+                self.src.insert_text(&found, text, over).map(|_| "ax-insert")
+            }
             AxAction::Show { focus } => self.src.show(&found, *focus).map(|_| "ax-show"),
         }
     }

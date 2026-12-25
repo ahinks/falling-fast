@@ -45,34 +45,40 @@ def command(line, t=None) -> Command:
 
 def test_the_rust_table_carries_the_dialog_text():
     t = table()
-    assert element_dialog(t.elements[2]) == DIALOG
-    assert element_dialog(t.elements[1]) == ""
+    assert element_dialog(t.elements[1]) == DIALOG
+    assert element_dialog(t.elements[3]) == ""
+
+
+def test_the_model_is_told_what_is_on_top():
+    ok, cancel, behind, _ = table().lines()
+    assert ok == '#1 button "OK" (in open dialog) @42,64' and "(in open dialog)" in cancel
+    assert behind == '#3 button "New report" @17,6'
 
 
 def test_the_floor_fires_for_ok_in_a_rust_client_dialog():
-    assert SafetyGate.floor(command("press #2")) == f'target is button "OK" in dialog "{DIALOG}"'
-    assert SafetyGate.floor(command("press #3")) == "", "Cancel backs out"
+    assert SafetyGate.floor(command("press #1")) == f'target is button "OK" in dialog "{DIALOG}"'
+    assert SafetyGate.floor(command("press #2")) == "", "Cancel backs out"
     # The same OK without the field (the clients before this change): no floor.
-    bare = [{k: v for k, v in e.items() if k != "dialog"} for e in elements()]
-    assert SafetyGate.floor(command("press #2", table(bare))) == ""
+    bare = [{k: v for k, v in e.items() if k not in ("dialog", "layer")} for e in elements()]
+    assert SafetyGate.floor(command("press #1", table(bare))) == ""
 
 
 @pytest.mark.parametrize("platform", ["windows", "linux"])
 def test_ok_in_a_delete_dialog_asks_on_windows_and_linux(monkeypatch, platform):
-    ran, asked = run(monkeypatch, elements(), 'press #2\ndone "deleted"\n', platform=platform)
-    assert asked == [f'press #2 (button "OK" in dialog "{DIALOG}")']
-    assert "press #2" not in ran
+    ran, asked = run(monkeypatch, elements(), 'press #1\ndone "deleted"\n', platform=platform)
+    assert asked == [f'press #1 (button "OK" in dialog "{DIALOG}")']
+    assert "press #1" not in ran
 
 
 @pytest.mark.parametrize("platform", ["windows", "linux"])
 def test_cancel_in_a_delete_dialog_runs_on_windows_and_linux(monkeypatch, platform):
-    ran, asked = run(monkeypatch, elements(), 'press #3\ndone "kept"\n', platform=platform)
-    assert asked == [] and "press #3" in ran
+    ran, asked = run(monkeypatch, elements(), 'press #2\ndone "kept"\n', platform=platform)
+    assert asked == [] and "press #2" in ran
 
 
 def test_routine_replay_skips_a_rust_client_element_in_a_dialog():
     step = Step("press", "button", "OK")
     assert step.resolve(table(), "delete the report") is None
-    bare = [{k: v for k, v in e.items() if k != "dialog"} for e in elements()]
+    bare = [{k: v for k, v in e.items() if k not in ("dialog", "layer")} for e in elements()]
     resolved = step.resolve(table(bare), "delete the report")
-    assert resolved is not None and resolved.raw == "press #2"
+    assert resolved is not None and resolved.raw == "press #1"

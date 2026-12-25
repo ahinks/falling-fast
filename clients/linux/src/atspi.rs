@@ -237,8 +237,9 @@ pub trait Source {
     /// Component.ScrollTo, else the focus where that is allowed: GTK 3
     /// scrolls to what has it. `cannot_scroll_to` when it stays out of sight.
     fn show(&mut self, obj: &ObjRef, focus: bool) -> Result<(), String>;
-    /// EditableText.InsertText at the caret (the end when there is none).
-    fn insert_text(&mut self, obj: &ObjRef, text: &str) -> Result<(), String>;
+    /// Put text in a field: instead of all that is there with `over`, else
+    /// instead of what is selected, else at the caret (the end when there is none).
+    fn insert_text(&mut self, obj: &ObjRef, text: &str, over: bool) -> Result<(), String>;
 }
 
 pub const MAX_NODES: usize = 3000;
@@ -945,8 +946,9 @@ pub mod tests {
             self.acted.push(("show".into(), o.clone()));
             Ok(())
         }
-        fn insert_text(&mut self, o: &ObjRef, text: &str) -> Result<(), String> {
-            self.acted.push((format!("insert {text}"), o.clone()));
+        fn insert_text(&mut self, o: &ObjRef, text: &str, over: bool) -> Result<(), String> {
+            let how = if over { "fill" } else { "insert" };
+            self.acted.push((format!("{how} {text}"), o.clone()));
             Ok(())
         }
     }

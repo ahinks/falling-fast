@@ -21,14 +21,16 @@ use windows::Win32::System::Variant::{VARIANT, VT_UNKNOWN};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
     IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollItemPattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree,
-    UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsDialogPropertyId,
-    UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
-    UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_ScrollItemPatternId, UIA_SelectionItemIsSelectedPropertyId,
-    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValuePatternId,
-    UIA_WindowIsModalPropertyId,
+    IUIAutomationSelectionItemPattern, IUIAutomationTextPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
+    TreeScope_Subtree, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId,
+    UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId,
+    UIA_InvokePatternId, UIA_IsDialogPropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
+    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId,
+    UIA_ScrollItemPatternId, UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_TextPatternId,
+    UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId,
 };
+use windows::Win32::UI::HiDpi::GetDpiForSystem;
+use windows::Win32::UI::WindowsAndMessaging::{ES_MULTILINE, GWL_STYLE, GetWindowLongPtrW};
 use windows::core::BSTR;
 
 use super::probe;
@@ -319,6 +321,45 @@ impl WinAx {
     }
 }
 
+/// What is selected in a field, "" when it does not say.
+///
+/// # Safety
+/// `e` is a live, non-password element of this thread's UIA client.
+unsafe fn selected(e: &IUIAutomationElement) -> String {
+    // SAFETY: reads on that element, as above.
+    unsafe {
+        e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            .and_then(|p| p.GetSelection())
+            .and_then(|all| all.GetElement(0))
+            .and_then(|first| first.GetText(-1))
+    }
+    .map(|s| s.to_string())
+    .unwrap_or_default()
+}
+
+/// Whether a field has one line. An edit control's style says so; any other
+/// has one unless it says "multiline" or is tall enough for two.
+///
+/// # Safety
+/// `e` is a live, non-password element of this thread's UIA client.
+unsafe fn one_line(e: &IUIAutomationElement) -> bool {
+    const TALL: i32 = 48; // at 96 dpi
+    // SAFETY: property reads on that element, and on its window when it has one.
+    unsafe {
+        if e.CurrentControlType().is_ok_and(|t| t == UIA_DocumentControlTypeId) {
+            return false;
+        }
+        let class = e.CurrentClassName().unwrap_or_default().to_string().to_lowercase();
+        let window = e.CurrentNativeWindowHandle().unwrap_or_default();
+        if !window.0.is_null() && class.contains("edit") {
+            return GetWindowLongPtrW(window, GWL_STYLE) & ES_MULTILINE as isize == 0;
+        }
+        let said = e.CurrentAriaProperties().unwrap_or_default().to_string();
+        let high = e.CurrentBoundingRectangle().map_or(i32::MAX, |r| r.bottom - r.top);
+        !said.contains("multiline=true") && high <= TALL * GetDpiForSystem() as i32 / 96
+    }
+}
+
 /// How long a Chromium window gets to build its tree after the first read.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
 
@@ -335,7 +376,7 @@ impl Accessibility for WinAx {
         let live = self.store.get(found.handle).ok_or("stale_target")?.clone();
         let mut e = found;
         e.patterns = Self::patterns(&live);
-        // The current text, to append to (never read for a password field:
+        // The current text, to type over or add to (never read for a password field:
         // plan_act refuses those before anything is read or written).
         let current = if matches!(action, AxAction::Insert(_)) && !e.is_password {
             // SAFETY: ValuePattern on a live, non-password element of the target.
@@ -348,12 +389,16 @@ impl Accessibility for WinAx {
                 {
                     return Err("bad_command: the field is read-only".into());
                 }
-                p.and_then(|p| p.CurrentValue().ok()).map(|v| v.to_string())
+                p.and_then(|p| p.CurrentValue().ok()).map(|v| uia::Held {
+                    text: v.to_string(),
+                    selected: selected(&live),
+                    one_line: one_line(&live),
+                })
             }
         } else {
             None
         };
-        let act = uia::plan_act(&e, action, current.as_deref(), self.background)?;
+        let act = uia::plan_act(&e, action, current.as_ref(), self.background)?;
         // SAFETY: pattern calls on a live element of the bound target.
         unsafe {
             match &act {

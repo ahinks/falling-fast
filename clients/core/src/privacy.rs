@@ -450,7 +450,8 @@ const CONTROLS: [&str; 13] = [
 const CONTENT: [&str; 2] = ["text", "image"];
 
 /// Build the numbered element table of the bound target: enabled controls,
-/// then disabled ones, then text and images, each in reading order; at most
+/// then disabled ones, then text and images, each in reading order with what is
+/// in an open dialog before what is behind it; at most
 /// 150 (`truncated` when more). Nodes of other processes, secure fields and
 /// their subtrees, and nodes whose centre is outside the frame are dropped.
 pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) -> (Vec<AxElement>, bool) {
@@ -504,7 +505,9 @@ pub fn element_table_with_windows(
     for r in roots {
         walk(r, binding, frame, None, r.title.as_deref(), &mut found);
     }
-    found.sort_by_key(|(g, n, _, _)| (*g, n.rect[1], n.rect[0]));
+    // An app that is one dialog has nothing behind it.
+    let over = found.iter().any(|f| f.2.is_none());
+    found.sort_by_key(|(g, n, dialog, _)| (*g, dialog.is_none(), n.rect[1], n.rect[0]));
     let truncated = found.len() > MAX_ELEMENTS;
     let windows = found
         .iter()
@@ -524,6 +527,7 @@ pub fn element_table_with_windows(
             id: n.id.clone(),
             value: n.value.clone(),
             enabled: (!n.enabled).then_some(false),
+            layer: (over && dialog.is_some()).then(|| "dialog".into()),
             dialog,
             single_line: n.single_line.then_some(true),
             x: n.rect[0],
@@ -1201,13 +1205,19 @@ mod tests {
         let ok = table.iter().find(|e| e.title.as_deref() == Some("OK")).unwrap();
         let text = "Delete report Delete \"Report 12\"? This cannot be undone.";
         assert_eq!(ok.dialog.as_deref(), Some(text));
+        assert_eq!((ok.n, ok.layer.as_deref()), (Some(1), Some("dialog")), "on top: first");
         let new = table.iter().find(|e| e.title.as_deref() == Some("New")).unwrap();
-        assert_eq!(new.dialog, None, "outside the dialog");
+        assert_eq!((&new.dialog, &new.layer), (&None, &None), "outside the dialog");
         assert!(
             serde_json::to_value(new).unwrap().get("dialog").is_none(),
             "omitted outside"
         );
         assert_eq!(serde_json::to_value(ok).unwrap()["dialog"], text);
+        let mut calculator = node("group", "Calculator", APP, [0, 0, 400, 300]);
+        calculator.dialog = true;
+        calculator.children = vec![node("button", "1", APP, [10, 10, 50, 20])];
+        let (table, _) = element_table(&[calculator], APP, [400, 300]);
+        assert_eq!(table[0].layer, None, "nothing is behind it");
     }
 
     #[test]

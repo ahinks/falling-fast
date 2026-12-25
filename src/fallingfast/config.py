@@ -182,11 +182,12 @@ def check_base_url(vendor: str, url: str) -> None:
         )
 
 
-# Turn limits when the user has not set max_turns. Drive tasks often need
-# more than six turns: 4 of 14 real Drive runs stopped at 6 before finishing.
+# Turn limits when the user has not set max_turns. Work in real apps and pages
+# often needs more than six turns: 4 of 14 real Drive runs stopped at 6 before
+# finishing, and so did tasks on the assistant's own desktop.
 # The repeat detector and Esc twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
-DRIVE_MAX_TURNS = 10
+WORK_MAX_TURNS = 10
 DEFAULT_MAX_SECONDS = 120.0
 LOCAL_MAX_SECONDS = 300.0  # a model on this computer is slower, and its time costs nothing
 
@@ -208,8 +209,8 @@ class Config:
     exclude_bundle_ids: list[str] = field(default_factory=list)
 
     # brain
-    # 0: the mode's default, DRIVE_MAX_TURNS in Drive (and a live terminal
-    # run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
+    # 0: the mode's default, WORK_MAX_TURNS where it works in apps and pages (and
+    # in a live terminal run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
     # file, FALLINGFAST_MAX_TURNS or --max-turns, is used in every mode.
     max_turns: int = 0
     max_seconds: float = DEFAULT_MAX_SECONDS  # see seconds_for_a_task
@@ -383,11 +384,11 @@ class Config:
 
     def turns_for(self, mode: str) -> int:
         """The turn limit for a run in `mode` (dry-run, background, drive,
-        guide). The user's own max_turns wins; otherwise Drive gets more
-        turns than the other modes."""
+        browser, guide). The user's own max_turns wins; otherwise the modes
+        that do the work get more turns than those that only show it."""
         if self.max_turns > 0:
             return self.max_turns
-        return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
+        return WORK_MAX_TURNS if mode in ("drive", "background", "browser") else DEFAULT_MAX_TURNS
 
     def seconds_for_a_task(self) -> float:
         """The time limit of a run. The user's own max_seconds wins; otherwise

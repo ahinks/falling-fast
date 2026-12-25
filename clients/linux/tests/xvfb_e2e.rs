@@ -211,6 +211,9 @@ fn xvfb_end_to_end() {
             .unwrap_or("")
             .contains("Ada")
     });
+    // Typing over what a field of one line holds, not after it.
+    let _ = ax.act(target, &el("Name"), &AxAction::Insert("Bob".into()));
+    wait_for("the new text", || status("FALLINGFAST_FIXTURE_STATUS")["name"] == "Bob");
     assert_eq!(
         status("FALLINGFAST_OTHER_STATUS")["pressed"],
         0,

@@ -300,9 +300,35 @@ impl UiaAct {
     }
 }
 
+/// What a field holds before text is typed into it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Held {
+    pub text: String,
+    /// What is selected in it, such as the name a "New folder" dialog suggests.
+    pub selected: String,
+    /// A field of one line, as far as that can be told.
+    pub one_line: bool,
+}
+
+impl Held {
+    /// What it holds once `new` is typed. Added at the end of a longer text
+    /// when what is selected in it is not one clear place.
+    fn typed(&self, new: &str) -> String {
+        let mut places = self.text.match_indices(self.selected.as_str());
+        if self.one_line && !self.text.contains(['\n', '\r']) {
+            new.into()
+        } else if let (false, Some((at, old)), None) = (self.selected.is_empty(), places.next(), places.next()) {
+            format!("{}{new}{}", &self.text[..at], &self.text[at + old.len()..])
+        } else {
+            format!("{}{new}", self.text)
+        }
+    }
+}
+
 /// Pick the pattern for an action, without the pointer. `current` is the
 /// field's ValuePattern.Value read just before (never for a password field);
-/// typed text is appended to it. `background` is the session mode: in
+/// typed text goes over `selected` or, in a field of one line, over all of it
+/// (`typed`). `background` is the session mode: in
 /// Background mode the client must not steal foreground focus (#747), so
 /// actions whose whole point is focusing are refused with a recoverable
 /// `background_focus` error the planner can work around (invoke by
@@ -310,7 +336,7 @@ impl UiaAct {
 /// them would break background element work entirely, and whether the
 /// target window incidentally activates is the app's doing, reported
 /// honestly in the issue thread for the maintainer's call.
-pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, background: bool) -> Result<UiaAct, String> {
+pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&Held>, background: bool) -> Result<UiaAct, String> {
     if e.is_password {
         return Err("bad_command: secure text fields are never read or typed by element".into());
     }
@@ -343,7 +369,7 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
         AxAction::Press => return Err("bad_command: element has no press action".into()),
         AxAction::Insert(text) if p.value => {
             let current = current.ok_or("bad_command: could not read the current field value")?;
-            UiaAct::SetValue(format!("{current}{text}"))
+            UiaAct::SetValue(current.typed(text))
         }
         AxAction::Insert(_) => return Err("bad_command: element takes no text".into()),
     })
@@ -588,9 +614,24 @@ mod tests {
         assert!(plan_act(button, &AxAction::Insert("x".into()), None, false).is_err());
         assert_eq!(plan_act(field, &AxAction::Press, None, false).unwrap(), UiaAct::Focus);
         let insert = AxAction::Insert("lo".into());
-        let set = plan_act(field, &insert, Some("hel"), false).unwrap();
+        let held = |text: &str, selected: &str, one_line: bool| Held {
+            text: text.into(),
+            selected: selected.into(),
+            one_line,
+        };
+        let set = plan_act(field, &insert, Some(&held("hel", "", false)), false).unwrap();
         assert_eq!((set.via(), set), ("ax-value", UiaAct::SetValue("hello".into())));
-        let empty = plan_act(field, &insert, Some(""), false).unwrap();
+        let typed = |h: Held| h.typed("Trips");
+        assert_eq!(typed(held("New folder", "New folder", false)), "Trips");
+        assert_eq!(typed(held("New folder", "", true)), "Trips");
+        assert_eq!(typed(held("notes.txt", "notes", false)), "Trips.txt");
+        assert_eq!(
+            typed(held("one\none", "one", false)),
+            "one\noneTrips",
+            "not clear which"
+        );
+        assert_eq!(typed(held("one\ntwo", "", true)), "one\ntwoTrips", "more than one line");
+        let empty = plan_act(field, &insert, Some(&Held::default()), false).unwrap();
         assert_eq!(empty, UiaAct::SetValue("lo".into()));
         assert!(plan_act(field, &insert, None, false).is_err());
         assert!(plan_act(pw, &AxAction::Insert("secret".into()), None, false).is_err());
@@ -687,7 +728,7 @@ mod tests {
         // Invoke and SetValue still run in Background.
         assert_eq!(plan_act(&button, &AxAction::Press, None, true).unwrap(), UiaAct::Invoke);
         assert!(matches!(
-            plan_act(&field, &AxAction::Insert("x".into()), Some(""), true).unwrap(),
+            plan_act(&field, &AxAction::Insert("x".into()), Some(&Held::default()), true).unwrap(),
             UiaAct::SetValue(_)
         ));
         // Drive mode (background=false) keeps Focus.

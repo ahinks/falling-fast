@@ -515,7 +515,12 @@ impl Source for DbusSource {
         // element could do anything (delete, expand, open a menu).
         let index = press_action_index(actions.len(), &localized, untranslated, preferred)
             .ok_or_else(|| format!("{NOT_OFFERED} press action ({})", preferred.join(", ")))?;
-        let ok: bool = self.call(&o.bus, &o.path, ACTION, "DoAction", &(index,))?;
+        let unanswered = self.unanswered.get();
+        let ok = match self.call(&o.bus, &o.path, ACTION, "DoAction", &(index,)) {
+            // Pressed, and the answer comes when the dialog it opened is closed (Kate's "Save As...").
+            Err(_) if self.unanswered.get() > unanswered => true,
+            answer => answer?,
+        };
         if ok {
             Ok(())
         } else {
@@ -565,12 +570,26 @@ impl Source for DbusSource {
         Err("cannot_scroll_to".into())
     }
 
-    fn insert_text(&mut self, o: &ObjRef, text: &str) -> Result<(), String> {
-        let caret: i32 = self.prop(&o.bus, &o.path, TEXT, "CaretOffset").unwrap_or(-1);
-        let position = if caret >= 0 {
-            caret
+    fn insert_text(&mut self, o: &ObjRef, text: &str, over: bool) -> Result<(), String> {
+        let count: i32 = self.prop(&o.bus, &o.path, TEXT, "CharacterCount").unwrap_or(0);
+        let selected = || -> Option<(i32, i32)> {
+            let n: i32 = self.call(&o.bus, &o.path, TEXT, "GetNSelections", &()).ok()?;
+            if n == 0 {
+                return None;
+            }
+            let (a, b): (i32, i32) = self.call(&o.bus, &o.path, TEXT, "GetSelection", &(0i32,)).ok()?;
+            Some((a.min(b), a.max(b)))
+        };
+        let old = if over { Some((0, count)) } else { selected() }.filter(|(a, b)| *a >= 0 && a < b);
+        let position = if let Some((from, to)) = old {
+            let gone: bool = self.call(&o.bus, &o.path, EDITABLE, "DeleteText", &(from, to))?;
+            if !gone {
+                return Err("bad_command: the field keeps its text".into());
+            }
+            from
         } else {
-            self.prop(&o.bus, &o.path, TEXT, "CharacterCount").unwrap_or(0)
+            let caret: i32 = self.prop(&o.bus, &o.path, TEXT, "CaretOffset").unwrap_or(-1);
+            if caret >= 0 { caret } else { count }
         };
         let length = text.chars().count() as i32;
         let ok: bool = self.call(&o.bus, &o.path, EDITABLE, "InsertText", &(position, text, length))?;

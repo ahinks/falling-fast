@@ -344,6 +344,10 @@ pub struct AxElement {
     /// safety gate; omitted outside a dialog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<String>,
+    /// `Some("dialog")`: in a dialog that is open over the rest of the app.
+    /// Listed first, and the brain says so to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
     /// `Some(true)`: a text field of one line, focused and typed into through
     /// accessibility only. Omitted when it has several or the client can not tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
