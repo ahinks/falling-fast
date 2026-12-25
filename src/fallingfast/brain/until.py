@@ -23,6 +23,15 @@ from ..capture.gate import ChangeGate, diff_score, thumbnail
 from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, Command
 
 MAX_PER_TASK = 6
+# The longest wait in a task that asks for none. A small model wrote `until
+# change 600` on a page that had long finished, and the task stood still for
+# ten minutes.
+UNASKED_S = 20
+_ASKED = re.compile(
+    r"\b(wait|until|till|as soon as|once|watch|monitor|notify|let me know|tell me when|finish\w*|complet\w*|"
+    r"countdown|minutes?|seconds?|hours?|when (it|its|the|my|this|that|there)\b(?! was))\b",
+    re.I,
+)
 POLL_S = 0.1
 UNREADABLE = "the words cannot be read here, use until change SECONDS"
 # The capture's own idea of a change: a caret or a clock stays well under it.
@@ -198,6 +207,9 @@ async def wait(brain, cmd: Command, timing) -> None:
     if what != "change" and _table(brain) is None:
         return _fail(brain, timing, UNREADABLE)
     state.count += 1
+    asked = _ASKED.search(" ".join([brain.task, *brain.transcript]))
+    if capped := seconds > UNASKED_S and not asked:
+        seconds = UNASKED_S
     changed = _Change(brain)
     loop = asyncio.get_running_loop()
     limit, began = TIME_LIMIT.get(), loop.time()
@@ -232,7 +244,10 @@ async def wait(brain, cmd: Command, timing) -> None:
         return _done(brain, timing, "skipped: interrupted")
     if not met:
         state.halt = "all"
-        brain.feedback.append(f"{cmd.as_written} timed out after {seconds:g} s. The lines after it did not run.")
+        brain.feedback.append(
+            f"{cmd.as_written} timed out after {seconds:g} s. The lines after it did not run."
+            + (" The task does not ask to wait: go on with what is there now." if capped else "")
+        )
         return _done(brain, timing, f"timed out after {seconds:g} s")
     if slept:
         state.halt = "aimed"

@@ -68,6 +68,7 @@ from ..point.dexter import PointResult
 from ..point.listed import beside, line_for
 from .added import Added
 from .grammar import planner_grammar
+from .grounded import unseen
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -168,6 +169,13 @@ def keeps_app(
     if v == "press":
         return not set(a["keys"]) & CHORD_MODIFIERS and isinstance(focus, dict) and focus.get("role") in TEXT_ROLES
     return False
+
+
+def about(cmd: Command, words: str) -> bool:
+    """Does this line's control say the words, or have a name inside them?"""
+    name = " ".join(element_name(cmd.args.get("element") or {}).casefold().split())
+    words = " ".join(words.casefold().split())
+    return not name or words in name or name in words
 
 
 def sends_keys(cmd: Command) -> bool:
@@ -576,6 +584,11 @@ class Brain:
         self._stroke_capped = False
         self._opened: str | None = None  # name of the last `open "..."` that ran
         self.said: list[str] = []  # say lines, in order (guide answers, follow-up context)
+        # What a browser task's model was shown, for the check of its answer.
+        # None once it saw a picture: what that said is not known here.
+        self._read: list[str] | None = []
+        self._asked_again = False  # about an answer no page said; once per run
+        self._said_wrong = 0  # how many of `said` that question was about
         # Verbs this turn ran (refused and denied lines included): a turn of
         # only say (and note/task) lines is a question to the user.
         self._turn_verbs: set[str] = set()
@@ -2046,8 +2059,12 @@ class Brain:
                 if item is None:
                     return
                 cmd, timing, assessment, plan = item
-                if found and cmd.verb == "find" and cmd.args["text"] != found:
-                    # The next one would scroll away from what this one found.
+                if found and (
+                    # The next one would scroll away from what this one found,
+                    (cmd.verb == "find" and cmd.args["text"] != found)
+                    # and a control was picked before the place was in view.
+                    or (cmd.verb == "el_press" and not about(cmd, found))
+                ):
                     missed = "place found"
                 if missed:
                     if assessment is not None:
@@ -2242,6 +2259,12 @@ class Brain:
         ttft = None
         if pt is not None and pt.first_token_at is not None:
             ttft = (pt.first_token_at - pt.request_start) * 1000
+        if images or page is None:
+            self._read = None
+        elif self._read is not None:
+            # Without the numbers this app adds: `#12` in front, `@434,561` behind.
+            controls = [re.sub(r"^#\d+ | @\d+,\d+", "", line) for line in parts["elements"] or []]
+            self._read += [*page.lines(table.hide), *controls]
         self._log(
             "turn_done",
             turn=turn,
@@ -2607,6 +2630,13 @@ class Brain:
         page = table.page if table is not None and table.frame_seq >= frame.seq else None
         return [frame] if page is None or page.picture else []
 
+    def _made_up(self, summary: str) -> list[str]:
+        """Codes and numbers of the answer that nothing the model was given says."""
+        if not self.cfg.browser or not self._read:
+            return []
+        said = "\n".join([summary, *self.said[self._said_wrong :]])
+        return unseen(said, [self.task, *self.transcript, *self.hints, *self._read])
+
     def _still_answered(self) -> float | None:
         """The early step_done answer, when it already covers this `done`: it
         passed done_threshold for the whole task, the planner did nothing since
@@ -2905,6 +2935,20 @@ class Brain:
                     result.status, result.summary = "unverified", summary
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
                     break
+                if made_up := self._made_up(summary):
+                    listed = ", ".join(made_up[:5])
+                    self._log("not_on_a_page", turn=turn, values=made_up[:5], asked=not self._asked_again)
+                    if not self._asked_again and turn < self._last_turn:
+                        self._asked_again, self._said_wrong = True, len(self.said)
+                        self.print(f"done refused: {listed} was on no page read")
+                        self.feedback.append(
+                            f"Your answer has {listed}, which no page you read says. You may be on the wrong page: "
+                            "check its title, open the right one and read it there. If you worked it out from "
+                            "what you read, write the same done again."
+                        )
+                        self._done_summary = None
+                        continue
+                    summary += f" (Check this: {listed} was on no page read.)"
                 p = None
                 if self.cfg.verify_done and (p := self._still_answered()) is None:
                     p = await self._verify_done(summary)

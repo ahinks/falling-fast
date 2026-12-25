@@ -364,3 +364,27 @@ def test_a_browser_task_waits_and_the_browser_is_sent_nothing(tmp_path, monkeypa
                 assert sent == ['done "ready"']
 
     asyncio.run(go())
+
+
+def test_a_task_that_asks_for_no_wait_waits_a_short_time_only(monkeypatch):
+    """`until change 600` on a finished page stood still for ten minutes."""
+    monkeypatch.setattr(until, "UNASKED_S", 0.2)
+    rig = Rig("until change 600\n")
+    result = asyncio.run(asyncio.wait_for(rig.brain.run("who wrote the last quote, and when was that person born"), 5))
+    assert result.status == "done"
+    assert "timed out after 0.2 s" in rig.context(1) and "does not ask to wait" in rig.context(1)
+
+
+@pytest.mark.parametrize(
+    "task, asks",
+    [
+        ("wait for the upload", True),
+        ("tell me when the build is done", True),
+        ("press Send once the file is there", True),
+        ("when it says Ready, press Start", True),
+        ("when and where was that person born", False),
+        ("read the price", False),
+    ],
+)
+def test_which_tasks_ask_to_wait(task, asks):
+    assert bool(until._ASKED.search(task)) == asks
