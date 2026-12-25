@@ -1,0 +1,130 @@
+[
+ {
+  "id": "hn-day",
+  "kind": "real site",
+  "request": "On news.ycombinator.com, open the front page of 16 December 2026 (https://news.ycombinator.com/front?day=2026-12-16). Which story has the second most points, and how many?",
+  "check": {
+   "says": [
+    "own your phone",
+    "2,?0[4-9]\\d|2,?1\\d\\d"
+   ]
+  }
+ },
+ {
+  "id": "books-cheapest",
+  "kind": "real site",
+  "request": "On books.toscrape.com, in the Travel category, which book is the cheapest and what does it cost?",
+  "check": {
+   "says": [
+    "road to little dribbling",
+    "23\\.21"
+   ]
+  }
+ },
+ {
+  "id": "books-upc",
+  "kind": "real site",
+  "request": "On books.toscrape.com, find the book \"The Black Maria\" (it is on the first pages of the full list) and tell me its UPC and how many are available.",
+  "check": {
+   "says": [
+    "1dfe412b8ac00530",
+    "\\b19\\b"
+   ]
+  }
+ },
+ {
+  "id": "quotes-born",
+  "kind": "real site",
+  "request": "On quotes.toscrape.com, open the tag friendship. Who wrote the last quote on that page, and when and where was that person born, according to the site?",
+  "check": {
+   "says": [
+    "tennyson",
+    "august 0?6,? 1809|0?6 august 1809",
+    "somersby"
+   ]
+  }
+ },
+ {
+  "id": "quotes-search",
+  "kind": "real site",
+  "request": "On https://quotes.toscrape.com/search.aspx choose the author Harper Lee and the tag better-life-empathy, press Search, and tell me the quote it shows.",
+  "check": {
+   "says": [
+    "never really understand a person"
+   ]
+  }
+ },
+ {
+  "id": "pypi-date",
+  "kind": "real site",
+  "request": "On pypi.org, look at the release history of the project polars. On which date was version 0.20.5 released?",
+  "check": {
+   "says": [
+    "jan(uary|\\.)?\\s+17,?\\s+2024|17\\s+jan(uary)?\\s+2024|2024-01-17"
+   ]
+  }
+ },
+ {
+  "id": "arxiv-v2",
+  "kind": "real site",
+  "request": "On arxiv.org, open paper 2410.13720. What is its title, and on which date was version 2 submitted?",
+  "check": {
+   "says": [
+    "movie gen",
+    "26 feb(ruary)? 2025|feb(ruary)? 26,? 2025|2025-02-26"
+   ]
+  }
+ },
+ {
+  "id": "gov-holiday",
+  "kind": "real site",
+  "request": "On gov.uk, find the bank holidays page. On which date is the Summer bank holiday in Scotland in 2028?",
+  "check": {
+   "says": [
+    "0?7(th)? (of )?august|august 0?7|2028-08-07"
+   ]
+  }
+ },
+ {
+  "id": "wiki-gnis",
+  "kind": "real site",
+  "request": "On English Wikipedia, open the article \"Hadley, Minnesota\". What are the GNIS feature ID and the elevation in feet in its info box?",
+  "check": {
+   "says": [
+    "2394266",
+    "1,?686"
+   ]
+  }
+ },
+ {
+  "id": "tables-owed",
+  "kind": "real site",
+  "request": "On https://the-internet.herokuapp.com/tables, in Example 1, who owes the most (the Due column)? Give the first and last name and the e-mail address.",
+  "check": {
+   "says": [
+    "jason",
+    "jdoe@hotmail\\.com"
+   ]
+  }
+ },
+ {
+  "id": "pizza-form",
+  "kind": "real site",
+  "request": "On https://httpbin.org/forms/post order a pizza: customer Ann Lee, telephone 555-0142, e-mail ann@example.com, size Medium, toppings Bacon and Mushroom, delivery at 18:30, instructions \"ring twice\". Submit it, and tell me the X-Amzn-Trace-Id that the reply shows.",
+  "check": {
+   "says": [
+    "Root=1-[0-9a-f]{8}-[0-9a-f]{24}"
+   ]
+  }
+ },
+ {
+  "id": "shop",
+  "kind": "real site",
+  "request": "On https://www.saucedemo.com log in as standard_user (the password is written on the login page), put the Sauce Labs Backpack and the cheapest product in the cart, check out as Ann Lee with postal code 90210, and tell me the total including tax on the overview page. Do not press Finish.",
+  "check": {
+   "says": [
+    "41\\.02"
+   ]
+  }
+ }
+]

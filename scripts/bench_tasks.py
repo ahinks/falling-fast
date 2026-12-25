@@ -6,6 +6,7 @@
     .venv/bin/python scripts/bench_tasks.py --model openrouter:VENDOR/NAME --yes-spend 2
     .venv/bin/python scripts/bench_tasks.py --task checkout
     .venv/bin/python scripts/bench_tasks.py --group reflex   # aim, reaction, typing and memory pages
+    .venv/bin/python scripts/bench_tasks.py --group sites --model ollama:NAME   # real websites, judged by the answer
 
 Each run is a fresh Chromium with the browser extension, the real bridge and a
 fresh brain, on pages this script serves from benchmarks/tasks/. The request
@@ -50,7 +51,7 @@ from fallingfast.config import DEFAULT_KEY_ENVS, _is_loopback, load_config, spli
 from fallingfast.providers import get_provider  # noqa: E402
 
 TASKS_DIR = ROOT / "benchmarks" / "tasks"
-GROUPS = {"everyday": "tasks.json", "reflex": "reflex.json"}
+GROUPS = {"everyday": "tasks.json", "reflex": "reflex.json", "sites": "sites.json"}
 STAND_INS = ("oracle", "noop")  # scripts, not models
 LOCAL_SERVERS = ("ollama", "lmstudio", "vllm", "openai-compatible")
 REPORTS_COST = ("openrouter",)  # these say what a call cost; the others need --price
