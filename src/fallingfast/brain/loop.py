@@ -91,6 +91,10 @@ TARGET_NOT_IN_FRONT = "target app is not in front; nothing was typed"
 # After an approved click while a refocus is due: how long to wait for the
 # app it brings forward to read back as frontmost (_retarget).
 RETARGET_WAIT_S = 0.5
+# How long an app that just opened may take to name its controls.
+OPENED_LIST_S = 1.0
+# How much of the screen the model sees again around a place the pointer model clicked.
+POINTED_PX = (320, 200)
 # Apps a pending click is never typed into, without asking (lower case):
 # password, authorization and Touch ID sheets, Gatekeeper and other system
 # dialogs, notification alerts. CoreServicesUIAgent's real id is
@@ -179,7 +183,17 @@ def sends_keys(cmd: Command) -> bool:
     return cmd.verb == "hold" and cmd.args.get("key") != "mouse"
 
 
-def _crop(frame: Frame, box: tuple[int, int, int, int]) -> Frame:
+def _one_colour(frame: Frame) -> bool:
+    """A picture with nothing on it, such as a desktop where no app is open."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    low, high = Image.open(BytesIO(frame.jpeg)).convert("L").getextrema()
+    return high - low <= 4  # what JPEG may add
+
+
+def _crop(frame: Frame, box: tuple[int, int, int, int], grow: bool = True) -> Frame:
     """A part of a frame, small ones enlarged so that their text can be read."""
     from io import BytesIO
 
@@ -187,7 +201,7 @@ def _crop(frame: Frame, box: tuple[int, int, int, int]) -> Frame:
 
     crop = Image.open(BytesIO(frame.jpeg)).crop(box)
     scale = min(4.0, 640 / max(crop.width, crop.height, 1))
-    if scale > 1:
+    if grow and scale > 1:
         crop = crop.resize((int(crop.width * scale), int(crop.height * scale)))
     buf = BytesIO()
     crop.convert("RGB").save(buf, "JPEG", quality=80)
@@ -516,6 +530,7 @@ class Brain:
         self.private_hints: list[str] = []
         self.timings: list[ActionTiming] = []
         self.extra_images: list[Frame] = []
+        self._pointed: list[tuple[str, int, int]] = []  # what the pointer model clicked, and where
         # The part of the screen the user marked for this request: its pixel
         # bounds in a frame. The first turn shows that part and nothing else.
         self._part_only = False  # this turn is that one
@@ -1737,7 +1752,7 @@ class Brain:
         self.confirmed.append(f"{cmd.raw} ({summary})")
         if result.status not in ("done", "pressed"):
             self.feedback.append(f"{cmd.raw} ended: {result.status} {result.detail}".strip())
-        if result.status in ("error", "stopped"):
+        if result.status not in ("done", "pressed"):
             timing.extra["error"] = f"point_{result.status}"
         self._log(
             "point",
@@ -1752,7 +1767,20 @@ class Brain:
             lines=result.lines,
         )
         self.last_point = result
+        clicks = [line.split() for line in result.lines if line.startswith(("click ", "double "))]
+        if clicks:
+            self._pointed.append((instruction, int(clicks[-1][1]), int(clicks[-1][2])))
         self._finish_timing(timing)
+
+    def _show_pointed(self, frame: Frame) -> None:
+        """A turn without the screenshot, after the pointer model clicked: a
+        small picture of each place, about a tenth of the whole one."""
+        w, h = min(POINTED_PX[0], frame.width), min(POINTED_PX[1], frame.height)
+        for instruction, x, y in self._pointed[-3:]:
+            left = min(max(0, x - w // 2), frame.width - w)
+            top = min(max(0, y - h // 2), frame.height - h)
+            self.extra_images.append(_crop(frame, (left, top, left + w, top + h), grow=False))
+            self.feedback.append(f"Image {len(self.extra_images)}: around the place clicked for {instruction!r}, now.")
 
     def _report(self, cmd: Command, events: list[OSEvent], verdict: Verdict, timing: ActionTiming) -> None:
         gate = verdict.action
@@ -1874,6 +1902,11 @@ class Brain:
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        if self.cfg.own_desktop and self.elements and not self.table and self._just_opened():
+            await self.elements.filled(OPENED_LIST_S)
+            frames = self.ring.latest(self.cfg.frames_per_turn)
+            frame = frames[-1]
+            self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height)
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
@@ -1896,12 +1929,17 @@ class Brain:
             picture = wanted or page.picture
         else:
             picture = wanted or not (self.cfg.text_first and table is not None and table.says_enough())
+            if picture and not wanted and self.cfg.own_desktop and not table and _one_colour(frame):
+                picture = False
+                self.feedback.append("Your desktop is empty: open an app first.")
         self._look = False
         marked = self._marked_part(frame)
         self._part_only = marked is not None
         if marked is not None:
             picture = False
             self.extra_images = [marked]
+        elif self._pointed and not picture:
+            self._show_pointed(frame)
         elif self.extra_images:
             # The number of full screenshots is only known on this turn.
             zooms = ". ".join(
@@ -1911,6 +1949,7 @@ class Brain:
                 f"Use image {len(frames)} for screen coordinates. "
                 f"Zooms from the previous turn use pixel bounds (left, top, right, bottom). {zooms}."
             )
+        self._pointed = []
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
         parts = dict(
@@ -1988,15 +2027,27 @@ class Brain:
         n_cmds = 0
         watchers: list[asyncio.Task] = []
 
+        missed = False  # a point line that did not do its part: what was written after it counted on it
+
         async def dispatcher() -> None:
+            nonlocal missed
             while True:
                 item = await queue.get()
                 if item is None:
                     return
                 cmd, timing, assessment, plan = item
+                if missed:
+                    if assessment is not None:
+                        assessment.cancel()
+                    self.print(f"skipped after a point that did not finish: {cmd.raw}")
+                    self._log("after_point", turn=turn, raw=cmd.raw)
+                    skipped.append(cmd.raw)
+                    continue
                 if self._hold is not None:
                     await self._hold.wait()  # an overlapped step_done may still end the task
                 await self._dispatch(cmd, timing, frame, assessment, plan)
+                if cmd.verb == "point" and not self.cfg.guide:
+                    missed = bool(timing.extra.get("error"))
                 if self.killswitch.stopped or timing.extra.get("skipped"):
                     continue  # the lines left in the queue are skipped as interrupted
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
@@ -2189,7 +2240,7 @@ class Brain:
         if skipped:
             shown = "; ".join(repr(raw[:80]) for raw in skipped[:5]) + ("; ..." if len(skipped) > 5 else "")
             self.feedback.append(
-                f"The {len(skipped)} line(s) after the rejected line did not run: {shown}. "
+                f"The {len(skipped)} line(s) after the {'point line' if missed else 'rejected line'} did not run: {shown}. "
                 "Look at the new screenshot and plan from there."
             )
         if n_cmds == 0 and not cut and not skipped:
@@ -2400,7 +2451,14 @@ class Brain:
 
     def _look_after(self, feedback: list[str]) -> bool:
         """In an app, words alone did not work out: show the screen too."""
-        return self.cfg.text_first and any("failed" in f or "refused" in f or "stale_target" in f for f in feedback)
+        return self.cfg.text_first and any(
+            "failed" in f or "refused" in f or "stale_target" in f or f.startswith("point ") for f in feedback
+        )
+
+    def _just_opened(self) -> bool:
+        """Was the last line that ran an `open` that worked?"""
+        last = self.timings[-1] if self.timings else None
+        return last is not None and last.command.startswith("open ") and not last.extra.get("error")
 
     async def screen_moved(self) -> bool | None:
         """After the last action line that ran: True when a changed frame

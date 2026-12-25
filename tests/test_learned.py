@@ -472,7 +472,7 @@ def test_new_words_end_the_wait_for_a_control_and_a_failure_with_them_is_not_its
 class Desk(Shop):
     """A desktop of the assistant's own: nothing is open on it until it opens something."""
 
-    app = ""
+    app, roles = "", ("AXTextField", "AXButton")
 
     async def open(self):
         self.session.browser, self.session.owner = False, True
@@ -486,8 +486,8 @@ class Desk(Shop):
         self.session.clock.t0_mono -= 0.05
         self.session.media(HEADER.pack(1, 0.1, seq) + jpeg())
         if self.app:  # an empty desktop has no list of controls
-            box = el(1, "AXTextField", "List name", value=self.query)
-            table = screen([box, el(2, "AXButton", "Create")], "", f"Lists: {self.basket}", seq)
+            box = el(1, self.roles[0], "List name", value=self.query)
+            table = screen([box, el(2, self.roles[1], "Create")], "", f"Lists: {self.basket}", seq)
             self.session.elements.put(replace(table, width=128, height=96))
 
     async def send(self, message):
@@ -502,7 +502,9 @@ class Desk(Shop):
         await super().send(message)
 
 
-def test_on_its_own_desktop_it_opens_the_app_again_and_repeats_the_rest(tmp_path, monkeypatch):
+@pytest.mark.parametrize("roles", [("AXTextField", "AXButton"), ("field", "button")])  # a Mac's, and Windows and Linux
+def test_on_its_own_desktop_it_opens_the_app_again_and_repeats_the_rest(tmp_path, monkeypatch, roles):
+    monkeypatch.setattr(Desk, "roles", roles)
     monkeypatch.setattr(f"{__name__}.Shop", Desk)
     task = "make a list called milk in the notes app"
 

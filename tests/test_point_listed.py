@@ -121,7 +121,8 @@ def test_a_pointer_that_ran_out_of_time_is_not_waited_for_again():
             return PointResult("timeout", "no done after 20 s")
 
     pointer = Slow([])
-    brain, _, provider = brain_with(pointer, ['point "Click the bin"\npoint "Click the pen"\n', 'done "ok"\n'])
+    brain, _, provider = brain_with(pointer, ['point "Click the bin"\n', 'point "Click the pen"\n', 'done "ok"\n'])
+    brain.cfg.max_turns = 3
     asyncio.run(brain.run("t"))
     assert pointer.calls == ["Click the bin"]
-    assert "too slow on this computer" in provider.calls[1]["messages"][1].content
+    assert "too slow on this computer" in provider.calls[2]["messages"][1].content

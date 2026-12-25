@@ -22,7 +22,7 @@ from fallingfast.commands import Command, Rejected, parse_line
 from fallingfast.config import Config, load_config
 from fallingfast.decide.fake import FakeDecider
 from fallingfast.point import PointerError, get_pointer, guard_for, pointer_url
-from fallingfast.point.dexter import DexterPointer, PointResult, cleartext_remote, probe
+from fallingfast.point.dexter import DexterPointer, PointResult, cleartext_remote, one_click, probe
 from fallingfast.point.gestures import Gesture, Lane, classify
 from fallingfast.point.wire import Rect, WireError, decode
 from fallingfast.privacy import box_around
@@ -135,7 +135,7 @@ async def dexter(steps, **kw):
             yield fake, connect
 
 
-async def run_pointer(steps, *, guard=None, jpeg=None, dispatch_ok=True, **kw):
+async def run_pointer(steps, *, guard=None, jpeg=None, dispatch_ok=True, say='Clear the "Search" field', **kw):
     lines = []
 
     async def dispatch(line):
@@ -144,9 +144,7 @@ async def run_pointer(steps, *, guard=None, jpeg=None, dispatch_ok=True, **kw):
 
     async with dexter(steps) as (fake, connect):
         p = DexterPointer("ws://127.0.0.1:8770/ws", guard=guard, max_seconds=3, connect=connect)
-        result = await p.point(
-            'Click the "Search" button', frames=ring_with(jpeg or masked_jpeg()), dispatch=dispatch, **kw
-        )
+        result = await p.point(say, frames=ring_with(jpeg or masked_jpeg()), dispatch=dispatch, **kw)
     return result, lines, fake
 
 
@@ -239,7 +237,7 @@ def test_pointer_streams_masked_capture_and_maps_steps_to_lines():
     assert abs(view["wanted"]["x"] - APP[0]) <= 2 and abs(view["wanted"]["w"] - (APP[2] - APP[0])) <= 3
     assert fake.obs_sizes == {(300, 220)}  # every frame cropped to the capture the server set
     instruction = [d for k, d in fake.seen if k == "instruction"][0]
-    assert instruction["text"] == 'Click the "Search" button'
+    assert instruction["text"] == 'Clear the "Search" field'
     obs = [d for k, d in fake.seen if k == "obs"]
     assert all(len(o["state"]) == 5 for o in obs)
     assert [o["frame_id"] for o in obs] == sorted({o["frame_id"] for o in obs})
@@ -270,6 +268,34 @@ def test_dry_run_stops_after_the_first_press():
     result, lines, _ = asyncio.run(run_pointer(steps, stop_after_press=True))
     assert result.status == "pressed" and lines == ["move 110 84", "double 110 84"]
     assert result.first_press_ms is not None
+
+
+def test_a_step_that_is_one_click_ends_at_that_click():
+    # A slow computer shows the effect late: a second click would turn a switch off again.
+    steps = [(rows(0.3, 0.3, left=(1, 0, 0, 0)), None)] * 20
+    result, lines, _ = asyncio.run(run_pointer(steps, say="Click the Night mode switch"))
+    assert result.status == "done" and lines == ["click 140 106"]
+    scroll_first = [(rows(0.3, 0.3, scroll=1), None), *steps]
+    result, lines, _ = asyncio.run(run_pointer(scroll_first, say="Click Harbour"))
+    assert result.status == "done" and len(lines) > 1 and lines[-1].startswith("click"), "scrolling to it is not it"
+    for one in (
+        'Click "Scroll again"',
+        "select C5",
+        "Press the red button",
+        "Turn on the Night mode switch",
+        "Turn it off",
+        "Untick Backup",
+    ):
+        assert one_click(one)
+    for more in (
+        "Double-click C5",
+        "Click A then B",
+        "Right-click C5",
+        "Click it twice",
+        "Turn on Night mode and Backup",
+        "Click and hold",
+    ):
+        assert not one_click(more)
 
 
 def test_frame_guard_refuses_before_anything_is_sent():
@@ -399,9 +425,10 @@ def test_point_without_a_pointer_feeds_back_and_runs_nothing():
 
 def test_pointer_lines_cannot_nest_a_point():
     pointer = ScriptedPointer(['point "again"'])
-    brain, backend, _ = brain_with(pointer, 'point "Click OK"\ndone "ok"\n')
+    brain, backend, provider = brain_with(pointer, ['point "Click OK"\ndone "ok"\n', 'done "ok"\n'])
     asyncio.run(brain.run("t"))
     assert backend.posted == [] and len(pointer.calls) == 1
+    assert len(provider.calls) == 2, "a click that did not happen is not done"
 
 
 def test_background_point_goes_through_session_brain_and_wire_sink(monkeypatch):
@@ -472,6 +499,14 @@ def test_session_builds_a_pointer_only_for_a_target_app_client(monkeypatch):
     assert remote.pointer() is None  # whole-screen capture: never the pointer lane
     remote.capture_mode = "app"  # Private mode: only the app's windows
     assert isinstance(remote.pointer(), DexterPointer)
+    remote.target_app, remote.capture_mode = None, "screen"
+    remote.capabilities = {"own_desktop"}  # its own desktop shows only its own apps
+    remote.mode = "background"
+    assert isinstance(remote.pointer(), DexterPointer) and remote.text_first(cfg)
+    for mode in ("drive", "dry-run"):  # the user's screen
+        remote.mode = mode
+        assert remote.pointer() is None and not remote.text_first(cfg)
+    remote.capabilities, remote.target_app, remote.capture_mode = set(), "FixtureApp", "app"
     remote.cfg = Config()
     assert remote.pointer() is None  # off by default
 

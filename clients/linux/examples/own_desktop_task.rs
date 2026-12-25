@@ -1,0 +1,66 @@
+//! One task on a desktop of the assistant's own, for scripts/bench_desktop.py:
+//!
+//!     cargo run -p fallingfast-linux --example own_desktop_task -- BRAIN_URL SECONDS TEXT
+//!
+//! The real client and the real hidden desktop, without the tray. It prints
+//! each line that ran. Nobody is there to answer, so what asks is not run.
+
+#[cfg(not(target_os = "linux"))]
+fn main() {}
+
+#[cfg(target_os = "linux")]
+fn main() -> Result<(), String> {
+    use fallingfast_client_core::backend::Backends;
+    use fallingfast_client_core::protocol::{BrainEvent, Mode};
+    use fallingfast_client_core::transport::WsTransport;
+    use fallingfast_client_core::{Client, ClientConfig};
+    use fallingfast_linux::desk::{Desk, DeskAx, DeskInput};
+    use fallingfast_linux::proc::ProcProbe;
+    use std::time::{Duration, Instant};
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [url, seconds, text] = args.as_slice() else {
+        return Err("own_desktop_task BRAIN_URL SECONDS TEXT".into());
+    };
+    let limit = Duration::from_secs(seconds.parse().map_err(|_| "SECONDS is a number")?);
+    let desk = Desk::new();
+    let mut cfg = ClientConfig::new("fallingfast-linux/bench");
+    cfg.mode = Mode::Background;
+    cfg.own_desktop = true;
+    let backends = Backends {
+        capture: desk.capture()?,
+        ax: Box::new(DeskAx::new(desk.clone())),
+        input: Box::new(DeskInput::new(desk.clone())),
+        probe: Box::new(ProcProbe),
+    };
+    let mut c = Client::new(cfg, WsTransport::connect(url, Duration::from_secs(5))?, backends);
+    c.start(Duration::from_secs(5))?;
+    c.capture_once()?;
+    c.send_text(text)?;
+    let (begun, mut looked, mut end) = (Instant::now(), Instant::now(), "time is up");
+    while begun.elapsed() < limit {
+        match c.pump(Duration::from_millis(50))? {
+            Some(BrainEvent::TaskUpdated(t)) if t.state == "done" => end = "done",
+            Some(BrainEvent::TaskUpdated(t)) if t.state == "stopped" => end = "stopped",
+            _ => {}
+        }
+        if end != "time is up" {
+            break;
+        }
+        if looked.elapsed() >= Duration::from_millis(300) {
+            c.capture_once()?;
+            looked = Instant::now();
+        }
+    }
+    for r in &c.results {
+        println!("{} ok={} {}", r.cmd_id, r.ok, r.error.as_deref().unwrap_or_default());
+    }
+    for said in &c.said {
+        println!("say: {said}");
+    }
+    for line in &c.log {
+        println!("log: {line}");
+    }
+    println!("end: {end}");
+    Ok(())
+}

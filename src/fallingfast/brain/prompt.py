@@ -176,6 +176,13 @@ TEXT_FIRST_PROMPT = """
 Most turns come without a screenshot: the app's elements are listed instead, and you work from them. To see the app (a picture, a layout, text that is not listed), write inspect for the whole view and stop; the next turn has the screenshot. In a turn without one, write no coordinates except those listed for an element.
 """
 
+# After POINT_PROMPT, where turns come without a screenshot: the pointer is what
+# saves it, and a model that looks first pays for the picture anyway.
+POINT_UNSEEN_PROMPT = """- The pointer sees the screen itself, so you need no screenshot for it. When what to click is not in the list but you can say what it is (a place on a map, a colour, a day, a seat, an icon, a switch), write its point line right away. Do not inspect first to find it.
+- It rarely misses, so do not stop to check: write the lines that come after it in the same reply, up to saving. The next turn has a small picture of each place it clicked; if that shows the wrong thing, inspect the whole view and put it right.
+- inspect first only for what you have to read or choose from the picture yourself.
+"""
+
 FIND_PROMPT = """
 find "words"              (bring the place in this app that says those words into view, even far down a list, and again for the next place; quicker than scrolling. Stop after it: the next turn shows it)
 """
@@ -389,7 +396,13 @@ def system_prompt(
         el += FIND_PROMPT
     if text_first:  # on every turn, with or without a table, so providers can cache it
         el += TEXT_FIRST_PROMPT
-    return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
+    return (
+        prompt
+        + el
+        + (POINT_PROMPT + (POINT_UNSEEN_PROMPT if text_first else "") if pointer else "")
+        + seen
+        + _language_hint(language)
+    )
 
 
 def _latest(notes: list[str]) -> list[str]:

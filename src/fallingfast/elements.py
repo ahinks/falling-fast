@@ -16,6 +16,7 @@ screenshot does not show reaches a model through the table.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import unicodedata
 from collections.abc import Iterator
@@ -39,6 +40,7 @@ TEXT_KEYS = ("title", "label", "placeholder", "id", "value", "help", "ancestor",
 # client lists those elements first; the prompt marks them, so the model
 # targets what is on top instead of a control behind it with the same name.
 LAYERS = ("menu", "popover", "sheet", "dialog")
+# As a Mac and the browser name them, then as the Windows and Linux clients do.
 ACTIONABLE = {
     "AXButton",
     "AXCheckBox",
@@ -58,13 +60,13 @@ ACTIONABLE = {
     "AXSlider",
     "AXIncrementor",
     "AXColorWell",
-}
+} | {"button", "field", "link", "tab", "menuitem", "cell", "row", "checkbox", "radio", "combobox", "slider"}
 
 
 # Roles (element_role) that only show something, and the controls such a piece
 # may sit in.
 CONTENT_ROLES = {"text", "statictext", "image"}
-CONTROL_ROLES = {role[2:].lower() for role in ACTIONABLE} | {"field", "radio"}
+CONTROL_ROLES = {role.removeprefix("AX").lower() for role in ACTIONABLE}
 
 
 def _adds_nothing(el: dict, controls: list[dict]) -> bool:
@@ -341,6 +343,15 @@ class ElementStore:
             self._replaced.clear()
             await self._replaced.wait()
         return self.latest
+
+    async def filled(self, timeout: float) -> None:
+        """Wait, bounded, for a table that lists something: an app that has
+        just opened names its controls a moment after its window shows."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(timeout):
+                while not self.latest:
+                    self._changed.clear()
+                    await self._changed.wait()
 
     async def wait_for(self, seq: int, width: int, height: int, timeout: float = 0.3) -> ElementTable | None:
         """The newest table for this frame size, waiting (bounded) for one

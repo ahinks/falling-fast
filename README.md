@@ -322,7 +322,18 @@ The busy column is the one to expect at home. The slower games include the time 
 | Claude Opus 5.6 | **Falling Fast** | 21 of 21 | **4,316** | **$18.68** |
 | Claude Opus 5.6 | Screenshots | 21 of 21 | 10,249 | $42.80 |
 
-That is **58% to 61% fewer tokens in**, with as many tasks done. A small model inside Falling Fast did nearly everything the big one did, for about a thirty-fifth of the price. Tokens are counted, not billed: live agents played the model, so a bill will differ, and times are not known yet. Haiku first passed 58 of 63. One new line in the app's instructions fixed most of that, so these tasks are no longer new to it. The screenshot loop is our own. [Every run and every turn](BENCHMARKS.md#live-cloud-models-against-plain-screenshots). **Dexter is not part of these numbers:** in the browser the model picks from the page's own list of controls. A cloud model with Dexter in desktop apps, and voice with a paid model, are not measured yet.
+That is **58% to 61% fewer tokens in**, with as many tasks done. A small model inside Falling Fast did nearly everything the big one did, for about a thirty-fifth of the price. Tokens are counted, not billed: live agents played the model, so a bill will differ, and times are not known yet. Haiku first passed 58 of 63. One new line in the app's instructions fixed most of that, so these tasks are no longer new to it. The screenshot loop is our own. [Every run and every turn](BENCHMARKS.md#live-cloud-models-against-plain-screenshots). **Dexter is not part of these numbers:** in the browser the model picks from the page's own list of controls. Voice with a paid model is not measured yet.
+
+**A cloud model decides, Dexter clicks.** Seven tasks in desktop windows under Linux, where part of the window is drawn and somebody has to look (25 December 2026):
+
+| Model | Who finds the place to click | Tasks passed | Tokens in per task | List price per 1,000 tasks |
+|---|---|---:|---:|---:|
+| Claude Haiku 5.5 | **Dexter, on this computer** | 28 of 28 | **5,343** | **$0.56** |
+| Claude Haiku 5.5 | The cloud model | 42 of 42 | 7,364 | $0.76 |
+| Claude Opus 5.6 | **Dexter, on this computer** | 7 of 7 | **6,056** | **$25.25** |
+| Claude Opus 5.6 | The cloud model | 7 of 7 | 6,887 | $28.47 |
+
+That is **27% fewer tokens in** for Haiku and 12% for Opus, which played one round each way. With Dexter the cloud model gets the list of controls and a small picture of what Dexter clicked. It asked for the whole screen in 3 of the 35 tasks. It costs time where Dexter is slow: 6.4 seconds a look on this processor, 0.7 on a new Intel laptop's graphics. The windows are ours, with large targets, so both ways got everything right. [Every run and every turn](BENCHMARKS.md#a-cloud-model-decides-dexter-clicks).
 
 **Speed and weight**, measured on a 4 core cloud machine with no graphics card, with stand-in models (21 December 2026):
 

@@ -1,0 +1,677 @@
+{
+ "model": "claude-haiku-5-5",
+ "date": "2026-12-25",
+ "rounds": 6,
+ "calls": 133,
+ "input_tokens": 309285,
+ "picture_tokens": 121394,
+ "output_tokens": 1692,
+ "runs": [
+  {
+   "round": 1,
+   "task": "map-harbour",
+   "request": "Open Planner Map, choose Harbour on the map, put Anna in Name and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Harbour"
+    ],
+    "name": "Anna",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 39.2
+  },
+  {
+   "round": 1,
+   "task": "map-quarry",
+   "request": "Open Planner Map, choose Quarry on the map, turn on Remind me and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Quarry"
+    ],
+    "name": "",
+    "note": "",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 22.8
+  },
+  {
+   "round": 1,
+   "task": "paint-purple",
+   "request": "Open Planner Paint, pick the purple colour, name it Poster and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "purple"
+    ],
+    "name": "Poster",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.5
+  },
+  {
+   "round": 1,
+   "task": "calendar-17",
+   "request": "Open Planner Calendar, pick the 17th, write Dentist as the note and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "17"
+    ],
+    "name": "",
+    "note": "Dentist",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.1
+  },
+  {
+   "round": 1,
+   "task": "switches-two",
+   "request": "Open Planner Switches, turn on Night mode and Automatic backup, then save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Automatic backup",
+     "Night mode"
+    ],
+    "name": "",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.6
+  },
+  {
+   "round": 1,
+   "task": "seat-c5",
+   "request": "Open Planner Seats, take seat C5 for Lee (the name) and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "C5"
+    ],
+    "name": "Lee",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.5
+  },
+  {
+   "round": 1,
+   "task": "form-only",
+   "request": "Open Planner Map, set Name to Ines, Note to Call back, turn on Remind me and save, without choosing a place.",
+   "passed": true,
+   "saved": {
+    "picked": [],
+    "name": "Ines",
+    "note": "Call back",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 19.8
+  },
+  {
+   "round": 2,
+   "task": "map-harbour",
+   "request": "Open Planner Map, choose Harbour on the map, put Anna in Name and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Harbour"
+    ],
+    "name": "Anna",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 41.7
+  },
+  {
+   "round": 2,
+   "task": "map-quarry",
+   "request": "Open Planner Map, choose Quarry on the map, turn on Remind me and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Quarry"
+    ],
+    "name": "",
+    "note": "",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 21.5
+  },
+  {
+   "round": 2,
+   "task": "paint-purple",
+   "request": "Open Planner Paint, pick the purple colour, name it Poster and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "purple"
+    ],
+    "name": "Poster",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.5
+  },
+  {
+   "round": 2,
+   "task": "calendar-17",
+   "request": "Open Planner Calendar, pick the 17th, write Dentist as the note and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "17"
+    ],
+    "name": "",
+    "note": "Dentist",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.1
+  },
+  {
+   "round": 2,
+   "task": "switches-two",
+   "request": "Open Planner Switches, turn on Night mode and Automatic backup, then save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Automatic backup",
+     "Night mode"
+    ],
+    "name": "",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.6
+  },
+  {
+   "round": 2,
+   "task": "seat-c5",
+   "request": "Open Planner Seats, take seat C5 for Lee (the name) and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "C5"
+    ],
+    "name": "Lee",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 19.1
+  },
+  {
+   "round": 2,
+   "task": "form-only",
+   "request": "Open Planner Map, set Name to Ines, Note to Call back, turn on Remind me and save, without choosing a place.",
+   "passed": true,
+   "saved": {
+    "picked": [],
+    "name": "Ines",
+    "note": "Call back",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 20.3
+  },
+  {
+   "round": 3,
+   "task": "map-harbour",
+   "request": "Open Planner Map, choose Harbour on the map, put Anna in Name and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Harbour"
+    ],
+    "name": "Anna",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 46.5
+  },
+  {
+   "round": 3,
+   "task": "map-quarry",
+   "request": "Open Planner Map, choose Quarry on the map, turn on Remind me and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Quarry"
+    ],
+    "name": "",
+    "note": "",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 25.4
+  },
+  {
+   "round": 3,
+   "task": "paint-purple",
+   "request": "Open Planner Paint, pick the purple colour, name it Poster and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "purple"
+    ],
+    "name": "Poster",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 25.0
+  },
+  {
+   "round": 3,
+   "task": "calendar-17",
+   "request": "Open Planner Calendar, pick the 17th, write Dentist as the note and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "17"
+    ],
+    "name": "",
+    "note": "Dentist",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 22.1
+  },
+  {
+   "round": 3,
+   "task": "switches-two",
+   "request": "Open Planner Switches, turn on Night mode and Automatic backup, then save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Automatic backup",
+     "Night mode"
+    ],
+    "name": "",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 23.7
+  },
+  {
+   "round": 3,
+   "task": "seat-c5",
+   "request": "Open Planner Seats, take seat C5 for Lee (the name) and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "C5"
+    ],
+    "name": "Lee",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 23.7
+  },
+  {
+   "round": 3,
+   "task": "form-only",
+   "request": "Open Planner Map, set Name to Ines, Note to Call back, turn on Remind me and save, without choosing a place.",
+   "passed": true,
+   "saved": {
+    "picked": [],
+    "name": "Ines",
+    "note": "Call back",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 22.3
+  },
+  {
+   "round": 4,
+   "task": "map-harbour",
+   "request": "Open Planner Map, choose Harbour on the map, put Anna in Name and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Harbour"
+    ],
+    "name": "Anna",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 37.8
+  },
+  {
+   "round": 4,
+   "task": "map-quarry",
+   "request": "Open Planner Map, choose Quarry on the map, turn on Remind me and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Quarry"
+    ],
+    "name": "",
+    "note": "",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 21.1
+  },
+  {
+   "round": 4,
+   "task": "paint-purple",
+   "request": "Open Planner Paint, pick the purple colour, name it Poster and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "purple"
+    ],
+    "name": "Poster",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.8
+  },
+  {
+   "round": 4,
+   "task": "calendar-17",
+   "request": "Open Planner Calendar, pick the 17th, write Dentist as the note and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "17"
+    ],
+    "name": "",
+    "note": "Dentist",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.5
+  },
+  {
+   "round": 4,
+   "task": "switches-two",
+   "request": "Open Planner Switches, turn on Night mode and Automatic backup, then save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Automatic backup",
+     "Night mode"
+    ],
+    "name": "",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 19.3
+  },
+  {
+   "round": 4,
+   "task": "seat-c5",
+   "request": "Open Planner Seats, take seat C5 for Lee (the name) and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "C5"
+    ],
+    "name": "Lee",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.3
+  },
+  {
+   "round": 4,
+   "task": "form-only",
+   "request": "Open Planner Map, set Name to Ines, Note to Call back, turn on Remind me and save, without choosing a place.",
+   "passed": true,
+   "saved": {
+    "picked": [],
+    "name": "Ines",
+    "note": "Call back",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 17.1
+  },
+  {
+   "round": 5,
+   "task": "map-harbour",
+   "request": "Open Planner Map, choose Harbour on the map, put Anna in Name and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Harbour"
+    ],
+    "name": "Anna",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 37.5
+  },
+  {
+   "round": 5,
+   "task": "map-quarry",
+   "request": "Open Planner Map, choose Quarry on the map, turn on Remind me and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Quarry"
+    ],
+    "name": "",
+    "note": "",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 21.4
+  },
+  {
+   "round": 5,
+   "task": "paint-purple",
+   "request": "Open Planner Paint, pick the purple colour, name it Poster and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "purple"
+    ],
+    "name": "Poster",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.8
+  },
+  {
+   "round": 5,
+   "task": "calendar-17",
+   "request": "Open Planner Calendar, pick the 17th, write Dentist as the note and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "17"
+    ],
+    "name": "",
+    "note": "Dentist",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.9
+  },
+  {
+   "round": 5,
+   "task": "switches-two",
+   "request": "Open Planner Switches, turn on Night mode and Automatic backup, then save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Automatic backup",
+     "Night mode"
+    ],
+    "name": "",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 19.5
+  },
+  {
+   "round": 5,
+   "task": "seat-c5",
+   "request": "Open Planner Seats, take seat C5 for Lee (the name) and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "C5"
+    ],
+    "name": "Lee",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.1
+  },
+  {
+   "round": 5,
+   "task": "form-only",
+   "request": "Open Planner Map, set Name to Ines, Note to Call back, turn on Remind me and save, without choosing a place.",
+   "passed": true,
+   "saved": {
+    "picked": [],
+    "name": "Ines",
+    "note": "Call back",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 17.7
+  },
+  {
+   "round": 6,
+   "task": "map-harbour",
+   "request": "Open Planner Map, choose Harbour on the map, put Anna in Name and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Harbour"
+    ],
+    "name": "Anna",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 39.4
+  },
+  {
+   "round": 6,
+   "task": "map-quarry",
+   "request": "Open Planner Map, choose Quarry on the map, turn on Remind me and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Quarry"
+    ],
+    "name": "",
+    "note": "",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 21.9
+  },
+  {
+   "round": 6,
+   "task": "paint-purple",
+   "request": "Open Planner Paint, pick the purple colour, name it Poster and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "purple"
+    ],
+    "name": "Poster",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 21.5
+  },
+  {
+   "round": 6,
+   "task": "calendar-17",
+   "request": "Open Planner Calendar, pick the 17th, write Dentist as the note and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "17"
+    ],
+    "name": "",
+    "note": "Dentist",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 24.7
+  },
+  {
+   "round": 6,
+   "task": "switches-two",
+   "request": "Open Planner Switches, turn on Night mode and Automatic backup, then save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "Automatic backup",
+     "Night mode"
+    ],
+    "name": "",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.5
+  },
+  {
+   "round": 6,
+   "task": "seat-c5",
+   "request": "Open Planner Seats, take seat C5 for Lee (the name) and save.",
+   "passed": true,
+   "saved": {
+    "picked": [
+     "C5"
+    ],
+    "name": "Lee",
+    "note": "",
+    "remind": false
+   },
+   "points": [],
+   "seconds": 20.2
+  },
+  {
+   "round": 6,
+   "task": "form-only",
+   "request": "Open Planner Map, set Name to Ines, Note to Call back, turn on Remind me and save, without choosing a place.",
+   "passed": true,
+   "saved": {
+    "picked": [],
+    "name": "Ines",
+    "note": "Call back",
+    "remind": true
+   },
+   "points": [],
+   "seconds": 20.0
+  }
+ ]
+}

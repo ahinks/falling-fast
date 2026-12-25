@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import time
 import uuid
 from collections import deque
@@ -42,6 +43,17 @@ STEP_TIMEOUT_S = 10.0
 OPEN_TIMEOUT_S = 10.0
 CURSOR = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12)]
 PRESSES = ("click", "double", "drag", "scroll")
+_ONE_CLICK = re.compile(
+    r"\s*(?:left[ -])?(?:click|press|tap|select|choose|pick|tick|untick|check|uncheck|toggle|enable|disable"
+    r"|(?:turn|switch)\b.*\b(?:on|off))\b",
+    re.I,
+)
+_MORE = re.compile(r"\b(?:double|twice|times|again|then|and|until|drag|scroll|right[ -]click|hold)\b", re.I)
+
+
+def one_click(instruction: str) -> bool:
+    """Is the whole step a single click? A quoted name says nothing about that."""
+    return bool(_ONE_CLICK.match(instruction)) and not _MORE.search(re.sub(r"[\"“][^\"“”]*[\"”]", "", instruction))
 
 
 class PointerError(ValueError):
@@ -323,8 +335,11 @@ class DexterPointer:
         stop_after_press: end with status "pressed" once the first click,
         double click, right click, drag or scroll line ran. Dry-run uses it:
         nothing changes on screen there, so Dexter would never see "done".
+        A step that is one click ends at that click anyway ("done"): on a slow
+        computer Dexter sees the effect late and would press a switch back.
         """
         self._stop_after_press = stop_after_press
+        self._one_click = one_click(instruction)
         if not instruction.strip():
             return PointResult("error", "empty instruction")
         t_start = time.perf_counter()
@@ -434,6 +449,9 @@ class DexterPointer:
                     if self._stop_after_press:
                         ending.append("pressed")
                         return
+                if self._one_click and line.split()[0] == "click":
+                    ending.append("done")
+                    return
 
         async def receiver() -> None:
             while True:

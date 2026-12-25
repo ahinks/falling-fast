@@ -624,7 +624,7 @@ def live_table(runs_dir: Path) -> list[str]:
         "Anthropic's published rule, at list price without prompt caching. Tokens out are the replies, without the "
         "model's own thinking. A bill will differ.",
         "- **Without Dexter.** In the browser the model picks from the page's own list of controls, so no local pointer "
-        "model takes part. A cloud model with Dexter in desktop apps is not measured here.",
+        "model takes part. The next section has a cloud model with Dexter, in desktop windows.",
         "- **No times.** An agent answers slower than an API does, so seconds are left out.",
         "- **The screenshot loop is ours**, and kept easy: several actions a turn, list boxes chosen by name, only the "
         "newest three pictures sent again. Other computer use tools will differ.",
@@ -638,6 +638,63 @@ def live_table(runs_dir: Path) -> list[str]:
         "",
         "Rerun with a key: `.venv/bin/python scripts/bench_tasks.py --model openrouter:anthropic/claude-haiku-5.5 "
         "--yes-spend 1` and `scripts/bench_screenshots.py`.",
+        "",
+    ]
+
+
+def desktop_table(runs_dir: Path) -> list[str]:
+    """A live cloud model that decides, with Dexter clicking for it and without (scripts/bench_desktop.py)."""
+    rows, points = [], []
+    for model, (name, price_in, price_out) in LIVE_MODELS.items():
+        for way, label in (("dexter", "**with Dexter**"), ("alone", "alone")):
+            path = runs_dir / "live" / f"desktop-{model}-{way}.json"
+            if not path.exists():
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+            runs = data["runs"]
+            n, points = len(runs), points + [p for r in runs for p in r["points"]]
+            cost = (data["input_tokens"] * price_in + data["output_tokens"] * price_out) / 1e6
+            rows.append(
+                f"| {name} | {label} | {sum(r['passed'] for r in runs)}/{n} | {data['calls'] / n:.1f} "
+                f"| {data['input_tokens'] / n:,.0f} | {data['picture_tokens'] / data['input_tokens']:.0%} "
+                f"| {data['output_tokens'] / n:,.0f} | ${1000 * cost / n:,.2f} | [runs](benchmarks/live/{path.name}), "
+                f"[every turn](benchmarks/live/turns/{path.stem}.jsonl) |"
+            )
+    if not rows:
+        return []
+    done = sum(p["status"] == "done" for p in points)
+    looks = statistics.median(ms for p in points for ms in p["step_ms"])
+    return [
+        "## A cloud model decides, Dexter clicks",
+        "",
+        "Falling Fast's own numbers, 25 December 2026. Seven tasks in real windows on the assistant's hidden desktop "
+        "under Linux, such as choosing a place on a map, filling a field and saving. The form has named controls. The "
+        "map, the colours, the calendar, the switches and the seats are drawn, so somebody has to look. **With "
+        "Dexter** the cloud model says what to click and Dexter finds it on this computer. **Alone**, the cloud model "
+        "gets the picture and gives the place itself. Code judges what the window saved.",
+        "",
+        "| Model | Way | Passed | Calls per task | Tokens in per task | Of that, pictures | Tokens out per task | List price per 1,000 tasks | Proof |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|",
+        *rows,
+        "",
+        f"- **Dexter's part:** {done} of {len(points)} clicks it was asked for ended as done. One look took "
+        f"{looks / 1000:.1f} seconds (median) on 4 processor cores without a graphics card, with the other runs beside it. On a new Intel "
+        "laptop's own graphics a look takes [0.7 seconds](#pointing-with-dexter-1-without-a-graphics-card). So here it "
+        "saves tokens and costs time, and how the two compare on your computer depends on its hardware.",
+        "- **Why it saves:** the model works from the list of controls, and gets a small picture of the place Dexter "
+        "clicked instead of the whole screen.",
+        "- **Easy targets.** The windows are ours, with large and clear things to click. Both ways got them right, so "
+        "this measures cost and not who points better.",
+        "- **Changed while testing.** At first Haiku looked at the whole picture and never asked Dexter, and then it "
+        "stopped after every click to check ([both rounds](benchmarks/live/desktop-claude-haiku-5-5-dexter-first.json); "
+        "one more was broken off). Lines in the app's instructions are about that now, and the rows with Dexter were "
+        "measured after them. So these tasks are not new to those lines.",
+        "- **One click went wrong.** In Haiku's third round Dexter pressed a switch three times, because this processor "
+        "showed the effect late. The app then held back the save, and Haiku put it right. A step that turns something "
+        "on or off now ends at its first click. The round after that had the fix.",
+        "- Counted like the section above: live agents played the model, list price, no bill, no times.",
+        "",
+        "Rerun: `scripts/bench_desktop.py`, with and without `--dexter`.",
         "",
     ]
 
@@ -686,8 +743,8 @@ def task_scores(runs_dir: Path) -> list[str]:
 
 
 def render(runs_dir: Path = RUNS) -> str:
-    live, scores = live_table(runs_dir), task_scores(runs_dir)
-    own = ("four", "five", "six")[bool(live) + bool(scores)]
+    live, desktop, scores = live_table(runs_dir), desktop_table(runs_dir), task_scores(runs_dir)
+    own = ("four", "five", "six", "seven")[bool(live) + bool(desktop) + bool(scores)]
     lines = [
         "# Benchmarks",
         "",
@@ -695,6 +752,7 @@ def render(runs_dir: Path = RUNS) -> str:
         "The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).",
         "",
         *live,
+        *desktop,
         *text_first_table(runs_dir),
         "",
         *dexter_table(runs_dir),

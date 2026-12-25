@@ -71,7 +71,11 @@ def test_other_words_do_not(words):
     assert undo.asked(words) is None
 
 
-def test_undo_that_clears_the_field_and_the_box_with_no_model(tmp_path, monkeypatch):
+@pytest.mark.parametrize("field, box", [("AXTextField", "AXCheckBox"), ("field", "checkbox")])  # Windows and Linux
+def test_undo_that_clears_the_field_and_the_box_with_no_model(tmp_path, monkeypatch, field, box):
+    for control, role in ((NAME, field), (TYPED, field), (BOX, box), (TICKED, box)):
+        monkeypatch.setitem(control, "role", role)
+
     async def test(client):
         fake = await filled(client, monkeypatch)
         calls = len(fake.calls)

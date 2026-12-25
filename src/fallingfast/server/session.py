@@ -1221,10 +1221,11 @@ class Session:
         return bool(self.target_app) and self.capture_mode == "app" and not self.local
 
     def pointer(self):
-        """The pointer lane, only for a remote client capturing one target app
-        (Private mode). Screen capture and local sessions never get one.
+        """The pointer lane, only where the pictures show no more than the
+        assistant works on: one target app (Private mode) or a desktop of its
+        own. The user's whole screen and local sessions never get one.
         """
-        if not self.cfg.pointer or not self.private_capture or self.browser:
+        if not self.cfg.pointer or not (self.private_capture or self.own_desktop) or self.browser:
             return None
         from ..point import get_pointer
 
@@ -1235,7 +1236,7 @@ class Session:
         (config.text_first). auto: only when a local pointer can look instead."""
         if cfg.text_first == "off" or self.browser or self.mode == "guide" or not self.reads_elements:
             return False
-        return cfg.text_first == "on" or bool(cfg.pointer and self.private_capture)
+        return cfg.text_first == "on" or self.pointer() is not None
 
     def brain(self, provider=None, decider=None, planning=False, model=None, from_app=False):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).

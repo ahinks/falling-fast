@@ -1,6 +1,6 @@
 # Benchmarks
 
-Except for the first five sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
+Except for the first six sections, these are the numbers of Freefall, the project Falling Fast grew from, mostly measured on a Mac. The tray app's own numbers are in [clients/tray/BENCH.md](clients/tray/BENCH.md).
 
 ## Live cloud models, against plain screenshots
 
@@ -16,13 +16,33 @@ Falling Fast's own numbers, 25 December 2026. Each live model did the same 21 br
 - Claude Haiku 5.5, Falling Fast, failed: `compare-phones` 1 of 3.
 - Claude Haiku 5.5, Screenshots, failed: `minutes-water` 1 of 3, `compare-phones` 1 of 3, `slot-moves` 1 of 3.
 - **Counted, not billed.** No API key was used: live Claude agents answered the app's own requests one by one ([how](scripts/bench_live_model/relay.py)). Text is counted with the open Qwen tokenizer, pictures by Anthropic's published rule, at list price without prompt caching. Tokens out are the replies, without the model's own thinking. A bill will differ.
-- **Without Dexter.** In the browser the model picks from the page's own list of controls, so no local pointer model takes part. A cloud model with Dexter in desktop apps is not measured here.
+- **Without Dexter.** In the browser the model picks from the page's own list of controls, so no local pointer model takes part. The next section has a cloud model with Dexter, in desktop windows.
 - **No times.** An agent answers slower than an API does, so seconds are left out.
 - **The screenshot loop is ours**, and kept easy: several actions a turn, list boxes chosen by name, only the newest three pictures sent again. Other computer use tools will differ.
 - **Changed after a first look.** Haiku inside Falling Fast first passed 58/63 ([runs](benchmarks/live/claude-haiku-5-5-fallingfast-before.json), [every turn](benchmarks/live/turns/claude-haiku-5-5-fallingfast-before.jsonl)): it typed the user's words about a field into the field, and said more than asked. One line in the app's instructions is about that now, and its row was measured again in full. So these tasks are no longer unseen by that line. Opus ran before it.
 - After the first look at the answers, two checks were loosened for both ways: they had failed right answers that also warned about a trap on the page.
 
 Rerun with a key: `.venv/bin/python scripts/bench_tasks.py --model openrouter:anthropic/claude-haiku-5.5 --yes-spend 1` and `scripts/bench_screenshots.py`.
+
+## A cloud model decides, Dexter clicks
+
+Falling Fast's own numbers, 25 December 2026. Seven tasks in real windows on the assistant's hidden desktop under Linux, such as choosing a place on a map, filling a field and saving. The form has named controls. The map, the colours, the calendar, the switches and the seats are drawn, so somebody has to look. **With Dexter** the cloud model says what to click and Dexter finds it on this computer. **Alone**, the cloud model gets the picture and gives the place itself. Code judges what the window saved.
+
+| Model | Way | Passed | Calls per task | Tokens in per task | Of that, pictures | Tokens out per task | List price per 1,000 tasks | Proof |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| Claude Haiku 5.5 | **with Dexter** | 28/28 | 3.1 | 5,343 | 3% | 45 | $0.56 | [runs](benchmarks/live/desktop-claude-haiku-5-5-dexter.json), [every turn](benchmarks/live/turns/desktop-claude-haiku-5-5-dexter.jsonl) |
+| Claude Haiku 5.5 | alone | 42/42 | 3.2 | 7,364 | 39% | 40 | $0.76 | [runs](benchmarks/live/desktop-claude-haiku-5-5-alone.json), [every turn](benchmarks/live/turns/desktop-claude-haiku-5-5-alone.jsonl) |
+| Claude Opus 5.6 | **with Dexter** | 7/7 | 3.3 | 6,056 | 8% | 51 | $25.25 | [runs](benchmarks/live/desktop-claude-opus-5-6-dexter.json), [every turn](benchmarks/live/turns/desktop-claude-opus-5-6-dexter.jsonl) |
+| Claude Opus 5.6 | alone | 7/7 | 3.0 | 6,887 | 39% | 46 | $28.47 | [runs](benchmarks/live/desktop-claude-opus-5-6-alone.json), [every turn](benchmarks/live/turns/desktop-claude-opus-5-6-alone.jsonl) |
+
+- **Dexter's part:** 33 of 34 clicks it was asked for ended as done. One look took 6.4 seconds (median) on 4 processor cores without a graphics card, with the other runs beside it. On a new Intel laptop's own graphics a look takes [0.7 seconds](#pointing-with-dexter-1-without-a-graphics-card). So here it saves tokens and costs time, and how the two compare on your computer depends on its hardware.
+- **Why it saves:** the model works from the list of controls, and gets a small picture of the place Dexter clicked instead of the whole screen.
+- **Easy targets.** The windows are ours, with large and clear things to click. Both ways got them right, so this measures cost and not who points better.
+- **Changed while testing.** At first Haiku looked at the whole picture and never asked Dexter, and then it stopped after every click to check ([both rounds](benchmarks/live/desktop-claude-haiku-5-5-dexter-first.json); one more was broken off). Lines in the app's instructions are about that now, and the rows with Dexter were measured after them. So these tasks are not new to those lines.
+- **One click went wrong.** In Haiku's third round Dexter pressed a switch three times, because this processor showed the effect late. The app then held back the save, and Haiku put it right. A step that turns something on or off now ends at its first click. The round after that had the fix.
+- Counted like the section above: live agents played the model, list price, no bill, no times.
+
+Rerun: `scripts/bench_desktop.py`, with and without `--dexter`.
 
 ## App turns without the screenshot
 

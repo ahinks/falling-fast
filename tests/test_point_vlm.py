@@ -154,8 +154,8 @@ def test_vlm_point_guard_blocks_a_frame_before_the_request(endpoint):
 
 def test_vlm_point_needs_private_mode_like_dexter():
     cfg = Config(pointer=SPEC)
-    s = Session.__new__(Session)
-    s.cfg, s.target_app, s.local = cfg, "FixtureApp", False
+    s = Session(cfg, ws=object())
+    s.target_app = "FixtureApp"
     s.capture_mode = "screen"
     assert s.pointer() is None  # whole-screen capture: never
     s.capture_mode = "app"

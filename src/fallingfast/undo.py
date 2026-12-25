@@ -25,11 +25,11 @@ from dataclasses import dataclass
 from . import instant
 from .commands import Command, command_element, element_describe, element_name
 from .elements import MAX_TEXT, _clean_text
-from .tasks.learned import only, private, site
+from .tasks.learned import CHECKBOXES, only, private, site
 
 KEEP_S = 600.0
 CHECK_S = 1.5  # how long a new element table may take to show the step
-FIELDS = {"AXTextField", "AXTextArea", "AXSearchField"}
+FIELDS = {"AXTextField", "AXTextArea", "AXSearchField", "field"}
 STATES = {"checked", "not checked", "0", "1"}  # "partly checked" cannot be set by pressing
 TRY_SAY = "Say “try to undo it” to let your model try."
 _UNDO = re.compile(
@@ -106,7 +106,7 @@ class Done:
         elif verb == "el_press" or (verb == "click" and cmd.args["button"] == "left" and cmd.args["count"] == 1):
             if role in FIELDS:
                 self._field = el  # putting the cursor in a field changes nothing
-            elif role == "AXCheckBox" and label and el.get("value") in STATES:
+            elif role in CHECKBOXES and label and el.get("value") in STATES:
                 self.steps.append(f"pressed {what}")
                 if not any((c.role, c.label, c.place) == (role, label, where) for c in self.changes):
                     self.changes.append(Change(role, label, el["value"], where, what))

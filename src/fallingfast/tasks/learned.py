@@ -44,7 +44,8 @@ MAX_FAILS = 2  # the model had to take over this often in a row: forgotten
 SLOW_S = 3.0  # how long a control may take to show up
 FIXED_WORDS = 3  # other words may only take the place of typed ones when this many stay the same
 KEYS = {"return", "escape", "tab", "shift+tab", "up", "down", "pageup", "pagedown"}
-FIELDS = {"AXTextField", "AXSearchField", "AXTextArea", "AXComboBox", "AXPopUpButton"}
+FIELDS = {"AXTextField", "AXSearchField", "AXTextArea", "AXComboBox", "AXPopUpButton", "field", "combobox"}
+CHECKBOXES = {"AXCheckBox", "checkbox"}
 # What a press switches over. Repeating it helps only from the same state: a
 # second press on a ticked box would clear it.
 STATES = {"checked", "not checked", "pressed", "not pressed", "open", "closed"}
@@ -127,7 +128,7 @@ class Step:
         ok = all(type(i) is type(c) is int and 0 <= i and 1 <= c and i + c <= n for i, c in spans)
         if step.action in ("press", "focus", "type"):
             ok = ok and step.role in ACTIONABLE and plain(step.label, 200) and (step.action == "type") == bool(words)
-            ok = ok and (step.text in STATES if step.text or step.role == "AXCheckBox" else True)
+            ok = ok and (step.text in STATES if step.text or step.role in CHECKBOXES else True)
         elif step.action == "open":
             ok = ok and (app_name(step.text) if step.role == APP else address(step.text) is not None)
         elif step.action == "key":
@@ -483,7 +484,7 @@ class Recorder:
         if action != "type":
             state = el.get("value") if action == "press" else ""
             state = state if state in STATES else ""
-            if el["role"] == "AXCheckBox" and not state:
+            if el["role"] in CHECKBOXES and not state:
                 return None  # on or off cannot be told here, so the model has to look each time
             return Step(action, el["role"], label, text=state)
         # Only the user's own words, by their place in the request. Never a copy of what was typed.
