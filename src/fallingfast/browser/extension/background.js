@@ -7,6 +7,7 @@ import { DebuggerInput, ScriptInput, chord } from "./input.js";
 const HOST = "io.github.ahinks.fallingfast";
 const TARGET = "Falling Fast tabs"; // what the brain calls the app it works in
 const MOST = 3; // helpers at once, as in the tray
+const MANY_TABS = 5; // of its own: from here on `open` stays in the tab it is in
 const VIEW = 1280; // pictures are at most this wide
 const PAGE_MS = 10000; // a page that answers nothing this long is stuck, or shows a box
 const FIREFOX = typeof browser !== "undefined" && !chrome.debugger;
@@ -498,7 +499,7 @@ function helper(n) {
   function tabList(id, used) {
     const map = {};
     let n = used;
-    const list = s.tabs.size < 2 ? [] : [...s.tabs].slice(0, 15).map(([tabId, t]) => {
+    const list = s.tabs.size < 2 ? [] : [...s.tabs].slice(-15).map(([tabId, t]) => {
       map[++n] = tabId;
       return { n, role: "browsertab", title: (t.title || t.url).slice(0, 80), ...(tabId === s.current ? { value: "you are here" } : {}), x: 0, y: 0, w: 1, h: 1 };
     });
@@ -577,7 +578,9 @@ function helper(n) {
       const cur = s.tabs.get(s.current);
       const at = now();
       moved = false;
-      if (cur?.mine && !web(cur.url)) await load(s.current, url); // its own empty tab
+      const own = [...s.tabs.values()].filter((t) => t.mine).length;
+      // Its own empty tab, or one of many: 300 items opened by address are not 300 tabs.
+      if (cur?.mine && (!web(cur.url) || own >= MANY_TABS)) await load(s.current, url);
       else await newTab(url);
       await sleep(80); // until the tab says it is loading
       return at;

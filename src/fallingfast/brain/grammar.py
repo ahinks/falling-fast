@@ -18,8 +18,10 @@ from .. import draw as ink
 from ..act.keys import ALIASES, KEY_CODES, MODIFIER_FLAGS
 from ..commands import (
     MAX_FIND_CHARS,
+    MAX_ITEM_CHARS,
     MAX_LABEL_CHARS,
     MAX_POINT_CHARS,
+    MAX_RESULT_CHARS,
     MAX_TYPE_CHARS,
     MAX_UNTIL_S,
     MAX_WAIT_MS,
@@ -128,6 +130,7 @@ def planner_grammar(
     find: bool = False,
     own_desktop: bool = False,
     blind: bool = False,
+    items: bool = False,
 ) -> str:
     """The reply grammar for one turn. `elements`: the turn's table, or None."""
     grid = space == NORM1000
@@ -166,6 +169,11 @@ def planner_grammar(
     if not guide:
         rules["done"] = f'"done " {quoted("summary", "char*")}'
         _acting(rules, offer, quoted, words, ids=ids, enabled=enabled, typable=typable, browser=browser, find=find)
+        if items:
+            offer(
+                f'"item " {words("item-name", MAX_ITEM_CHARS)} (" done" | " failed") '
+                f'(" " {words("item-result", MAX_RESULT_CHARS)})?'
+            )
         if not browser:
             offer(f'"task add " {words("new-task", 500)}', '"task " ("activate " | "done ") [0-9]{1,9}')
             if pointer:

@@ -72,6 +72,7 @@ VERBS = {
     "copy",
     "find",
     "until",
+    "item",
 } | INK_VERBS
 VERB_ALIASES = {
     "doubleclick": "double",
@@ -114,6 +115,7 @@ COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "copy"}
 # refused in code (brain and client), so a verb added later is refused until
 # it is listed here.
 GUIDE_VERBS = {"say", "done", "note", "task", "wait", "until", "inspect"} | SHOW_VERBS
+BRAIN_VERBS = {"until", "item"}  # never sent to a client
 STRING_VERBS = {"type", "say", "done", "note", "point", "open", "find"}
 MAX_WAIT_MS = 10_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
@@ -124,6 +126,8 @@ MAX_FIND_CHARS = 120
 UNTIL_S, MAX_UNTIL_S = 60, 600  # `until`: the wait when none is given, and the longest
 _UNTIL = re.compile(r"""(?:(change)\b|(gone\s+)?("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))(.*)""", re.S)
 MAX_LABEL_CHARS = 120
+MAX_ITEM_CHARS, MAX_RESULT_CHARS = 80, 200
+_ITEM = re.compile(r"""("(?:\\.|[^"\\])*")\s+(done|failed)\b\s*("(?:\\.|[^"\\])*")?\s*""", re.S | re.I)
 MAX_ELEMENT_ID = 100_000
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
 
@@ -467,6 +471,16 @@ def parse_line(
             return bad(f"until takes SECONDS, at most {MAX_UNTIL_S}")
         what = "change" if change else "gone" if gone else "words"
         return Command("until", {"what": what, "words": words, "s": seconds}, raw, index)
+
+    if verb == "item":
+        im = _ITEM.fullmatch(rest)
+        if im is None:
+            return bad('item takes a name and done or failed: item "NAME" done') if rest.startswith('"') else None
+        name, result = _unquote(im[1]).strip(), _unquote(im[3]).strip() if im[3] else ""
+        if not (name and len(name) <= MAX_ITEM_CHARS and name.isprintable()):
+            return bad(f"item needs a short name (1-{MAX_ITEM_CHARS} printable chars)")
+        result = " ".join(result.split())[:MAX_RESULT_CHARS]
+        return Command("item", {"name": name, "done": im[2].lower() == "done", "result": result}, raw, index)
 
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
 

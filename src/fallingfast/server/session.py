@@ -27,7 +27,7 @@ from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
-from ..brain import BrainConfig, until
+from ..brain import BrainConfig, items, until
 from ..brain.added import Added, CannotAdd
 from ..brain.loop import REFUSED_STUCK
 from ..brain.prompt import BACKGROUND_HINT
@@ -446,6 +446,7 @@ class Session:
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.added = None  # Added: where words for the running task go
+        self.unfinished = None  # the last job that stopped with items done: "go on" takes it up
         self.waited_for_user = 0.0  # seconds its questions were open: not part of a task's time
         self.asking = None  # confirm_id of the question about its next step, while one is open
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
@@ -1462,6 +1463,11 @@ class Session:
                 return self.start_schedule(text, phrase, key, spoken)
         if (mode or self.mode) == "browser":
             return self.start_in_browser(text, key, user, spoken)
+        rest = None  # "go on": the job that stopped, from its list of finished items
+        if key is None and region is None and retry is None and items.go_on(text):
+            rest = self.unfinished if self.unfinished is not None and self.unfinished.user == user else None
+        if rest is not None:
+            text, retry = rest.text, items.GO_ON
         routine = None
         if user and key is None and provider is None and region is None and retry is None:
             routine = routines.match(self.routines, text)
@@ -1504,6 +1510,8 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        if rest is not None:
+            b.items = rest.items
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         self.drop_undo()
         if user and self.mode in ("background", "drive"):
@@ -1693,7 +1701,7 @@ class Session:
 
     async def plan(self, b, t, routine=None):
         candidate = None
-        clean = False
+        clean = finished = False
         try:
             await self.publish_tasks()
             await self.label("Thinking")
@@ -1747,8 +1755,10 @@ class Session:
                 self.remember(t, outcome, getattr(b, "task", None))
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
+            finished = result.status == "done"
             if result.status in ("done", "asked"):
-                self.tasks.note(result.summary or result.status, t.id)
+                said = [result.summary or result.status, b.items.told(), b.items.results()]
+                self.tasks.note("\n".join(s for s in said if s), t.id)
                 if result.status == "asked":
                     self.asked.add(t.id)
                 recording = getattr(b, "recording", None)
@@ -1762,16 +1772,18 @@ class Session:
                     self.missed(routine)
                 if result.status == "timeout" or timed_out(result.error or ""):
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform, self.browser))
-                self.tasks.note(failure_note(result, message), t.id)
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
-                await self.emit("error", code=result.status, message=message)
+                left = b.items.told() and f" {b.items.told()} {items.SAY_GO_ON}"
+                self.tasks.note(failure_note(result, message) + left, t.id)
+                await self.emit("error", code=result.status, message=message + left)
         except TimeoutError:
             message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform, self.browser))
             self.stopped.add(t.id)
-            self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
-            await self.emit("error", code="timeout", message=message)
+            left = b.items.told() and f" {b.items.told()} {items.SAY_GO_ON}"
+            self.tasks.note(message + left, t.id)
+            await self.emit("error", code="timeout", message=message + left)
         except asyncio.CancelledError:
             await self._cancelled_job(t)
             raise
@@ -1785,6 +1797,9 @@ class Session:
             await self.task_crashed(t, exc)
         finally:
             self.expire_undo()  # also after Esc: that is when it is wanted most
+            if finished or b.items:
+                user = t.id in self.user_tasks
+                self.unfinished = None if finished else items.Unfinished(b.task or t.title, b.items, user)
         self.tasks.done(t.id)
         self.end_run(t.id)
         self.current = None

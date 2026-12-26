@@ -41,6 +41,7 @@ async def run(s, t, spoken=None) -> None:
         helper = await s.lend(s, t.title)
         s.helper, helper.follower = helper, s
         s.declined = helper.declined  # a No in the app holds for the helper that would offer again
+        helper.unfinished = s.unfinished or helper.unfinished
         theirs = (await helper.start(t.title, user=True, spoken=spoken))["task_id"]
         s.runs[t.id] = helper.runs[theirs]
         early, s.added = s.added.new, helper.added  # None: no model, so nothing reads more words
@@ -52,6 +53,7 @@ async def run(s, t, spoken=None) -> None:
         await asyncio.wait([helper.job])
         while helper.stopping:  # its own stop says so only at the end
             await asyncio.sleep(0.01)
+        s.unfinished = helper.unfinished
         await finish(s, t, helper, theirs)
     except asyncio.CancelledError:
         await s._cancelled_job(t)

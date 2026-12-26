@@ -27,7 +27,7 @@ Hold **Ctrl+Space**, say what you want, let go. Falling Fast looks at your scree
 
 It runs up to three assistants at once, works with the AI you pick, and shows what every request used.
 
-**It makes AI computer use cheaper.** A job of 60 orders on a website cost **$0.06** with a small model inside Falling Fast, $1.12 with the same model alone and $0.57 with a big one alone. It does not save in every case: [what it saves, and when it does not](#what-it-saves).
+**It makes AI computer use cheaper.** A job of 60 orders on a website cost **$0.06** with a small model inside Falling Fast, and $0.57 with a big one alone. The same small model alone paid about 6 times as much by our estimate, and 18 times ($1.12) with the start-up text of the program it ran in. It does not save in every case: [what it saves, and when it does not](#what-it-saves).
 
 Its brain started from [Freefall](https://github.com/walidboulanouar/freefall), an open source agent for the Mac. [Credits](#credits)
 
@@ -137,7 +137,7 @@ curl -fsSLo ~/.agents/skills/falling-fast/SKILL.md https://raw.githubusercontent
 | **What happens** | Your AI says what it wants once. A small or local model you picked in Falling Fast does the steps | Your AI reads a list of buttons and fields, and says which to press |
 | **Extra key or model** | A local model (free) or a cheap cloud one | **None** |
 | **Your AI needs vision** | No | No, in apps that name their buttons. Turn on Private or Background |
-| **What your AI reads** | About 113 tokens for a browser task, instead of 4,983 | A short list at every step |
+| **What your AI reads** | About 113 tokens for a browser task, instead of 4,983 (measured with a script as the helper) | A short list at every step |
 | **Best for** | Longer jobs, and up to three browser tasks at once | One or two steps, or no second model |
 
 You stay in charge either way. Falling Fast asks you, not the other AI, before it sends, pays or deletes. Working in your browser is off until you allow it in the side panel.
@@ -172,6 +172,11 @@ It works in the browser, and in the tray when **Private** is on. A request that 
     <img src="assets/falling-fast-learn-light.png" alt="The Falling Fast popover. The first card finished Find the invoices from March and offers to keep its three steps, with Keep and No. The second card did the same for April and says Replayed." width="600">
   </picture>
 </p>
+
+**Does long jobs in one go**
+- **It keeps going while it gets somewhere,** up to 30 minutes, or what you set. If it goes round in circles it stops after ten turns.
+- **It keeps a list of what is finished,** so nothing is done twice, and tells you the count and the results at the end.
+- **It says why it stopped.** Say "go on" and it does the rest.
 
 **Works in your browser while you do something else**
 - **A side panel for Chrome, Edge and Firefox.** It opens tabs of its own behind yours and works there. Your mouse, your keyboard and the tab in front stay yours.
@@ -256,7 +261,7 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 
 ## What it saves
 
-**In short:** it saves money when a small, fast model gets a whole job in one go. It does not when an expensive model keeps checking in, or waits for a slow helper. Quality stayed about the same, and so did the time.
+**In short:** it saves money when a small, fast model gets a whole job in one go. It does not when an expensive model keeps checking in, or waits for a slow helper. Quality stayed about the same. It is not faster.
 
 <p align="center">
   <picture>
@@ -273,7 +278,7 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 | **A long job, 60 orders**, Haiku | **$0.06**, all right | $1.12, all right | **Yes**, about 18 times |
 | **The same long job, Opus in charge** | **$0.24**, all right (Opus hands it to Haiku once) | $0.57, one order wrong (Opus alone) | **Yes**, less than half |
 | **Browser tasks, Opus does the clicking**, per 1,000 | **$18.68** | $42.80, from plain screenshots | **Yes**, less than half |
-| **Four big creative jobs**, Opus hands over many small steps | $3.73, all checks passed | $3.25, all checks passed | **No**, 15% more |
+| **Four big creative jobs**, Opus hands over many small steps | $2.73 and $4.72 in two runs, all checks passed | $3.25 on average, all checks passed | **No**, about 15% more |
 | **Opus directs a slow local model** | $3.22 for one of those jobs | $3.25 for all four | **No** |
 
 **Read this before you quote a number:**
@@ -281,8 +286,8 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 - **Part of the gap is start-up text** of Claude Code, the program that ran the AI alone. Without it, we estimate that the three Haiku rows save about 2.5, 5 and 6 times, and that Opus in charge still pays about a quarter of Opus alone.
 - **Most rows are one run each.** Trust the big gaps, not the cents. What the app itself sent is counted, what an AI used around it or alone is billed tokens, all at list price. The per 1,000 row is counted on both sides.
 - **The one website miss is a login.** Falling Fast never types your passwords.
-- **It asks before each Book, Send, Pay and Delete.** In the long job that was 79 questions. The test said yes to all of them.
-- **A task stops after 10 turns** unless you raise the limit, as we did for the long job.
+- **The long job ran under old rules.** It asked 79 times, once at nearly every Book, and we had raised the limit of 10 turns by hand. Since then one yes covers a Book button until the job is done, and a job goes on by itself while it gets somewhere. Send, Pay and Delete still ask every time.
+- **The stand-in could remember.** One helper played Haiku for a whole job, so it could recall earlier steps that the app does not send again. A real model cannot, and the app now keeps a list of finished items for it.
 
 **How it saves**
 
@@ -299,15 +304,15 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 | Paintings and other art | The strong model draws by itself through Falling Fast. Those pictures got the best marks, 9 out of 10 |
 | Free, and simple | A local model. Check its work |
 
-**Is it faster?** No, about the same:
+**Is it faster?** No. About the same as the small model alone, and slower than a big one on the long job. What you gain is that it works behind your own window:
 
-| Job | Haiku inside Falling Fast | Haiku alone |
-|---|---|---|
-| 21 website tasks | 2 min 32 s | 3 min 4 s |
-| 20 app tasks | 12 min 46 s | 11 min 49 s |
-| 60 orders | about 10 min | about 8 min |
+| Job | Haiku inside Falling Fast | Haiku alone | Opus alone |
+|---|---|---|---|
+| 21 website tasks | 2 min 32 s | 3 min 4 s | |
+| 20 app tasks | 12 min 46 s | 11 min 49 s | |
+| 60 orders | about 10 min | about 8 min | **about 4 min**, one order wrong |
 
-**A free local model is not there yet.** On 4 processor cores without a graphics card it got 19 of 21 website tasks (about 62 minutes) and 10 of 20 app tasks (about 117 minutes), and it often said that a miss was done. A bigger one on a better computer may do more. We have not measured that.
+**A free local model is not there yet.** On 4 processor cores without a graphics card it got 19 of 21 website tasks with a strong model giving it one clear step at a time (about 62 minutes), but 12 of 21 of our browser tasks by itself. In apps it got 10 of 20 (about 117 minutes). It often said that a miss was done. A bigger one on a better computer may do more. We have not measured that.
 
 ![Six paintings of a house by a lake at sunset, with their marks. The best two were drawn stroke by stroke through Falling Fast.](assets/falling-fast-paintings.png)
 
@@ -319,13 +324,11 @@ Every request shows what it used: model calls, tokens, screenshots, time, and th
 
 What keeps it low:
 - **Set a daily limit** in Settings. At the limit a task pauses and asks before it spends more. It counts only the costs your provider reports.
-- **Claude models read the standing instructions from the cache**, and skip the hidden thinking step where the model allows it.
-- **Waiting is free.** For a download, a build or a slow page, the model says what to wait for once. Falling Fast watches for it by itself, up to ten minutes, with no model calls in between.
-- **Later, or when something happens.** "remind me in 20 minutes to call Ana" and "every weekday at 9 run workflow report" wait without a model. The tray lists them with a cancel button and shows a notification. [How it works](docs/manual.md#later-or-when-something-happens)
-- **A big model can hand the whole task over.** With the skill, Claude Code and others read about 113 tokens for a browser task, where the steps themselves are about 4,983. Over 21 tasks that is 95% less reading for the big model, with the skill and tool list counted in. The small or local model reads the steps instead, and this was measured with a script in its place, so it does not say how often a real one succeeds. [Numbers](BENCHMARKS.md#handing-a-browser-task-over)
-- **Small jobs on copied text cost nothing.** Copy a column and say "add up what I copied". Also: tidy JSON, turn a table into CSV, sort lines, remove duplicates, count words. No model sees the text. [All of them](docs/manual.md#work-on-what-you-copied)
-- **A marked part costs a fraction of the screen.** A box of 420 by 140 pixels is about 180 tokens. The whole screen at 1280 by 800 is 1,334, plus the list of its controls. Both by Anthropic's published rule for pictures.
-- **No repeat checks.** When the screen has not changed since the last "is it done?" check, that answer is used again. In Linux browsers and GTK apps, clicking into or typing one line in an ordinary text field is checked on your computer, without a model. KDE and Windows apps do not say which fields hold one line, so those still ask.
+- **Waiting is free.** For a download or a build, the model says once what to wait for. Falling Fast watches for it, up to ten minutes, with no model calls in between.
+- **So is "later".** "remind me in 20 minutes to call Ana" and "every weekday at 9 run workflow report" wait without a model. [How it works](docs/manual.md#later-or-when-something-happens)
+- **Small jobs on copied text cost nothing.** Copy a column and say "add up what I copied". No model sees the text. [All of them](docs/manual.md#work-on-what-you-copied)
+- **A marked part costs a fraction of the screen.** A box of 420 by 140 pixels is about 180 tokens, the whole screen 1,334, by Anthropic's published rule.
+- **Standing instructions come from the cache** with Claude models, and a check on an unchanged screen is not paid twice.
 
 <p align="center">
   <picture>
@@ -347,81 +350,19 @@ What keeps it low:
 | A request it learned | "find the invoices from April" | 0, or 1 to read out an answer | As above, for each step | 1 if spoken |
 | Everything else | "find the invoice" | 1 or more | Up to 1 for each click, press or typed line | 1 if spoken |
 
-**What repeating a learned request saves**, measured in the browser with a stand-in model that takes 1.2 s per reply (22 December 2026):
+**What we measured**, each with its method and raw numbers:
 
-| Request | Planning calls | Text sent to the model | Time |
-|---|---|---|---|
-| Fill in a form | 3, then **0** | 10,869 characters, then **0** | 5.2 s, then **0.9 s** |
-| Search, then add to the basket | 4, then **0** | 15,247 characters, then **0** | 5.7 s, then **1.0 s** |
-| Change a setting | 4, then **0** | 15,360 characters, then **0** | 5.8 s, then **1.0 s** |
-| Look something up and answer | 3, then **1** | 11,335 characters, then **4,127** | 4.4 s, then **2.0 s** |
-
-All 45 runs ended right, also with other words and when a button was renamed. When the page changed it was 0.7 to 2.5 s slower than starting fresh. [Method and raw numbers](BENCHMARKS.md#requests-it-learned-with-the-model-then-repeated)
-
-**Reading a web page costs less.** With no picture attached, buttons and links that have a name of their own go to the model without their screen position. On five public pages (Wikipedia, Hacker News, MDN, Arch Linux packages, Python docs) that is **10% to 22% fewer tokens** for the page in each turn, counted with one open tokenizer. Other models count a little differently, and the live runs below used this form.
-
-**An app does not need a screenshot every turn.** When a local pointer is set up, an app whose list of buttons and fields says enough goes to the model as text. It still gets the picture when it asks, when something it did changed nothing, and in apps without a good list. On six test screens that is **56% to 89% fewer tokens** in what changes each turn (35% to 45% when the fixed instructions count too), with the picture counted by Anthropic's and OpenAI's published rules. Whether answers stay as good is not measured with a real model yet, so without a local pointer it stays off. [Method and numbers](BENCHMARKS.md#app-turns-without-the-screenshot)
-
-**Pointing on your own computer works without a graphics card.** Dexter-1 found **28 of 29** things on six test screens, with an everyday load beside it. On the graphics built into a new Intel laptop (Core Ultra 7 355) it took **1.5 seconds** when it had to look. On a 4 core processor alone it took about 14. 13 of them took no pointer model at all, because the app's own list named the button. That share depends on how a step is worded: on 14 screens it had never seen, with steps written to be hard, the list answered only 9 of 181 rightly. It also pressed 2 wrong, both fixed since. It costs no tokens. [Every number](BENCHMARKS.md#pointing-with-dexter-1-without-a-graphics-card)
-
-**How quick its hands are.** Seven small games in the style of Human Benchmark, on our own offline pages in a real browser. A script played the model, so this is Falling Fast's own share of each turn, and a real model's thinking comes on top (22 December 2026, 4 core cloud machine):
-
-| Game | Time per turn, PC quiet | Time per turn, PC busy |
-|---|---:|---:|
-| Aim at a target | 227 ms | 294 ms |
-| Type a text | 208 ms | 228 ms |
-| Seen this word before? | 225 ms | 310 ms |
-| Remember the order of squares | 822 ms | 916 ms |
-| Press when it turns green | 865 ms | 897 ms |
-| Press numbers in order | 1,290 ms | 1,747 ms |
-| Remember a number | 1,403 ms | 1,502 ms |
-
-The busy column is the one to expect at home. The slower games include the time the page itself makes you wait. [How to run them](docs/manual.md#reflex-tests)
-
-**Against plain screenshots, with live cloud models.** The same model did the same 21 browser tasks inside Falling Fast and from plain screenshots, judged by code (25 December 2026):
-
-| Model | Way | Tasks passed | Tokens in per task | List price per 1,000 tasks |
-|---|---|---:|---:|---:|
-| Claude Haiku 5.5 | **Falling Fast** | 62 of 63 | **5,022** | **$0.54** |
-| Claude Haiku 5.5 | Screenshots | 60 of 63 | 12,821 | $1.34 |
-| Claude Opus 5.6 | **Falling Fast** | 21 of 21 | **4,316** | **$18.68** |
-| Claude Opus 5.6 | Screenshots | 21 of 21 | 10,249 | $42.80 |
-
-That is **58% to 61% fewer tokens in**, with as many tasks done. A small model inside Falling Fast did nearly everything the big one did, for about a thirty-fifth of the price. Tokens are counted, not billed: live agents played the model, so a bill will differ, and times are not known yet. Haiku first passed 58 of 63. One new line in the app's instructions fixed most of that, so these tasks are no longer new to it. The screenshot loop is our own. [Every run and every turn](BENCHMARKS.md#live-cloud-models-against-plain-screenshots). **Dexter is not part of these numbers:** in the browser the model picks from the page's own list of controls. Voice with a paid model is not measured yet.
-
-**The same tasks with a small model on your own computer.** Qwen3.5-4B, on 4 processor cores without a graphics card, no key, no cost (one run per task, 25 December 2026):
-
-| | Small local model | Claude Haiku 5.5 |
+| What | Result | Not in it |
 |---|---|---|
-| **Tasks passed** | 12 of 21 | 62 of 63 |
-| **Good at** | Forms, settings, a fact on a long page, a dialog in the way | Nearly everything here |
-| **Not good at** | Comparing pages, sorting and filtering, buying in several steps | |
-| **Time per task** | 54 seconds | Not measured |
-| **Price per 1,000 tasks** | Nothing | $0.54 at list price |
-
-So let it do the simple things and name a stronger one under **Settings, Models, When it gets stuck, ask**. That one takes over when the small one gets stuck. It noticed that in 4 of its 9 failures. In the other 5 it stopped as if all was well, so check what it says. A larger local model on a graphics card should do better, which we have not measured. [Every number](BENCHMARKS.md#everyday-browser-tasks)
-
-**A cloud model decides, Dexter clicks.** Seven tasks in desktop windows under Linux, where part of the window is drawn and somebody has to look (25 December 2026):
-
-| Model | Who finds the place to click | Tasks passed | Tokens in per task | List price per 1,000 tasks |
-|---|---|---:|---:|---:|
-| Claude Haiku 5.5 | **Dexter, on this computer** | 28 of 28 | **5,343** | **$0.56** |
-| Claude Haiku 5.5 | The cloud model | 42 of 42 | 7,364 | $0.76 |
-| Claude Opus 5.6 | **Dexter, on this computer** | 7 of 7 | **6,056** | **$25.25** |
-| Claude Opus 5.6 | The cloud model | 7 of 7 | 6,887 | $28.47 |
-
-That is **27% fewer tokens in** for Haiku and 12% for Opus, which played one round each way. With Dexter the cloud model gets the list of controls and a small picture of what Dexter clicked. It asked for the whole screen in 3 of the 35 tasks. It costs time where Dexter is slow: 6.4 seconds a look on this processor, 0.7 on a new Intel laptop's graphics. The windows are ours, with large targets, so both ways got everything right. [Every run and every turn](BENCHMARKS.md#a-cloud-model-decides-dexter-clicks).
-
-**Speed and weight**, measured on a 4 core cloud machine with no graphics card, with stand-in models (21 December 2026):
-
-| What | Result |
-|---|---|
-| Processor use while idle, three assistants open | 0.02% |
-| Screenshots while idle | 0 |
-| Tap to the popover on screen | 10 ms (first tap after a start: 115 ms, the very first one ever: 395 ms) |
-| Memory with three assistants busy | 305 MB drawn by software OpenGL, 95 MB without OpenGL. The brain adds 48 MB |
-
-The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms target. A computer with a real graphics card is not measured yet. The method and every number: [clients/tray/BENCH.md](clients/tray/BENCH.md).
+| [Against plain screenshots](BENCHMARKS.md#live-cloud-models-against-plain-screenshots), 21 browser tasks | **58% to 61% fewer tokens in**, as many tasks done | Our own pages and our own screenshot loop. Counted, not billed |
+| [A request it learned](BENCHMARKS.md#requests-it-learned-with-the-model-then-repeated) | 3 or 4 planning calls, then **0 or 1**. 4.4 to 5.8 s, then **0.9 to 2.0 s** | A stand-in model. A changed page costs 0.7 to 2.5 s more |
+| [Handing a task over](BENCHMARKS.md#handing-a-browser-task-over) | The big model reads **95% less** | A script did the steps, so not how often it succeeds |
+| [Dexter clicks, a cloud model decides](BENCHMARKS.md#a-cloud-model-decides-dexter-clicks) | **27% fewer tokens in** for Haiku, 12% for Opus | Seven tasks in our own windows, with large targets |
+| [Dexter without a graphics card](BENCHMARKS.md#pointing-with-dexter-1-without-a-graphics-card) | Found **28 of 29** things. 1.5 s on new Intel graphics, about 14 s on 4 processor cores | On harder steps the app's own list alone got 9 of 181 right |
+| [Apps as text instead of pictures](BENCHMARKS.md#app-turns-without-the-screenshot) | **56% to 89% fewer tokens** in what changes each turn | Whether answers stay as good. Off without a local pointer |
+| [A small local model](BENCHMARKS.md#everyday-browser-tasks), no graphics card | 12 of 21 tasks, 54 s each, free | It called 5 of its 9 misses done. Name a stronger one for when it gets stuck |
+| [Its own hands](docs/manual.md#reflex-tests), seven small games | 0.2 to 1.7 s a turn on a busy computer | The model's thinking comes on top |
+| [Weight](clients/tray/BENCH.md), three assistants open | 0.02% processor and no screenshots while idle, popover in 10 ms | 305 MB of memory without a graphics card, over our own target of 200 |
 
 ## Safety
 
@@ -437,11 +378,14 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 |---|---|
 | **Dry run** | Plans and shows every step. Clicks nothing |
 | **Guide** | Explains, points and draws on the screen. Never acts |
-| **Background** | Works inside the app you chose, or on a desktop of its own (Linux). Your mouse stays yours |
+| **Background** | Works inside the app you chose, or on a desktop of its own. Your mouse stays yours |
 | **Browser** | Works in tabs of its own in your browser. Your mouse stays yours. Needs the [extension](clients/browser/README.md) |
 | **Drive** | Uses your real mouse and keyboard. **Locked for now** |
 
-- **It asks before what you cannot undo:** sending, deleting, paying, entering passwords, and what is done in your name, like booking or reporting somebody. If you do not answer, that means no.
+- **It asks before what you cannot undo:** sending, deleting, paying, signing in, and what is done in your name, like ordering, booking or reporting somebody. If you do not answer, that means no.
+- **How it knows:** by the names of buttons and the text of dialogs, in 14 languages, plus a safety check by a model if you have one. A button with a misleading name, or a picture without one, can get past that. Keep an eye on what matters.
+- **One yes can cover a job.** For a Book button it counts until the task is done, on that site only. The same form twice asks again.
+- **In your browser a question waits ten minutes,** so you can be away from your desk. On your own screen it waits one.
 - **It does not ask about ordinary work.** In office, text, paint, calculator and file apps, typing, clicking and Return just run. Send, delete, replace and print there still ask. [Which apps](docs/manual.md#apps-where-ordinary-work-does-not-ask).
 - **You can turn that off** in Settings, under Safety. Then it does those things without asking. Quitting an app, closing a window and requests from other AIs still ask.
 - **It refuses commands that can wipe or break your computer.** You can turn that off in the same place. Then it asks first, unless you turned asking off too.
@@ -449,7 +393,7 @@ The 305 MB is over our own 200 MB target, and the 395 ms is over our 150 ms targ
 - **Private** limits it to one app: it sees only that app's windows.
 - **Apps you never want the model to see** (password managers to start with) are painted black in pictures of your screen, on Windows and X11. KDE Plasma 6.6 or later on Wayland leaves them out instead. Other Wayland desktops cannot, and Settings says so. [What it does not cover](docs/manual.md#apps-the-model-never-sees).
 - **Your keys** stay in KWallet, GNOME Keyring or Windows Credential Manager, never in a file.
-- **Password fields** are never read.
+- **Password fields** are never read, and never typed into in the browser.
 - **API keys and card numbers** an app lists in plain text are masked in the text and painted over in the picture. A secret inside a large text area still shows in the picture. [What it cannot find](docs/manual.md#keys-and-card-numbers-in-the-apps-it-does-see)
 
 **What leaves your computer**
@@ -476,7 +420,7 @@ There are many projects like this. These are the closest ones, read in December 
 | **Replays your steps** | Learns them when you say so, and workflows you save | Routines | Not found | Not found | Not found | Learns them by itself |
 | **Assistants at once** | 3 | 1 | 3 | Not found | Not found | Not found |
 | **Usage shown per request** | Yes, voice and text apart | Yes | Not found | Yes | Cost table in its docs | Not found |
-| **Published tests** | Speed, call counts, and [21 browser tasks with two live models and a local one](BENCHMARKS.md#live-cloud-models-against-plain-screenshots) on our own pages, and ten everyday Linux apps | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
+| **Published tests** | Speed, call counts, and [21 browser tasks with two live models and a local one](BENCHMARKS.md#live-cloud-models-against-plain-screenshots) on our own pages, 21 on real websites, and 20 tasks in Linux apps | Speed | One 10 request comparison | 10 and 50 task sets | Speed, with raw data | Click accuracy and speed |
 
 **Also read, for ideas:** [localdive](https://github.com/EschatiaLabs/localdive), [Wingsuit](https://github.com/dalton-hq/wingsuit), [icode-dive](https://github.com/icodehq/icode-dive), [Actilo](https://github.com/HosniBelfeki/actilo), [Chute](https://github.com/RJ-14/chute), [SkydiveKit](https://github.com/weishuyue/SkydiveKit), [plonk](https://github.com/ppmpreetham/plonk), [another Freefall for Linux](https://github.com/colonelpanic8/freefall), [FastWinCUA](https://github.com/Bliggs1984/FastWinCUA), [agent-desktop](https://github.com/vercel-labs/agent-desktop) and [Magic Cursor](https://github.com/its-jani/magic-cursor).
 

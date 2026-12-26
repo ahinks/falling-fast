@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from fallingfast.brain.grammar import planner_grammar
+from fallingfast.brain.progress import Progress
 from fallingfast.decide.fake import FakeDecider
 from fallingfast.providers import _http
 from fallingfast.providers.base import ProviderError, blip_delay, next_step, parse_retry_after, stream_status
@@ -276,3 +277,35 @@ def test_a_refused_picture_is_no_loop():
     exc = ProviderError("HTTP 500 from 127.0.0.1: image input is not supported", status=500)
     result, provider, _, _ = run(exc, exc, exc, max_turns=2)
     assert result.status == "error" and len(provider.calls) == 3
+
+
+def long_job(*replies):
+    """The same planner, eight turns into a job that may go on."""
+    brain, _, backend, _ = _live(
+        "", decider=FakeDecider({"risk": 0, "step_done": 0.99}), max_turns=10, early_done_threshold=None
+    )
+    brain.cfg.job_turns = 40
+    brain.progress = Progress(brain)
+    moves = [f"click {100 + 10 * i} 200\n" for i in range(8)]
+    brain.provider, waits = Planner(*moves, *replies), []
+
+    async def no_wait(s):
+        waits.append(s)
+
+    brain._blip_sleep = no_wait
+    return asyncio.run(brain.run("book the orders")), brain.provider, backend, waits
+
+
+def test_a_long_job_waits_out_a_busy_model():
+    busy = ProviderError("HTTP 529 from x: overloaded", status=529)
+    result, _, _, waits = long_job(busy, busy, busy, 'done "ok"\n')
+    assert result.status == "done" and waits == [1.0, 5.0, 20.0]
+    result, _, _, waits = long_job(*[busy] * 9)
+    assert result.status == "error" and waits == [1.0, 5.0, 20.0, 60.0] and "after 4 retries" in result.error
+
+
+def test_a_long_job_goes_on_when_a_reply_breaks_off():
+    cut = httpx.RemoteProtocolError("peer closed connection", request=REQ)
+    result, provider, backend, _ = long_job(["click 500 500\nclick 640 3", cut], 'done "ok"\n')
+    assert result.status == "done" and _clicks(backend) == 9, "the whole line ran, the half one did not"
+    assert "broke in the middle" in str(provider.calls[-1])

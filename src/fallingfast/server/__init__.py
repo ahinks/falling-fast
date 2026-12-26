@@ -94,7 +94,10 @@ NOT_TAKEN = {
 }
 BROWSER_WAIT_S = 70  # time to open the browser; without its bridge the extension tries each minute
 BROWSER_SAY_S = 3  # that long before asking the user to open it
-OPEN_BROWSER = "Your browser is not connected yet. Open it, and I will start there."
+OPEN_BROWSER = (
+    "Your browser is not connected yet. Open it, and I will start there. "
+    "First time? Add the extension: Settings, Browser, Set up."
+)
 NO_BROWSER = (
     "Your browser did not connect. Is it open, with the Falling Fast extension on? "
     "To add the extension, open Settings, find Browser and press Set up."

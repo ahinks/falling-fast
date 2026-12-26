@@ -80,7 +80,8 @@ port.onMessage.addListener((s) => {
 port.onDisconnect.addListener(() => location.reload());
 setInterval(() => tell("awake"), 10000); // while you look at it, it stays awake
 
-setInterval(() => { if (state?.ask) $("#left").textContent = `${Math.max(0, Math.round((state.ask.until - Date.now()) / 1000))} s`; }, 250);
+const left = (s) => (s > 90 ? `${Math.round(s / 60)} min` : `${s} s`);
+setInterval(() => { if (state?.ask) $("#left").textContent = left(Math.max(0, Math.round((state.ask.until - Date.now()) / 1000))); }, 250);
 
 const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
 function listLearned(l) {

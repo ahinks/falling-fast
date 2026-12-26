@@ -21,7 +21,8 @@ fallingfast_run_task(text="In Firefox, open the Downloads page and clear the lis
 
 - Say the app, the goal and what done looks like. Put exact names and text in quotes.
 - On the screen, one task at a time: there is one screen, so do not give it to several helpers at once.
-- One goal per task. Split long work into tasks that each end in something visible on screen.
+- One goal per task. A long job of the same kind of step (60 bookings, 40 rows) is one goal: hand it over once, whole, with the list or where the list is. It goes on for up to 30 minutes while it gets somewhere, keeps count of what is finished and gives you the results at the end. Each hand-over you make instead costs you a turn over everything you have read.
+- Split work only where the next part depends on something you have to decide.
 - `outcome` null means still running: call `fallingfast_task_status(id=..., wait_s=240)`. Never poll without `wait_s`: each look costs you a turn over everything you have read. In apps that give up on a tool call after a minute, use 50 instead of 240.
 - Do not start a task and turn to a long wait of another kind: after 5 minutes without a turn of yours, many providers charge the whole conversation again in full.
 - Simple commands use no planning model at all: `open Firefox`, `scroll down`, `next tab`, `run workflow <name>`. Send them word for word as the task.
@@ -45,7 +46,7 @@ fallingfast_run_task(text="On example.com, find the cheapest train to Porto on F
 |---|---|
 | `completed` | Continue. Trust `notes`; look at the screen only if the next step depends on something they do not say. `(Check this: ...)` in them marks a value that was on no page the helper read: check that one. |
 | `needs_input` | Take the question in `notes` to the user. Do not answer it for them. |
-| `stopped` | Read `notes`. Fix the cause and hand over a smaller or clearer task once. Failing twice the same way: tell the user. |
+| `stopped` | Read `notes`. If they count finished items, hand over the rest and name the last one done. Otherwise fix the cause and hand over a smaller or clearer task once. Failing twice the same way: tell the user. |
 
 ## Pick the worker
 

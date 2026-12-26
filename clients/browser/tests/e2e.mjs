@@ -411,6 +411,13 @@ const tests = {
     await finished();
     await until("its tab by name", () => panel.evaluate(() => /prices/.test(document.querySelector("#tabs li.current").textContent)));
   },
+  async "opens many pages in a few tabs"() {
+    const pages = ["form", "prices", "yours", "authors", "date", "long", "reports", "draft"];
+    await start([...pages.map((p) => `open "${at(p)}"`), 'done "seen them"']);
+    await finished();
+    const open = ctx.pages().map((p) => p.url()).filter((u) => u.startsWith(at("")));
+    assert.ok(open.length <= 6 && open.includes(at("draft")), open.join(" "));
+  },
   async "never reads or fills a password"() {
     const before = logged().length;
     await start([`open "${at("members")}"`, "press #1\npress tab\ntype \"secret\"", 'say "Please sign in yourself."']);

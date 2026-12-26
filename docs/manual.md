@@ -396,7 +396,23 @@ For the first model, these run in Ollama. The sizes are the downloads; which one
 
 ### How long a request may take
 
-Two minutes with a cloud model, five with a model on this computer, because that one is slower and its time costs nothing. `max_seconds` in your own config file, or `FALLINGFAST_MAX_SECONDS`, sets another limit for both. Time spent waiting for something with `until` does not count.
+A request that gets nowhere ends after ten turns, or after two minutes with a cloud model and five with a model on this computer, because that one is slower and its time costs nothing.
+
+A request that gets somewhere goes on: each time it reaches a screen it has not seen, both limits start again. That is for long jobs in your browser, in an app in the background or with Drive. All together it may take 30 minutes: change that in Settings, or with `long_job_minutes` in your own config file or `FALLINGFAST_LONG_JOB_MINUTES`. 0 turns it off. Your spending limit per task ends it earlier.
+
+`max_turns` and `max_seconds` in your own config file (or `FALLINGFAST_MAX_TURNS`, `FALLINGFAST_MAX_SECONDS`) are final: with one of them set, nothing goes past it. Time spent waiting for something with `until`, or for your answer to a question, does not count.
+
+Three things help a job that long:
+
+- **It keeps a list of what is finished**, so nothing is done twice. You see the count, and what each item gave back, at the end.
+- **If it stops, say "go on".** It takes the job up from that list. The list is kept until you quit Falling Fast or finish the job, and is never written to disk as a list; the task's own note says how far it got.
+- **It waits out a busy model**: up to four more tries over about a minute and a half, and a reply that breaks off is planned again from the screen as it is.
+
+### Questions during a long job
+
+One yes to a **Book** or **Reserve** button counts for that button, on that site, until the task is done. It does not count for a button that names a price, a page that asks something in a box, or the same form sent twice: those ask again. Send, Pay, Delete, Order and every other risky button ask each time.
+
+In your browser and on a desktop of its own, a question waits ten minutes for you. On your own screen it waits one.
 
 ### Decision and speech models
 
@@ -453,6 +469,20 @@ Results go to `runs/task_scores.json` (`--out` to change). To publish one, write
 `scripts/bench_tasks.py --group reflex` plays seven small games on our own pages: aim, reaction, typing, number memory, square order, numbers in order, and seen or new words. Each page keeps its own score, and the run adds how long each turn took and where the time went. With the scripted oracle there is no model time, so what is left is our own overhead: about a quarter of a second for each press on an idle 4 core test machine.
 
 The oracle is told what a game hides, so its scores say nothing about a model. A model that acts in turns can copy the number, because the first look still shows it. It cannot learn the square order, which is shown by colour over time. It cannot finish numbers in order either: once the numbers vanish, a click by position that comes more than 1.5 seconds after the look is refused. That last game can fail for the oracle too on a busy computer.
+
+**How quick its hands are.** Seven small games in the style of Human Benchmark, on our own offline pages in a real browser. A script played the model, so this is Falling Fast's own share of each turn, and a real model's thinking comes on top (22 December 2026, 4 core cloud machine):
+
+| Game | Time per turn, PC quiet | Time per turn, PC busy |
+|---|---:|---:|
+| Aim at a target | 227 ms | 294 ms |
+| Type a text | 208 ms | 228 ms |
+| Seen this word before? | 225 ms | 310 ms |
+| Remember the order of squares | 822 ms | 916 ms |
+| Press when it turns green | 865 ms | 897 ms |
+| Press numbers in order | 1,290 ms | 1,747 ms |
+| Remember a number | 1,403 ms | 1,502 ms |
+
+The busy column is the one to expect at home. The slower games include the time the page itself makes you wait.
 
 ## Command grammar
 

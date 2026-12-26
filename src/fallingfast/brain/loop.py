@@ -25,6 +25,7 @@ from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock
 from .. import draw
 from ..commands import (
+    BRAIN_VERBS,
     GUIDE_VERBS,
     MAX_LABEL_CHARS,
     MAX_STROKE_POINTS,
@@ -70,6 +71,7 @@ from ..point.listed import beside, line_for
 from .added import Added
 from .grammar import planner_grammar
 from .grounded import unseen
+from .items import FROM_TURN, HINT, Items
 from .progress import Progress
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
@@ -218,6 +220,10 @@ def _crop(frame: Frame, box: tuple[int, int, int, int], grow: bool = True) -> Fr
     buf = BytesIO()
     crop.convert("RGB").save(buf, "JPEG", quality=80)
     return Frame(jpeg=buf.getvalue(), width=crop.width, height=crop.height, t=frame.t, label=f"inspect {box}")
+
+
+# Waits before a turn of a long job is planned again after a model blip.
+LONG_WAITS_S = (1.0, 5.0, 20.0, 60.0)
 
 
 @dataclass
@@ -581,6 +587,7 @@ class Brain:
         self.last_point = None  # PointResult of the last `point` line
         self.point_too_slow = False  # it ran out of time in this task
         self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
+        self.items = Items()  # what is finished of a long job; a session may hand one on
         self.progress = Progress(self)
         # Seconds the answers of the user took so far (server/session.py counts them).
         self.waited_for_user: Callable[[], float] = lambda: 0.0
@@ -1465,6 +1472,17 @@ class Brain:
             self._inspected = self._inspected or self.cfg.guide  # guide: it waited to look again
             await until.wait(self, cmd, timing)
             return
+        if cmd.verb == "item":  # kept here, never sent
+            if assessment is not None:
+                assessment.cancel()
+            timing.extra["verdict"] = "allow"
+            timing.dispatched_t = self.clock.now()
+            if again := self.items.add(cmd.args["name"], cmd.args["done"], cmd.args["result"]):
+                self.feedback.append(again)
+            self.print(f"  {self.items.count()}")
+            self._log("item", done=cmd.args["done"], count=len(self.items.seen))
+            self._finish_timing(timing)
+            return
         if "draw_checked" not in timing.extra and self.refuses_draw(cmd, timing, assessment):
             return
         if "stroke_checked" not in timing.extra and self.skips_past_stroke_limit(cmd, timing, assessment):
@@ -2009,13 +2027,13 @@ class Brain:
             held=self.executor.held.describe(),
             confirmed=self.confirmed,
             feedback=self.feedback,
-            tasks_summary=self.tasks.summary(),
+            tasks_summary="" if self.cfg.browser else self.tasks.summary(),  # no `task` lines there
             notes=self.tasks.notes(a.id, limit=40)
             if a and a.status != "done"
             else [],  # notes(None) includes every task
             transcript=self.transcript,
             cursor_px=cursor_px,
-            hints=[*self.hints, *tips],
+            hints=[*self.hints, *tips, *self._item_hints(turn)],
             dry_run=self.cfg.dry_run,
             space=self.space,
             elements=table.lines(self.space, picture=picture) if table and marked is None else None,
@@ -2145,6 +2163,7 @@ class Brain:
                 find=self.cfg.find,
                 own_desktop=self.cfg.own_desktop,
                 blind=blind,
+                items=bool(self._item_hints(turn)),
             )
         stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens, **held)
         line_start: float | None = None
@@ -2201,13 +2220,31 @@ class Brain:
                 context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
                 plan = self._plan(p)
                 assessment = None
-                if p.verb != "until":  # never sent, so never scored (no model call)
+                if p.verb not in BRAIN_VERBS:  # never sent, so never scored (no model call)
                     assessment = asyncio.create_task(self.gate.assess(p, frame, context, **plan))
                     assessments.append(assessment)
                 queue.put_nowait((p, t, assessment, plan))
                 if p.verb == "done":
                     done_queued = True
 
+        broke = False
+
+        async def lines_of(reply):
+            """The reply; in a long job a connection that drops after a line went out ends it there."""
+            nonlocal broke
+            try:
+                async for part in reply:
+                    yield part
+            except Exception as exc:
+                if not (n_cmds and self._is_long(turn) and blip_delay(exc) is not None):
+                    raise
+                broke = True
+                self._log("reply_broke", turn=turn, error=error_text(exc, limit=500))
+            finally:
+                if (close := getattr(reply, "aclose", None)) is not None:
+                    await close()
+
+        stream = lines_of(stream)
         guard = StreamGuard()
         try:
             async for raw_chunk in stream:
@@ -2239,7 +2276,14 @@ class Brain:
                 else:
                     parser.feed(chunk)
             else:
-                if guard.missing:
+                if broke:
+                    parser.buffer = ""  # half a line is not what the model meant
+                    self.print("reply broke off: the lines that arrived ran, the next turn looks again")
+                    self.feedback.append(
+                        "The connection broke in the middle of your reply; the lines that had arrived ran. "
+                        "Look at the screen before you do anything again."
+                    )
+                elif guard.missing:
                     # A gap that was never filled: the lines after it never run.
                     self.print(f"reply incomplete: {guard.missing} chunk(s) arrived after a gap that never filled")
                     self._log("stream_gap", turn=turn, waiting=guard.missing)
@@ -2664,6 +2708,20 @@ class Brain:
         self._early_answer = (answers[0].probability, changes)
         return answers[0].probability
 
+    def _is_long(self, turn: int) -> bool:
+        return self.progress.long and turn > FROM_TURN
+
+    def _item_hints(self, turn: int) -> list[str]:
+        """The list of a long job, and how to keep one, once a task gets long."""
+        if not self.progress.long or (turn < FROM_TURN and not self.items):
+            return []
+        return [said for said in (self.items.for_model(), HINT) if said]
+
+    def _items_said(self) -> str:
+        if not self.items:
+            return ""
+        return f"\nReported so far: {self.items.count()}. The screen shows only the last of them."
+
     def _judged_by(self, frame: Frame) -> list[Frame]:
         """The picture a step_done question needs: none when a web page's own
         text, which goes along (_app_state), says enough."""
@@ -2689,7 +2747,8 @@ class Brain:
         if not self._read:
             return []
         said = "\n".join([summary, *self.said[self._said_wrong :]])
-        return unseen(said, [self.task, *self.transcript, *self.hints, *self._read])
+        given = [r for _, r in self.items.seen.values()]
+        return unseen(said, [self.task, *self.transcript, *self.hints, *given, *self._read])
 
     def _still_answered(self) -> float | None:
         """The early step_done answer, when it already covers this `done`: it
@@ -2720,7 +2779,7 @@ class Brain:
             return None
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
+            text=f"Task: {self.task}\nExpected effect: {summary}" + self._items_said() + await self._app_state(frame),
             images=self._judged_by(frame),
         )
         if not answers or answers[0].probability is None:
@@ -2821,7 +2880,7 @@ class Brain:
         """Plan and act until `result` says how it ended; returns the last turn's number."""
         self.progress.begin(turn)
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
-        blip_retried = False  # this turn was already planned again after a model blip
+        blip_retried = 0  # times this turn was already planned again after a model blip
         while self._goes_on(turn, start):
             if self.killswitch.stopped:
                 result.status = "stopped"
@@ -2930,14 +2989,20 @@ class Brain:
                         turn -= 1
                         continue
                 wait = blip_delay(exc) if self._model_failed else None
-                if wait is not None and not blip_retried and self._turn_commands == 0 and not self.killswitch.stopped:
+                if wait is not None and blip_retried and blip_retried < len(LONG_WAITS_S) and self._is_long(turn):
+                    # Twenty minutes in, a minute of waiting is cheap.
+                    asked = getattr(exc, "retry_after", None) or 0
+                    wait = max(LONG_WAITS_S[blip_retried], min(LONG_WAITS_S[-1], asked))
+                elif blip_retried:
+                    wait = None
+                if wait is not None and self._turn_commands == 0 and not self.killswitch.stopped:
                     # A model blip (busy, a 5xx, a timeout, a dropped stream)
                     # before any line of this turn went to the dispatcher:
                     # nothing ran, so planning the turn once more is safe.
-                    # Once per turn; a second failure ends the run below.
-                    blip_retried = True
+                    # Once per turn, a few times in a long job; the next failure ends the run below.
+                    blip_retried += 1
                     self.print(
-                        f"model call failed ({error_text(exc, limit=200)}); trying this turn once more in {wait:g} s"
+                        f"model call failed ({error_text(exc, limit=200)}); trying this turn again in {wait:g} s"
                     )
                     self._log("turn_retry", turn=turn, error=error_text(exc, limit=500), wait_s=wait)
                     await self._blip_sleep(wait)
@@ -2952,7 +3017,11 @@ class Brain:
                     continue
                 result.status, result.error = "error", error_text(exc)
                 if self._model_failed and (step := next_step(exc)):
-                    tried = " after one retry" if blip_retried else ""
+                    tried = (
+                        f" after {'one retry' if blip_retried == 1 else f'{blip_retried} retries'}"
+                        if blip_retried
+                        else ""
+                    )
                     result.error = f"{step} (the model call failed{tried}: {error_text(exc, limit=200)})"
                 if unreadable and reread:
                     result.error = (
@@ -2965,7 +3034,7 @@ class Brain:
                     self.extra_images = images_before + self.extra_images
                     result.failed_model = str(getattr(self.provider, "name", "") or "the model")[:80]
                 break
-            reread = blip_retried = False
+            reread, blip_retried = False, 0
             result.commands += n
             if self.killswitch.stopped:  # also when a line stopped it after the stream ended
                 result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
