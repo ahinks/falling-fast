@@ -1966,7 +1966,8 @@ def cmd_serve(args):
         asyncio.run(serve(args.host, args.port, cfg))
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).
-        if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):
+        # Not None: an error without a number is another one, see below.
+        if exc.errno is not None and exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):
             check = f"netstat -ano | findstr :{args.port}" if sys.platform == "win32" else f"lsof -i :{args.port}"
             print(
                 f"error: port {args.port} is already in use. Another brain may be running "
@@ -1976,6 +1977,13 @@ def cmd_serve(args):
             return 2
         if isinstance(exc, socket.gaierror):
             print(f"error: cannot listen on {args.host}:{args.port}: {exc.strerror or exc}", file=sys.stderr)
+            return 2
+        if "AF_UNIX path too long" in str(exc):
+            print(
+                f"error: the path of your home folder is too long for {Path.home() / '.fallingfast'}: the brain opens "
+                "a socket there, and the system allows about 100 characters. Set HOME to a shorter path.",
+                file=sys.stderr,
+            )
             return 2
         raise
     except KeyboardInterrupt:

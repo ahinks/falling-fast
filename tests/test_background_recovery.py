@@ -520,3 +520,50 @@ def test_what_was_written_before_a_dialog_opened_does_not_go_into_it(monkeypatch
     asyncio.run(run())
     assert ran == ["press escape", 'type "12"', "press ctrl+s", 'type "a.ods"']
     assert "A dialog opened while you wrote your reply, so none of its lines ran" in told[1]
+
+
+def test_a_dialog_that_opens_by_itself_in_the_middle_of_a_reply_stops_the_rest(monkeypatch):
+    """The welcome box came after the first cell was typed; fifteen more lines
+    went into it. Typing and Tab open no dialog, so it was not asked for."""
+    as_brain_host(monkeypatch, "linux")
+    cell = dict(n=1, role="field", value="A1", x=1, y=1, w=20, h=10)
+    box = dict(n=1, role="button", title="Next", layer="dialog", dialog="Welcome", x=50, y=50, w=20, h=10)
+
+    def listed(name, *elements):
+        return dict(table=name, frame_seq=17, frame=[128, 96], elements=[dict(e) for e in elements])
+
+    told = []
+    opened = asyncio.Event()
+
+    class Slow(FakeProvider):
+        async def stream(self, messages, *a, **kw):
+            told.append(messages[-1].content)
+            if len(told) > 1:
+                yield 'press escape\ndone "ok"\n'
+                return
+            yield 'type "Item"\npress tab\n'
+            await opened.wait()
+            yield 'type "Price"\npress return\n'
+
+    monkeypatch.setattr("fallingfast.server.session.get_provider", lambda *_: Slow())
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    ran = []
+
+    async def run():
+        async with client("background", platform="linux", capabilities=["own_desktop", "ax.elements"]) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "ax.elements", **listed("t1", cell))
+            await send(ws, "input.text.append", text="make a table")
+            for _ in range(3):
+                c = (await until(ws, "computer.commands"))["cmds"][0]
+                ran.append(c["line"])
+                await ack(ws, c)
+                if c["line"] == "press tab":
+                    await send(ws, "ax.elements", **listed("t2", box, dict(cell, n=2)))
+                    while s.elements.latest.table != "t2":
+                        await asyncio.sleep(0.01)
+                    opened.set()
+
+    asyncio.run(run())
+    assert ran == ['type "Item"', "press tab", "press escape"]
+    assert "the rest of its lines did not run" in told[1]

@@ -376,6 +376,19 @@ def test_serve_explains_a_busy_port_on_any_platform(monkeypatch, capsys):
     assert "port 8799 is already in use" in capsys.readouterr().err
 
 
+def test_serve_does_not_blame_the_port_for_a_home_folder_with_a_long_path(monkeypatch, capsys):
+
+    import fallingfast.server as server
+
+    async def busy(*args, **kwargs):
+        raise OSError("AF_UNIX path too long")
+
+    monkeypatch.setattr(server, "serve", busy)
+    assert main(["serve", "--port", "8799", "--provider", "fake:demo"]) == 2
+    said = capsys.readouterr().err
+    assert "home folder is too long" in said and "already in use" not in said
+
+
 def test_cli_refuses_live_with_scripted_model(capsys):
     assert main(["run", "--live", "--yes-live", "--provider", "fake:demo", "--text", "hi", "--no-tap"]) == 2
     assert "dry-run only" in capsys.readouterr().out
