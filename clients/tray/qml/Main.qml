@@ -25,6 +25,8 @@ Window {
     // Some assistant is acting: Esc twice is watched, and the popover hides
     // (when the companion floats).
     readonly property bool acting: overlayView.acting || false
+    // A question's pill ran out: it waits in the popover.
+    readonly property bool asking: (overlayView.pills || []).some(p => p.waiting)
 
     // A toggle (tray icon, a tap of the push to talk key). The tray click
     // that first took the focus from an open popover closes it, so it does
@@ -53,6 +55,7 @@ Window {
         desktop.popoverHidden(true);
     }
     onVisibleChanged: {
+        backend.popoverShown(visible);
         if (visible)
             applyBlur();
         else
@@ -145,6 +148,7 @@ Window {
         primaryName: () => host.primaryScreen()
         assistiveCheck: () => host.accessibilityActive()
         onAnswered: (aid, confirmId, approved) => backend.answer(aid, confirmId, approved)
+        onPillRanOut: (aid, confirmId) => backend.pillRanOut(aid, confirmId)
         onWindowCreated: (window, kind) => host.prepare(window, kind)
         onPillPlaced: (window, x, y) => host.place(window, x, y)
         onPillFocusRequested: (window, token) => host.focus(window, token)
@@ -241,6 +245,7 @@ Window {
         assistiveCheck: () => host.accessibilityActive()
         activity: JSON.parse(backend.activity || "[]")
         onActivityCleared: backend.clearActivity()
+        onActivityCopied: id => backend.copyActivity(id)
         scheduled: JSON.parse(backend.scheduled || "[]")
         onScheduledCancelled: id => backend.cancelScheduled(id)
         canMark: backend.seesScreen && overlay.available
@@ -267,6 +272,7 @@ Window {
         onTalkPressed: desktop.talkPressed()
         onTalkReleased: desktop.talkReleased()
         onPillAnswered: (aid, confirmId, approved) => backend.answer(aid, confirmId, approved)
+        onPillRanOut: (aid, confirmId) => backend.pillRanOut(aid, confirmId)
         onPillApproved: aid => backend.approve(aid)
         onPillCancelled: aid => backend.cancel(aid)
         onDismissed: popoverWindow.hide()
@@ -379,6 +385,7 @@ Window {
                 onLinkRequested: url => Qt.openUrlExternally(url)
                 onSkillRequested: backend.addSkill()
                 onBrowserSetupRequested: backend.browserSetup()
+                onBrowserLookRequested: backend.lookForBrowser()
                 onSetupCheckRequested: backend.checkSetup()
                 onCloseRequested: settingsWindow.hide()
                 onMoveRequested: settingsWindow.startSystemMove()
@@ -455,8 +462,11 @@ Window {
         visible: available
         // Resolved here: this type looks a relative path up nowhere, says
         // nothing, and leaves an empty place in the tray.
-        icon.source: Qt.resolvedUrl(backend.listening ? "icons/tray-listening.svg" : "icons/tray.svg")
-        tooltip: "Falling Fast"
+        icon.source: Qt.resolvedUrl(backend.listening ? "icons/tray-listening.svg" : popoverWindow.asking ? "icons/tray-asking.svg" : "icons/tray.svg")
+        tooltip: popoverWindow.asking ? "Falling Fast waits for your answer" : "Falling Fast"
+        // A click on a notification.
+        onMessageClicked: if (!popoverWindow.visible)
+            popoverWindow.open("")
         onActivated: reason => {
             if (reason === Platform.SystemTrayIcon.Trigger)
                 popoverWindow.toggle("");

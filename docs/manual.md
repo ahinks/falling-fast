@@ -80,6 +80,8 @@ The engine is [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with its 3.3M
 
 In the tray, open **Settings**, find **Browser** and press **Set up**. Without the tray app, `fallingfast browser install` does the same: it tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast, and shows the folder to add in each browser: [clients/browser](../clients/browser/README.md). `fallingfast browser remove` undoes it.
 
+Settings lists the browsers it found on your computer, and **Show the other browsers** lists the rest. While the steps are open it looks every few seconds and says **Connected** once the extension is there.
+
 ## A desktop of its own
 
 In the tray, pick **Background** and turn on **Own desktop**. The assistant then opens apps on a separate desktop that you do not see. Your pointer, your focus and your windows are not touched, and nothing of your screen is captured. The popover shows a small live picture of it; click the picture for a large one.
@@ -251,6 +253,17 @@ Copy something, open Falling Fast and say or type one of these. It happens on yo
 - On Wayland an app can read the clipboard only while its window is in use, so ask with the Falling Fast window open.
 - `1,234` is read as one thousand two hundred thirty four, and `1.234` as a little over one.
 - In Dry-run it does not run, and while a task works the words go to that task.
+
+## While you do something else
+
+The tray keeps what you missed until you have seen it.
+
+- **A question waits for you.** It floats for the seconds set under **Safety**. If you do not answer and the task can wait, it moves to the popover with **Approve** and **Cancel**, and the tray icon gets an orange mark. Nothing runs until you approve. After at most 10 minutes the task gives up on it, and that is never a yes. When a task cannot wait, no answer in time means No, as before.
+- **A notification** tells you when a question waits, when a task is done and when it failed, unless the popover is open. A click on it opens the popover where your desktop supports that. A task you stopped yourself and a quick command say nothing. Turn them off with **Tell me when a task ends or needs me** in Settings.
+- **Activity keeps the result.** Each request says Done, Failed or Stopped, with the answer or the reason (up to 2,000 characters) and a **Copy** button. It stays in memory only: **Clear** and quitting discard it.
+- **An extra assistant's card stays** until you opened the popover after it ended. Then it closes after 5 seconds.
+- **Longest a job may run**, in Settings next to the daily limit, is 30 minutes unless you change it. A job goes on past 2 minutes only while it gets somewhere. With 0, every job ends after 2 minutes or 10 turns.
+- **The last mode comes back** when you start Falling Fast again. Drive never does: it starts as Dry run.
 
 ## Keep an answer
 

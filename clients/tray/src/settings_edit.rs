@@ -232,7 +232,7 @@ impl SettingsController {
                 "hermes_link": mcp_server::hermes_link(&self.fallingfast),
                 "skill": skill::state(skill::claude_folder().as_deref()),
             },
-            "browser": self.browser.view(),
+            "browser": self.browser.view(self.setup.browsers()),
             "setup": self.setup_view(s),
             "hidden_apps": s.hidden_apps,
             "speak_replies": s.speak_replies,
@@ -241,11 +241,13 @@ impl SettingsController {
             "codex_fast": s.codex_fast,
             "offline_check": s.offline_check,
             "daily_cap_usd": s.daily_cap(),
+            "long_job_minutes": s.long_job(),
             "ptt_key": s.ptt_key,
             "look": serde_json::to_value(s.look).unwrap_or(Value::Null),
             "confirm_countdown_s": s.confirm_countdown(),
             "start_at_login": s.start_at_login,
             "shake_to_open": s.shake_to_open,
+            "tell_me": s.tell_me,
             "drive_consent": s.drive_consent,
             "drive_platform": drive_platform,
             "banner": self.banner(s),
@@ -412,6 +414,7 @@ impl SettingsController {
             "speak_replies" => s.speak_replies = on(),
             "wake_phrase" => s.wake_phrase = on(),
             "shake_to_open" => s.shake_to_open = on(),
+            "tell_me" => s.tell_me = on(),
             "confirmations" => s.confirmations = on(),
             "hard_blocks" => s.hard_blocks = on(),
             "codex_fast" => s.codex_fast = on(),
@@ -424,6 +427,12 @@ impl SettingsController {
                     return Err("Enter an amount in dollars, like 2 or 0.50.".into());
                 }
                 s.daily_cap_usd = usd;
+            }
+            "long_job_minutes" => {
+                let asked = value.trim().parse().ok();
+                s.long_job_minutes = asked
+                    .filter(|m| (0..=settings::LONG_JOB_MAX_MINUTES).contains(m))
+                    .ok_or("Enter whole minutes, from 0 to 1440.")?;
             }
             "start_at_login" => {
                 s.start_at_login = on();
@@ -678,6 +687,15 @@ impl SettingsController {
         self.setup.begin(&self.fallingfast, settings::spec(s), ask_model)
     }
 
+    /// Whether a browser is connected yet, for the thread that looks.
+    pub fn look_job(&mut self, s: &Settings) -> Option<setup_check::Job> {
+        self.setup.look(&self.fallingfast, settings::spec(s))
+    }
+
+    pub fn looked(&mut self, outcome: setup_check::Outcome) {
+        self.setup.looked(outcome);
+    }
+
     pub fn setup_done(&mut self, outcome: setup_check::Outcome) {
         self.setup.done(outcome);
     }
@@ -880,6 +898,7 @@ pub fn brain_differs(a: &Settings, b: &Settings) -> bool {
         || a.codex_fast != b.codex_fast
         || a.offline_check != b.offline_check
         || a.daily_cap() != b.daily_cap()
+        || a.long_job() != b.long_job()
 }
 
 /// Brain changes wait for the assistants: restarting under a running task
@@ -1235,6 +1254,16 @@ mod tests {
             assert!(c.apply(&mut s, "daily_cap_usd", bad).is_err(), "{bad}");
         }
         assert_eq!(s.daily_cap_usd, 1.25, "a refused edit changes nothing");
+
+        assert_eq!(c.view(&s, true)["long_job_minutes"], json!(30));
+        for (typed, want) in [("0", 0), (" 90 ", 90), ("1440", 1440)] {
+            c.apply(&mut s, "long_job_minutes", typed).unwrap();
+            assert_eq!(s.long_job_minutes, want, "{typed}");
+        }
+        for bad in ["", "-1", "1441", "2.5", "an hour"] {
+            assert!(c.apply(&mut s, "long_job_minutes", bad).is_err(), "{bad}");
+        }
+        assert_eq!(s.long_job_minutes, 1440);
     }
 
     #[test]
@@ -1253,6 +1282,8 @@ mod tests {
         assert!(with(&|s| s.codex_fast = true));
         assert!(with(&|s| s.offline_check = true));
         assert!(with(&|s| s.daily_cap_usd = 2.0));
+        assert!(with(&|s| s.long_job_minutes = 5));
+        assert!(!with(&|s| s.last_mode = "guide".into()));
         assert!(with(&|s| s.provider = "OpenAI".into()));
         assert!(with(&|s| s.model = "gpt-6-luna".into()));
         assert!(with(&|s| s.pointer = PointerMode::Off));

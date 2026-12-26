@@ -349,7 +349,7 @@ impl Tray {
             seen.push(e.clone());
             matches!(e, AssistantEvent::Finished { .. })
         });
-        let AssistantEvent::Finished { failed } = end.event else {
+        let AssistantEvent::Finished { failed, .. } = end.event else {
             unreachable!()
         };
         (failed, seen)
@@ -1141,7 +1141,10 @@ fn stale_events_after_a_stop_or_a_reused_id_change_nothing() {
     // Events the thread sent before it saw the stop arrive after it.
     let old = Event {
         generation: first.generation(),
-        event: AssistantEvent::Finished { failed: false },
+        event: AssistantEvent::Finished {
+            failed: false,
+            task: None,
+        },
     };
     first.stop(&mut tray.coordinator, &tray.lease, now());
     // The next request runs; the old task's late "done" must not end it.
@@ -1158,7 +1161,10 @@ fn stale_events_after_a_stop_or_a_reused_id_change_nothing() {
     // SECOND closes; a new assistant takes its id. The old one's events are not the new one's.
     let old_second = Event {
         generation: second.generation(),
-        event: AssistantEvent::Finished { failed: false },
+        event: AssistantEvent::Finished {
+            failed: false,
+            task: None,
+        },
     };
     second.close(&tray.lease);
     let (source, _) = TestCapture::source(None);

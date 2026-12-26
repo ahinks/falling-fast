@@ -179,6 +179,12 @@ Item {
     }
 
     SignalSpy {
+        id: browserLooked
+        target: window
+        signalName: "browserLookRequested"
+    }
+
+    SignalSpy {
         id: browserAsked
         target: window
         signalName: "browserSetupRequested"
@@ -496,6 +502,29 @@ Item {
             verify(child("offlineCheckNote").text.indexOf("no screenshot") >= 0);
         }
 
+        function test_the_longest_job_is_set_in_minutes() {
+            const view = root.sample();
+            view.long_job_minutes = 30;
+            show(view);
+            compare(child("longJob").value, "30");
+            verify(child("longJobNote").text.indexOf("only while it gets somewhere") > 0);
+            child("longJob").committed("0");
+            compare(changed.signalArguments[0][0], "long_job_minutes");
+            compare(changed.signalArguments[0][1], "0");
+            view.long_job_minutes = 0;
+            show(view);
+            compare(child("longJob").value, "0");
+            verify(child("longJobNote").text.indexOf("10 turns") > 0);
+        }
+
+        function test_being_told_is_on_until_turned_off() {
+            show(root.sample());
+            verify(child("tellMe").checked, "on by default");
+            child("tellMe").toggled(false);
+            compare(changed.signalArguments[0][0], "tell_me");
+            compare(changed.signalArguments[0][1], "false");
+        }
+
         function test_the_daily_limit_is_empty_until_set_and_says_what_it_counts() {
             show(root.sample());
             compare(child("dailyCap").value, "");
@@ -682,6 +711,45 @@ Item {
             const before = copied.count;
             child("copyPage-Edge").clicked();
             compare(copied.signalArguments[before][0], "page:Edge");
+        }
+
+        function test_only_installed_browsers_show_and_it_says_when_one_connects() {
+            const step = (name, installed) => ({
+                        browser: name,
+                        page: "about:x",
+                        press: "press it",
+                        pick: "/data",
+                        open: "file:///data",
+                        installed: installed
+                    });
+            const view = root.sample();
+            verify(!child("browserConnected").visible, "no steps, no word");
+            verify(!child("browserLook").running);
+            const before = browserLooked.count;
+            view.browser = {
+                working: false,
+                error: "",
+                connected: 0,
+                steps: [step("Chrome", false), step("Edge", true)]
+            };
+            show(view);
+            tryVerify(() => browserLooked.count > before, 2000, "it looks at once");
+            compare(child("browserLook").interval, 4000);
+            verify(child("browserConnected").text.indexOf("Not connected yet") === 0);
+            verify(findChild(window, "browserStep-Edge") !== null);
+            verify(findChild(window, "browserStep-Chrome") === null);
+            child("otherBrowsers").clicked();
+            verify(findChild(window, "browserStep-Chrome") !== null);
+            child("otherBrowsers").clicked();
+            view.browser.connected = 1;
+            show(view);
+            compare(child("browserConnected").text, "Connected.");
+            verify(child("browserLook").interval > 4000, "nothing left to hurry for");
+            // None found: every one is offered, with nothing more to show.
+            view.browser.steps = [step("Chrome", false), step("Edge", false)];
+            show(view);
+            verify(findChild(window, "browserStep-Chrome") !== null);
+            verify(!child("otherBrowsers").visible);
         }
 
         function test_a_busy_port_shows_its_copy_with_the_switch_off() {

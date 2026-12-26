@@ -28,14 +28,15 @@ class Browser:
     name: str
     linux: str  # its profile folder, under the home folder
     windows: str  # its registry key, under HKEY_CURRENT_USER
+    menu: str  # how its entry in Windows' list of browsers starts
     firefox: bool = False
 
 
 BROWSERS = (
-    Browser("Chrome", ".config/google-chrome", r"Software\Google\Chrome"),
-    Browser("Edge", ".config/microsoft-edge", r"Software\Microsoft\Edge"),
-    Browser("Chromium", ".config/chromium", r"Software\Chromium"),
-    Browser("Firefox", ".mozilla", r"Software\Mozilla", firefox=True),
+    Browser("Chrome", ".config/google-chrome", r"Software\Google\Chrome", "Google Chrome"),
+    Browser("Edge", ".config/microsoft-edge", r"Software\Microsoft\Edge", "Microsoft Edge"),
+    Browser("Chromium", ".config/chromium", r"Software\Chromium", "Chromium"),
+    Browser("Firefox", ".mozilla", r"Software\Mozilla", "Firefox", firefox=True),
 )
 
 
@@ -68,6 +69,29 @@ def _used(browser: Browser) -> bool:
         return True
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return browser.firefox and (config / "mozilla").is_dir()
+
+
+def _start_menu() -> list[str]:
+    """Windows' list of installed browsers, for this account and for everyone."""
+    import winreg
+
+    names = []
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(root, r"Software\Clients\StartMenuInternet") as key:
+                names += [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]
+        except OSError:
+            continue  # none listed there
+    return names
+
+
+def installed() -> list[str]:
+    """The browsers found on this computer. On Windows the bridge is registered
+    for the others too: one that keeps itself off the list still finds it."""
+    if sys.platform == "win32":
+        listed = _start_menu()
+        return [b.name for b in BROWSERS if any(name.startswith(b.menu) for name in listed)]
+    return [b.name for b in BROWSERS if _used(b)]
 
 
 def launcher() -> tuple[str, str]:
@@ -156,9 +180,9 @@ def remove() -> list[str]:
     return done
 
 
-def steps(names: list[str]) -> list[dict[str, str]]:
+def steps(names: list[str]) -> list[dict]:
     """The step only the person can do in each browser, with the folder it needs."""
-    made = unpack(folder() / "extension")
+    made, found = unpack(folder() / "extension"), installed()
     out = []
     for b in BROWSERS:
         if b.name not in names:
@@ -171,7 +195,8 @@ def steps(names: list[str]) -> list[dict[str, str]]:
             press, pick = "turn on Developer mode, press Load unpacked", made["chrome"]
         # `open`: the folder to look at, for a file manager.
         shown = (pick.parent if pick.is_file() else pick).as_uri()
-        out.append({"browser": b.name, "page": page, "press": press, "pick": str(pick), "open": shown})
+        step = {"browser": b.name, "page": page, "press": press, "pick": str(pick), "open": shown}
+        out.append({**step, "installed": b.name in found})
     return out
 
 
@@ -196,6 +221,7 @@ def main(action: str, as_json: bool = False) -> int:
     if not names:
         print("no Chrome, Edge, Chromium or Firefox profile found: start the browser once, then run this again")
         return 1
+    names = [n for n in names if n in installed()] or names
     print(f"ready for {', '.join(names)}. Now add the extension, once in each browser you want:")
     print("\n".join(how_to_add(names)))
     print("After an update of Falling Fast: run this again, then press Reload on that page.")

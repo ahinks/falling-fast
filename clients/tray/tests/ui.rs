@@ -47,6 +47,8 @@ const APP: TargetBinding = TargetBinding {
 /// done at the next frame (`drawclear`: then sends `clear` with no frame at
 /// the next frame, and is done at the one after), `confirm` asks before "Delete 12 files" (7 s).
 /// `elsewhere` asks the same, and is answered in the browser soon after.
+/// `await` asks a question that waits (600 s); `await and close` gives up on
+/// it after a second.
 /// Records each session's messages.
 struct Brain {
     url: String,
@@ -246,6 +248,16 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                     } else if title.starts_with("confirm") {
                         let ask = json!({"confirm_id": "k1", "summary": "Delete 12 files", "countdown_s": 7.0});
                         send(&mut ws, "confirm.request", ask)
+                    } else if title.starts_with("await") {
+                        let ask = json!({"confirm_id": format!("w{task}"), "summary": "Send the mail",
+                                         "countdown_s": 600.0, "waits": true});
+                        send(&mut ws, "confirm.request", ask).and_then(|()| {
+                            if !title.ends_with("close") {
+                                return Ok(());
+                            }
+                            thread::sleep(Duration::from_secs(1));
+                            send(&mut ws, "confirm.closed", json!({"confirm_id": format!("w{task}")}))
+                        })
                     } else if title.starts_with("elsewhere") {
                         let ask = json!({"confirm_id": "k2", "summary": "Delete 12 files", "countdown_s": 7.0});
                         send(&mut ws, "confirm.request", ask).and_then(|()| {
@@ -287,6 +299,15 @@ fn serve(stream: TcpStream, log: Arc<Mutex<Vec<Vec<Value>>>>) {
                                  "steps": ["Press \"A\""], "uses": 0, "used": 1.0, "saved_tokens": 0});
                 let list = json!({"on": true, "auto": false, "learned": [one]});
                 send(&mut ws, "learned.list", list)
+            }
+            Some("confirm.reply") if event["data"]["confirm_id"] != "k2" => {
+                let state = if event["data"]["approved"] == true {
+                    "done"
+                } else {
+                    "stopped"
+                };
+                let end = json!({"task_id": task, "state": state, "title": ""});
+                send(&mut ws, "task.updated", end)
             }
             Some("computer.input.nack") => {
                 let stopped = json!({"task_id": task, "state": "stopped", "title": ""});
@@ -550,6 +571,32 @@ fn activity_lists_requests_newest_first_and_marks_instant_ones() {
 }
 
 #[test]
+fn activity_keeps_the_answer_or_the_reason_after_the_card_moved_on() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.submit("tell me the colour");
+    h.until("told", |c| c[0].status == "Done");
+    h.submit("breaks at once");
+    h.until("failed", |c| c[0].status == "Failed");
+    h.submit("hold on");
+    h.until("working", |c| c[0].status == "Working" && c[0].title == "hold on");
+    let now = h.now();
+    h.ui.stop(AssistantId(0), now);
+    let rows = h.ui.activity();
+    let ends: Vec<(&str, &str)> = rows.iter().map(|r| (r.title.as_str(), r.outcome.as_str())).collect();
+    assert_eq!(
+        ends,
+        [
+            ("hold on", "Stopped"),
+            ("breaks at once", "Failed"),
+            ("tell me the colour", "Done")
+        ]
+    );
+    assert_eq!(rows[1].text, "The model did not answer.");
+    assert!(!rows[2].text.is_empty(), "the answer is still there");
+}
+
+#[test]
 fn a_card_offers_to_keep_the_steps_and_says_when_they_were_replayed() {
     let brain = Brain::start();
     let mut h = Harness::new(&brain.url, Mode::DryRun);
@@ -709,8 +756,12 @@ fn a_card_says_done_only_when_the_brain_saw_it_happen() {
         h.until(request, |c| c[0].title == request && c[0].status == status);
         assert_eq!(card(&h.ui.cards(), 0).tone, tone, "{request}");
         let row = &h.ui.activity()[0];
-        let outcome = if request == "finish plain" { "" } else { status };
-        assert_eq!((row.title.as_str(), row.outcome.as_str()), (request, outcome));
+        let outcome = if tone == "failed" {
+            format!("Failed. {status}")
+        } else {
+            status.to_owned()
+        };
+        assert_eq!((row.title.as_str(), &row.outcome), (request, &outcome));
     }
     // The next task starts with no verdict of the last one.
     h.submit("hold on");
@@ -1173,6 +1224,10 @@ fn extra_assistants_close_after_their_countdown_and_the_x_closes_at_once() {
     h.until("two done, three running", |c| {
         c.len() == 3 && c[1].status == "Done" && c[2].status == "Working"
     });
+    // Nobody saw it yet: it stays until the popover shows it.
+    assert_eq!(h.ui.next_close_at(), None);
+    let now = h.now();
+    h.ui.set_popover_open(true, now);
     let closes = h.ui.next_close_at().expect("a countdown runs");
     // Hovering pauses it.
     h.ui.hover(AssistantId(1), true, closes - 1.0);
@@ -1348,6 +1403,138 @@ fn a_pill_waits_for_its_own_answer_and_a_no_reaches_the_brain() {
     let now = h.now();
     h.ui.stop(AssistantId(0), now);
     assert!(h.ui.overlay().pills.is_empty(), "no pill outlives its task");
+}
+
+/// A question that waits: its pill running out answers nothing, and the
+/// question stays with its assistant until it is answered or closed.
+#[test]
+fn a_missed_question_waits_for_the_person() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    let first = AssistantId(0);
+    h.submit("await a yes");
+    h.overlay_until("a pill", |o| o.pills.len() == 1);
+    let pill = h.ui.overlay().pills[0].clone();
+    assert!(pill.waits && !pill.waiting, "it floats first");
+    h.ui.pill_ran_out(first, "another");
+    assert!(
+        !h.ui.overlay().pills[0].waiting,
+        "another question's end is not its own"
+    );
+    h.ui.pill_ran_out(first, "w1");
+    assert!(h.ui.overlay().pills[0].waiting, "now the popover shows it");
+    assert_eq!(h.ui.take_notices(), ["Waiting for your answer: Send the mail"]);
+    thread::sleep(Duration::from_millis(300));
+    h.until("still asking", |c| c[0].status == "Waiting for you");
+    assert_eq!(h.ui.overlay().pills.len(), 1);
+    assert!(brain.got("confirm.reply").is_empty(), "nothing was answered");
+
+    // Much later, from the keyboard.
+    h.ui.answer_current(first, true);
+    h.until("approved and done", |c| c[0].status == "Done");
+    assert_eq!(h.ui.take_notices(), ["Done: await a yes"]);
+    assert_eq!(brain.got("confirm.reply").len(), 1);
+    assert_eq!(brain.got("confirm.reply")[0]["data"]["approved"], true);
+    assert!(h.ui.overlay().pills.is_empty());
+
+    // Cancel works too, and the next question floats again first.
+    h.submit("await a no");
+    h.overlay_until("a second pill", |o| o.pills.len() == 1);
+    assert!(!h.ui.overlay().pills[0].waiting);
+    h.ui.pill_ran_out(first, "w2");
+    h.ui.take_notices();
+    h.ui.answer(first, "w2", false);
+    h.until("ended", |c| c[0].status == "Failed");
+    assert!(h.ui.take_notices().is_empty(), "the person ended it with their No");
+    assert_eq!(brain.got("confirm.reply")[1]["data"]["approved"], false);
+}
+
+#[test]
+fn a_waiting_question_the_brain_closed_is_gone_and_a_late_press_changes_nothing() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    let first = AssistantId(0);
+    h.submit("await and close");
+    h.overlay_until("a pill", |o| o.pills.len() == 1);
+    h.ui.pill_ran_out(first, "w1");
+    assert_eq!(h.ui.cards()[0].detail, "Send the mail");
+    h.overlay_until("closed", |o| o.pills.is_empty());
+    let card = &h.ui.cards()[0];
+    assert_eq!((card.status.as_str(), card.detail.as_str()), ("Working", ""));
+    h.ui.answer(first, "w1", true);
+    h.ui.answer_current(first, true);
+    h.ui.pill_ran_out(first, "w1");
+    thread::sleep(Duration::from_millis(300));
+    let now = h.now();
+    h.ui.drain(now);
+    assert!(brain.got("confirm.reply").is_empty(), "nobody approved anything");
+    assert!(h.ui.overlay().pills.is_empty());
+    assert_eq!(h.ui.cards()[0].status, "Working");
+}
+
+#[test]
+fn the_end_of_a_task_is_told_only_to_someone_who_is_not_looking() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    let first = AssistantId(0);
+    h.submit("finish the list.");
+    h.until("done", |c| c[0].status == "Done");
+    assert_eq!(h.ui.take_notices(), ["Done: finish the list"]);
+    h.submit("breaks at once");
+    h.until("failed", |c| c[0].status == "Failed");
+    assert_eq!(
+        h.ui.take_notices(),
+        ["Failed: breaks at once. The model did not answer."]
+    );
+    // A command over at once, a stop, an open popover, the setting off.
+    h.submit("instant scroll");
+    h.until("instant", |c| c[0].instant && c[0].status == "Done");
+    h.submit("hold on");
+    h.until("at work", |c| c[0].status == "Working");
+    let now = h.now();
+    h.ui.stop(first, now);
+    h.until("stopped", |c| c[0].status == "Stopped");
+    let now = h.now();
+    h.ui.set_popover_open(true, now);
+    h.submit("finish in view");
+    h.until("done in view", |c| c[0].status == "Done");
+    h.ui.set_popover_open(false, now);
+    h.ui.set_tell_me(false);
+    h.submit("finish quietly");
+    h.until("done quietly", |c| {
+        c[0].status == "Done" && c[0].title == "finish quietly"
+    });
+    assert_eq!(h.ui.take_notices(), Vec::<String>::new());
+}
+
+/// Nobody pressed anything and the question did not wait: the pill says No,
+/// and the notification says what was missed.
+#[test]
+fn a_task_that_ended_by_a_missed_question_says_which() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.submit("confirm the delete");
+    h.overlay_until("a pill", |o| o.pills.len() == 1);
+    h.ui.pill_ran_out(AssistantId(0), "k1");
+    h.ui.answer(AssistantId(0), "k1", false);
+    h.until("ended", |c| c[0].status == "Failed");
+    assert_eq!(
+        h.ui.take_notices(),
+        ["Failed: confirm the delete. Nobody answered: Delete 12 files"]
+    );
+}
+
+/// Without `waits` the pill itself answers No; running out alone never moves
+/// the question to the popover.
+#[test]
+fn a_question_that_does_not_wait_never_waits() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.submit("confirm the delete");
+    h.overlay_until("a pill", |o| o.pills.len() == 1);
+    h.ui.pill_ran_out(AssistantId(0), "k1");
+    let pill = &h.ui.overlay().pills[0];
+    assert!(!pill.waits && !pill.waiting);
 }
 
 #[test]

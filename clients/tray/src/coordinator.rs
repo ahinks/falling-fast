@@ -17,7 +17,7 @@ pub const MAX_ASSISTANTS: usize = 3;
 /// Requests waiting on one busy assistant.
 pub const MAX_QUEUED: usize = 3;
 /// An extra assistant closes this long after it completes, counted while
-/// nothing holds it open.
+/// nothing holds it open and once its result could be seen.
 pub const AUTO_CLOSE_S: f64 = 5.0;
 pub const QUEUE_FULL: &str = "Already 3 requests waiting. Wait or say stop.";
 pub const ALL_BUSY: &str = "Three assistants are already working. Wait for one to finish or stop one.";
@@ -90,6 +90,8 @@ pub struct Assistant {
     hovered: bool,
     draft: bool,
     showing: bool,
+    /// It ended while nobody had the popover open: it stays until they do.
+    unseen: bool,
     last_used: f64,
     close: Option<Countdown>,
 }
@@ -105,6 +107,7 @@ impl Assistant {
             hovered: false,
             draft: false,
             showing: false,
+            unseen: false,
             last_used: now,
             close: None,
         }
@@ -141,6 +144,11 @@ impl Assistant {
         self.hovered || self.draft || self.showing
     }
 
+    /// Whether its close countdown waits.
+    fn stays(&self) -> bool {
+        self.is_held() || self.unseen
+    }
+
     /// May take an unrelated parallel request (spec rule 5).
     fn is_free(&self) -> bool {
         !self.is_busy() && self.queue.is_empty() && !self.is_held()
@@ -149,6 +157,7 @@ impl Assistant {
     fn start(&mut self, now: f64) {
         self.state = AssistantState::Running;
         self.last_used = now;
+        self.unseen = false;
         self.close = None;
     }
 
@@ -161,7 +170,7 @@ impl Assistant {
         if closes {
             self.close = Some(Countdown {
                 left: AUTO_CLOSE_S,
-                since: (!self.is_held()).then_some(now),
+                since: (!self.stays()).then_some(now),
             });
         }
     }
@@ -178,6 +187,8 @@ pub struct Coordinator {
     selected: AssistantId,
     /// The mode of the next assistant opened.
     next_mode: Mode,
+    /// The person has the popover, and with it every card, before them.
+    watched: bool,
 }
 
 impl Coordinator {
@@ -187,6 +198,7 @@ impl Coordinator {
             assistants: vec![Assistant::new(first, mode, 0.0)],
             selected: first,
             next_mode: mode,
+            watched: false,
         }
     }
 
@@ -272,12 +284,14 @@ impl Coordinator {
 
     fn end_task(&mut self, id: AssistantId, state: AssistantState, now: f64) -> Option<String> {
         let first = self.assistants[0].id == id;
+        let unseen = !first && !self.watched;
         let a = self.assistant_mut(id).filter(|a| a.is_busy())?;
         if let Some(next) = a.queue.pop_front() {
             a.mode = next.mode;
             a.start(now);
             return Some(next.request);
         }
+        a.unseen = unseen;
         a.end(state, !first, now);
         None
     }
@@ -360,12 +374,23 @@ impl Coordinator {
         self.hold(id, now, |a| a.showing = on);
     }
 
+    /// The popover opened or closed. Open, it shows every card: those that
+    /// ended before start their countdown.
+    pub fn set_watched(&mut self, on: bool, now: f64) {
+        self.watched = on;
+        if on {
+            for id in self.assistants.iter().map(|a| a.id).collect::<Vec<_>>() {
+                self.hold(id, now, |a| a.unseen = false);
+            }
+        }
+    }
+
     /// Applies a change to what holds the assistant open, then pauses or
     /// resumes its close countdown to match.
     fn hold(&mut self, id: AssistantId, now: f64, change: impl FnOnce(&mut Assistant)) {
         let Some(a) = self.assistant_mut(id) else { return };
         change(a);
-        let held = a.is_held();
+        let held = a.stays();
         let Some(countdown) = a.close.as_mut() else { return };
         match (held, countdown.since) {
             (true, Some(since)) => {
@@ -433,8 +458,11 @@ mod tests {
     const SECOND: AssistantId = AssistantId(1);
     const THIRD: AssistantId = AssistantId(2);
 
+    /// With the popover open: results are seen as they come.
     fn coordinator() -> Coordinator {
-        Coordinator::new(Mode::DryRun)
+        let mut c = Coordinator::new(Mode::DryRun);
+        c.set_watched(true, 0.0);
+        c
     }
 
     fn run(text: &str) -> Route {
@@ -641,6 +669,43 @@ mod tests {
         c.finished(SECOND, 201.0);
         c.route("d", Some(SECOND), 202.0);
         assert_eq!(c.tick(300.0), []);
+    }
+
+    #[test]
+    fn an_extra_that_ended_unseen_stays_until_the_popover_shows_it() {
+        for failed in [false, true] {
+            let mut c = coordinator();
+            c.route("a", None, 0.0);
+            c.route("meanwhile b", None, 1.0);
+            c.set_watched(false, 2.0);
+            if failed {
+                c.failed(SECOND, 10.0);
+            } else {
+                c.finished(SECOND, 10.0);
+            }
+            assert_eq!(c.next_close_at(), None);
+            assert_eq!(c.tick(5000.0), []);
+            c.set_hovered(SECOND, true, 5000.0);
+            c.set_hovered(SECOND, false, 5000.0);
+            assert_eq!(c.next_close_at(), None, "a pointer passing by is not enough");
+            // Opened: five seconds from now, also when it closes again.
+            c.set_watched(true, 6000.0);
+            assert_eq!(c.next_close_at(), Some(6000.0 + AUTO_CLOSE_S));
+            c.set_watched(false, 6001.0);
+            assert_eq!(c.tick(6005.0), [SECOND]);
+        }
+        // The person's own stop needs no reading, and a new task may take the card.
+        let mut c = coordinator();
+        c.set_watched(false, 0.0);
+        c.route("a", None, 0.0);
+        c.route("meanwhile b", None, 1.0);
+        c.route("meanwhile c", None, 1.0);
+        c.stop(SECOND, 10.0);
+        assert_eq!(c.next_close_at(), Some(15.0));
+        c.finished(THIRD, 11.0);
+        c.route("d", Some(SECOND), 12.0);
+        assert_eq!(c.route("meanwhile e", None, 13.0), Route::Open(THIRD, "e".into()));
+        assert_eq!(c.next_close_at(), None);
     }
 
     #[test]

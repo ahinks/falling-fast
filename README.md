@@ -182,6 +182,7 @@ It works in the browser, and in the tray when **Private** is on. A request that 
 - **A side panel for Chrome, Edge and Firefox.** It opens tabs of its own behind yours and works there. Your mouse, your keyboard and the tab in front stay yours.
 - **Ask from the tray, by typing or by voice.** Pick **Browser** there and your request runs in a tab of its own, with the panel closed too. The answer and any question show in the tray, and nothing of your screen is captured for it.
 - **Up to three tasks side by side.** Each has its own tabs, its own tab group and its own questions. One can wait for your answer while the others work on.
+- **Come back when you like.** A question you missed waits in the tray instead of ending the job, a notification says when a job ended, and Activity keeps the answer. [How it works](docs/manual.md#while-you-do-something-else)
 - **Watch or ignore it.** The panel shows a live picture of what it does and a list of its tabs. Click one to go there, or turn on Follow along.
 - **Your open tabs, when you say so.** Turn on a tab in the panel and it can work in that one too. It never closes your tabs and cannot reach the others.
 - **Other AIs can use it too, if you allow it.** Claude Code or Hermes plans, and hands browser tasks to the panel. Each gets tabs of its own, and the panel still asks you before it sends, pays or deletes. Off until you turn it on.
@@ -382,7 +383,7 @@ What keeps it low:
 | **Browser** | Works in tabs of its own in your browser. Your mouse stays yours. Needs the [extension](clients/browser/README.md) |
 | **Drive** | Uses your real mouse and keyboard. **Locked for now** |
 
-- **It asks before what you cannot undo:** sending, deleting, paying, signing in, and what is done in your name, like ordering, booking, signing, closing an account or reporting somebody. If you do not answer, that means no.
+- **It asks before what you cannot undo:** sending, deleting, paying, signing in, and what is done in your name, like ordering, booking, signing, closing an account or reporting somebody. No answer never means yes.
 - **How it knows:** by the names of buttons and the text of dialogs, in 14 languages, plus a safety check by a model if you have one. A button with a misleading name, or a picture without one, can get past that. Keep an eye on what matters.
 - **One yes can cover a job.** For a Book button it counts until the task is done, on that site only. The same form twice asks again.
 - **In your browser a question waits ten minutes,** so you can be away from your desk. On your own screen it waits one.

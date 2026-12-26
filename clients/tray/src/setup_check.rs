@@ -50,6 +50,8 @@ pub struct Facts<'a> {
 #[derive(Debug, Default)]
 pub struct SetupCheck {
     working: bool,
+    /// Only the browser is being looked for, without a word about it.
+    looking: bool,
     model: Option<(String, Tried)>,
     browser: Option<i64>,
     voice: Option<Heard>,
@@ -108,6 +110,31 @@ impl SetupCheck {
             spec,
             ask_model,
         })
+    }
+
+    /// Look whether a browser is connected yet, and nothing else: the rows
+    /// stay as they are meanwhile. None while one runs.
+    pub fn look(&mut self, command: &[String], spec: String) -> Option<Job> {
+        if self.working || std::mem::replace(&mut self.looking, true) {
+            return None;
+        }
+        Some(Job {
+            command: command.to_vec(),
+            spec,
+            ask_model: false,
+        })
+    }
+
+    pub fn looked(&mut self, outcome: Outcome) {
+        self.looking = false;
+        if let Ok(found) = outcome.found {
+            self.browser = Some(found.browser);
+        }
+    }
+
+    /// Browsers connected when last asked.
+    pub fn browsers(&self) -> Option<i64> {
+        self.browser
     }
 
     pub fn done(&mut self, outcome: Outcome) {
@@ -291,6 +318,28 @@ mod tests {
         assert_eq!(state(&view, "model").0, "ready");
         assert_eq!(state(&view, "browser").0, "optional");
         assert_eq!(state(&view, "voice").1, "Off. Typing works.");
+    }
+
+    #[test]
+    fn a_look_for_the_browser_changes_only_its_row() {
+        let mut check = SetupCheck::default();
+        assert!(check.look(&[], "openrouter:haiku".into()).is_some());
+        assert!(check.look(&[], "openrouter:haiku".into()).is_none(), "one at a time");
+        assert_eq!(check.view(&facts())["working"], false, "not said");
+        assert!(
+            check.begin(&[], "openrouter:haiku".into(), true).is_some(),
+            "the person's own check does not wait for it"
+        );
+        check.looked(outcome("openrouter:haiku", GOOD));
+        let view = check.view(&facts());
+        assert_eq!((view["working"].as_bool(), check.browsers()), (Some(true), Some(1)));
+        assert_eq!(state(&view, "browser").0, "ready");
+        assert_eq!(state(&view, "model").0, "unknown");
+        assert_eq!(state(&view, "voice").0, "unknown");
+        assert!(
+            check.look(&[], "openrouter:haiku".into()).is_none(),
+            "the check tells it"
+        );
     }
 
     #[test]

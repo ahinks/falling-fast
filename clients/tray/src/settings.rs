@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use fallingfast_client_core::owner;
 use fallingfast_client_core::privacy::DEFAULT_HIDDEN_APPS;
+use fallingfast_client_core::protocol::Mode;
 use serde::{Deserialize, Serialize};
 
 use crate::secrets::Secrets;
@@ -89,6 +90,11 @@ pub struct Settings {
     pub offline_check: bool,
     /// Ask once today's reported model costs reach this many dollars; 0: no limit.
     pub daily_cap_usd: f64,
+    /// Minutes a job may go on while it gets somewhere; 0: 2 minutes and 10
+    /// turns for every job.
+    pub long_job_minutes: i64,
+    /// The mode last chosen, for the next start (`start_mode`).
+    pub last_mode: String,
     pub ptt_key: String,
     pub start_at_login: bool,
     pub look: Look,
@@ -97,6 +103,8 @@ pub struct Settings {
     pub wake_phrase: bool,
     /// Shaking the mouse opens the popover (Windows and X11).
     pub shake_to_open: bool,
+    /// A notification when a task ends or waits for an answer.
+    pub tell_me: bool,
     pub drive_consent: bool,
     pub local: LocalServer,
     pub pointer: PointerMode,
@@ -125,10 +133,13 @@ impl Default for Settings {
             codex_fast: false,
             offline_check: false,
             daily_cap_usd: 0.0,
+            long_job_minutes: 30,
+            last_mode: String::new(),
             ptt_key: "Ctrl+Space".into(),
             start_at_login: false,
             wake_phrase: false,
             shake_to_open: false,
+            tell_me: true,
             look: Look::default(),
             speak_replies: true,
             drive_consent: false,
@@ -411,6 +422,7 @@ pub fn brain_env(s: &Settings, secrets: &Secrets) -> Result<Vec<(String, String)
     env.push(("FALLINGFAST_CODEX_FAST".into(), s.codex_fast.to_string()));
     env.push(("FALLINGFAST_BACKUP_PROVIDER".into(), backup_spec(s).unwrap_or_default()));
     env.push(("FALLINGFAST_DAILY_SPEND_CAP_USD".into(), s.daily_cap().to_string()));
+    env.push(("FALLINGFAST_LONG_JOB_MINUTES".into(), s.long_job().to_string()));
     if s.offline_check {
         env.push(("FALLINGFAST_DECIDER".into(), "local".into()));
     }
@@ -589,6 +601,8 @@ pub fn engines_dir() -> Option<PathBuf> {
 pub const CONFIRM_COUNTDOWN_DEFAULT_S: f64 = 10.0;
 /// The longest the pill waits, whatever the file says.
 pub const CONFIRM_COUNTDOWN_MAX_S: f64 = 120.0;
+/// A day.
+pub const LONG_JOB_MAX_MINUTES: i64 = 1440;
 
 /// The name a Dexter server may be saved under: not empty, not taken (case
 /// ignored), not the loopback server's.
@@ -652,6 +666,21 @@ impl Settings {
         if usd.is_finite() && usd > 0.0 { usd } else { 0.0 }
     }
 
+    /// The longest a job may run, in minutes (a hand-edited value is brought
+    /// into range).
+    pub fn long_job(&self) -> i64 {
+        self.long_job_minutes.clamp(0, LONG_JOB_MAX_MINUTES)
+    }
+
+    /// The mode the app starts in: the last one, but never Drive, and Dry
+    /// run for a name nobody knows.
+    pub fn start_mode(&self) -> Mode {
+        match Mode::parse(&self.last_mode) {
+            Some(Mode::Drive) | None => Mode::DryRun,
+            Some(mode) => mode,
+        }
+    }
+
     /// The confirm countdown in seconds: a missing, negative or zero value
     /// (or NaN, from a hand-edited file) is the default, and it never waits
     /// longer than two minutes. The pill also caps it at the brain's
@@ -695,6 +724,18 @@ impl Settings {
         let mut settings = Self::load(path)?;
         settings.drive_consent = true;
         settings.save(path)
+    }
+
+    /// The mode switch's choice goes into the file the same way. Drive is
+    /// kept as Dry run: it is chosen anew after every start.
+    pub fn remember_mode(path: &Path, mode: Mode) -> Result<String, String> {
+        let mode = if mode == Mode::Drive { Mode::DryRun } else { mode };
+        let mut settings = Self::load(path)?;
+        if settings.last_mode != mode.as_str() {
+            settings.last_mode = mode.as_str().into();
+            settings.save(path)?;
+        }
+        Ok(settings.last_mode)
     }
 }
 
@@ -914,6 +955,14 @@ mod tests {
         assert_eq!(get(&env, "FALLINGFAST_CODEX_FAST"), Some("false"));
         assert_eq!(get(&env, "FALLINGFAST_DECIDER"), None);
         assert_eq!(get(&env, "FALLINGFAST_DAILY_SPEND_CAP_USD"), Some("0"), "no limit");
+        assert_eq!(get(&env, "FALLINGFAST_LONG_JOB_MINUTES"), Some("30"));
+        for (minutes, told) in [(0, "0"), (90, "90"), (-5, "0"), (9999, "1440")] {
+            let s = Settings {
+                long_job_minutes: minutes,
+                ..Settings::default()
+            };
+            assert_eq!(get(&env_of(&s, &secrets), "FALLINGFAST_LONG_JOB_MINUTES"), Some(told));
+        }
         let s = Settings {
             daily_cap_usd: 2.5,
             confirmations: false,
@@ -999,6 +1048,38 @@ mod tests {
             "look = [",
             "a broken file is not overwritten"
         );
+    }
+
+    #[test]
+    fn the_last_mode_is_kept_but_never_drive() {
+        let dir = temp("last-mode");
+        let path = dir.join("tray.toml");
+        assert_eq!(Settings::default().start_mode(), Mode::DryRun);
+        let mine = Settings {
+            speak_replies: false,
+            ..Settings::default()
+        };
+        mine.save(&path).unwrap();
+        for (chosen, starts) in [
+            (Mode::Guide, Mode::Guide),
+            (Mode::Drive, Mode::DryRun),
+            (Mode::Browser, Mode::Browser),
+            (Mode::Background, Mode::Background),
+            (Mode::DryRun, Mode::DryRun),
+        ] {
+            let kept = Settings::remember_mode(&path, chosen).unwrap();
+            assert_ne!(kept, "drive");
+            let again = Settings::load(&path).unwrap();
+            assert_eq!((again.start_mode(), again.speak_replies), (starts, false));
+        }
+        // Not even from a file edited by hand.
+        for name in ["drive", "Drive", "turbo", ""] {
+            let s = Settings {
+                last_mode: name.into(),
+                ..Settings::default()
+            };
+            assert_eq!(s.start_mode(), Mode::DryRun, "{name}");
+        }
     }
 
     #[test]

@@ -42,7 +42,8 @@ Item {
     property string stopKey: "Super+Esc"
     // Without a floating companion (Wayland without the layer shell), the
     // drops' words and the confirm pills show here, under this note. Drops
-    // and pills as in ui.rs OverlayView.
+    // and pills as in ui.rs OverlayView. A question whose pill ran out
+    // (`waiting`) shows here on every desktop.
     property bool companionInside: false
     property string companionNote: ""
     property var drops: []
@@ -84,8 +85,10 @@ Item {
     signal settingsRequested
     signal talkPressed
     signal talkReleased
-    // A pill shown here was answered; running out answers No.
+    // A pill shown here was answered; running out answers No, or nothing
+    // when the question waits.
     signal pillAnswered(int aid, string confirmId, bool approved)
+    signal pillRanOut(int aid, string confirmId)
     // The keyboard answered the lowest-numbered pill, wherever it shows: Ctrl+Enter
     // approves, Esc cancels.
     signal pillApproved(int aid)
@@ -96,9 +99,15 @@ Item {
     signal scheduledCancelled(int id)
     // The Activity view's Clear.
     signal activityCleared
+    signal activityCopied(int id)
 
     // The lowest-numbered assistant whose pill waits for an answer, or -1.
-    readonly property int lowestAskingAid: (pills || []).length > 0 ? Math.min(...pills.map(p => p.aid)) : -1
+    // Not one that another view covers here: no key answers it unseen.
+    readonly property int lowestAskingAid: {
+        const covered = consentAsked || activityShown;
+        const asking = (pills || []).filter(p => !(covered && (p.waiting || companionInside)));
+        return asking.length > 0 ? Math.min(...asking.map(p => p.aid)) : -1;
+    }
 
     readonly property var captions: ({
             "dry-run": "Plans every click and key. Posts nothing.",
@@ -145,7 +154,7 @@ Item {
     // Pills keep their delegate (and their countdown) while the view is
     // published again.
     onPillsChanged: {
-        const list = companionInside ? (pills || []) : [];
+        const list = (pills || []).filter(p => companionInside || p.waiting);
         for (let i = pillModel.count - 1; i >= 0; --i) {
             const id = pillModel.get(i).confirmId;
             if (!list.some(p => p.confirm_id === id))
@@ -162,8 +171,12 @@ Item {
                     numbered: p.numbered,
                     confirmId: p.confirm_id,
                     summary: p.summary,
-                    countdown: p.countdown_s
+                    countdown: p.countdown_s,
+                    waits: p.waits || false,
+                    waiting: p.waiting || false
                 });
+            else
+                pillModel.setProperty(at, "waiting", p.waiting || false);
         }
     }
     onCompanionInsideChanged: pillsChanged()
@@ -241,6 +254,7 @@ Item {
             rows: popover.activity
             expandAll: popover.activityExpanded
             onCleared: popover.activityCleared()
+            onCopied: id => popover.activityCopied(id)
             onClosed: popover.activityShown = false
         }
 
@@ -759,26 +773,30 @@ Item {
                             }
                         }
                     }
+                }
 
-                    Repeater {
-                        model: pillModel
+                Repeater {
+                    model: pillModel
 
-                        ConfirmPill {
-                            required property int aid
-                            required property string confirmId
-                            required property real countdown
-                            required summary
-                            required number
-                            required numbered
-                            objectName: "pill-" + aid
-                            Layout.fillWidth: true
-                            stacked: true
-                            theme: popover.theme
-                            settingSeconds: popover.confirmSeconds
-                            brainSeconds: countdown
-                            assistiveCheck: popover.assistiveCheck
-                            onAnswered: approved => popover.pillAnswered(aid, confirmId, approved)
-                        }
+                    ConfirmPill {
+                        required property int aid
+                        required property string confirmId
+                        required property real countdown
+                        required summary
+                        required number
+                        required numbered
+                        required waits
+                        required waiting
+                        objectName: "pill-" + aid
+                        Layout.fillWidth: true
+                        stacked: true
+                        theme: popover.theme
+                        settingSeconds: popover.confirmSeconds
+                        brainSeconds: countdown
+                        assistiveCheck: popover.assistiveCheck
+                        keysHint: waiting && aid === popover.lowestAskingAid ? "Ctrl+Enter approves, Esc cancels." : ""
+                        onAnswered: approved => popover.pillAnswered(aid, confirmId, approved)
+                        onRanOut: popover.pillRanOut(aid, confirmId)
                     }
                 }
 

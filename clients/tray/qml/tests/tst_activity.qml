@@ -73,6 +73,12 @@ Item {
         signalName: "activityCleared"
     }
 
+    SignalSpy {
+        id: copied
+        target: popover
+        signalName: "activityCopied"
+    }
+
     TestCase {
         name: "Activity"
         when: windowShown
@@ -81,6 +87,7 @@ Item {
             popover.activity = root.rows();
             popover.activityShown = false;
             cleared.clear();
+            copied.clear();
         }
 
         function child(name) {
@@ -134,6 +141,37 @@ Item {
             const dexter = findChild(list, "activityRow-2");
             verify(findChild(dexter, "activityBadge-Dexter") !== null);
             verify(findChild(dexter, "activityRowDetails").text.indexOf("$") < 0, "no cost unless reported");
+        }
+
+        function test_a_result_stays_readable_and_can_be_copied() {
+            const rows = root.rows();
+            rows[0].id = 3;
+            rows[1].id = 2;
+            rows[1].outcome = "Failed";
+            rows[1].text = "The page asked for a sign in. ".repeat(12);
+            popover.activity = rows;
+            mouseClick(child("activityOpen"));
+            const list = child("activityList");
+            tryVerify(() => findChild(list, "activityRow-1") !== null, 2000);
+            verify(!findChild(findChild(list, "activityRow-0"), "activityResult").visible, "nothing said, nothing shown");
+            const row = findChild(list, "activityRow-1");
+            compare(findChild(row, "activityRowDetails").text.indexOf("Failed \u00b7 8.2 s"), 0);
+            const words = findChild(row, "activityRowText");
+            tryCompare(words, "lineCount", 4);
+            const whole = findChild(row, "activityRowWhole");
+            compare(whole.label, "All of it");
+            mouseClick(whole);
+            tryVerify(() => words.lineCount > 4);
+            compare(row.expanded, false, "the row's own press is another thing");
+            compare(whole.label, "Less");
+            mouseClick(whole);
+            tryCompare(words, "lineCount", 4);
+            const copy = findChild(row, "activityRowCopy");
+            mouseClick(copy);
+            compare(copied.count, 1);
+            compare(copied.signalArguments[0][0], 2);
+            compare(copy.label, "Copied");
+            compare(row.expanded, false);
         }
 
         function test_clear_and_back() {

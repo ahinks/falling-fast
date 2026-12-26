@@ -345,6 +345,7 @@ Window {
                 hard_blocks: false,
                 offline_check: true,
                 daily_cap_usd: 2,
+                long_job_minutes: 30,
                 start_at_login: false,
                 hidden_apps: "1Password, Bitwarden, KeePassXC",
                 hidden_apps_note: "This does not work on this desktop: these apps can show in pictures. Use Private to be sure.",

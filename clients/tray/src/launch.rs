@@ -175,6 +175,11 @@ fn start(
     if backends == Backends::Real {
         platform::hide_apps();
     }
+    let start_mode = if crate::bench::on() {
+        Mode::DryRun
+    } else {
+        settings.start_mode()
+    };
     let url = brain.ensure(&settings).map_err(offline)?;
     let lease = Arc::new(Mutex::new(Lease::new()));
     // Where Drive leaves the pointer, for Wayland's takeover watch.
@@ -225,7 +230,7 @@ fn start(
         let handle = AssistantHandle::spawn_notifying(id, cfg, url.clone(), made, notify.clone(), took_over);
         Ok((handle, stream))
     });
-    let mut assistants = crate::ui::Assistants::new(Mode::DryRun, lease, spawn).map_err(|message| Offline {
+    let mut assistants = crate::ui::Assistants::new(start_mode, lease, spawn).map_err(|message| Offline {
         message,
         opens_settings: false,
         missing_key: false,

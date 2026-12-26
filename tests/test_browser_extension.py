@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -109,6 +110,49 @@ def test_install_writes_only_for_browsers_in_use_and_remove_undoes_it(tmp_path, 
     assert host.read_message(io.BytesIO(run.stdout)) == {"state": "offline"}
     assert install.remove() == ["Chrome", "Firefox"]
     assert not program.exists() and not list(tmp_path.rglob("*.fallingfast.json"))
+
+
+def test_windows_says_which_browsers_are_installed(tmp_path, monkeypatch, capsys):
+    listed = {"user": ["Firefox-308046B0AF4A39CB"], "machine": ["IEXPLORE.EXE", "Microsoft Edge"]}
+
+    class Key:
+        def __init__(self, names):
+            self.names = names
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+    def open_key(root, path):
+        if root not in listed:
+            raise FileNotFoundError(path)
+        return Key(listed[root])
+
+    registry = SimpleNamespace(
+        HKEY_CURRENT_USER="user",
+        HKEY_LOCAL_MACHINE="machine",
+        REG_SZ=1,
+        OpenKey=open_key,
+        EnumKey=lambda key, i: key.names[i],
+        QueryInfoKey=lambda key: (len(key.names), 0, 0),
+        CreateKey=lambda root, path: Key([]),
+        SetValueEx=lambda *args: None,
+    )
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    monkeypatch.setattr(install, "sys", SimpleNamespace(platform="win32", executable=sys.executable))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert install.main("install", as_json=True) == 0
+    found = {s["browser"]: s["installed"] for s in json.loads(capsys.readouterr().out)}
+    assert found == {"Chrome": False, "Edge": True, "Chromium": False, "Firefox": True}
+    install.main("install")
+    said = capsys.readouterr().out
+    assert "ready for Edge, Firefox." in said and "chrome://extensions" not in said
+    listed.clear()  # nothing listed: every browser is offered rather than none
+    assert install.installed() == []
+    install.main("install")
+    assert "ready for Chrome, Edge, Chromium, Firefox." in capsys.readouterr().out
 
 
 def test_the_bridge_waits_for_a_brain_and_ends_with_the_browser(monkeypatch):
@@ -223,6 +267,7 @@ def test_install_finds_a_new_firefox_and_lays_out_the_extension(tmp_path, monkey
     assert not list(folders[0].glob("manifest.firefox.json"))
     assert install.main("install", as_json=True) == 0  # what the tray's Settings shows
     edge, firefox = json.loads(capsys.readouterr().out)
+    assert edge["installed"] and firefox["installed"]
     assert (edge["browser"], edge["page"], edge["pick"]) == ("Edge", "edge://extensions", str(folders[0]))
     assert firefox["pick"] == str(folders[1]) and firefox["open"] == folders[1].parent.as_uri()
     assert install.main("remove") == 0

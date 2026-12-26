@@ -49,7 +49,8 @@ screen, so nothing below counts as working until someone has ticked it.
 Use a scratch document that has a button named Delete or Send that does no harm.
 
 - [ ] Ask for a risky step and approve it. Expect: it runs once.
-- [ ] Ask again and let the countdown end. Expect: **it does not run**. An expired pill always means no.
+- [ ] Ask again and let the countdown end. Expect: **it does not run**. The pill leaves, the tray icon gets an orange mark, and the question waits in the popover. Approve it there: it runs once. Ask again, let it end and press Cancel: it does not run.
+- [ ] Ask again, let the countdown end and leave it for 10 minutes. Expect: the question is gone everywhere and nothing ran.
 - [ ] Ctrl+Enter approves and Esc cancels from the popover.
 - [ ] Settings, Safety: turn **Ask before risky steps** off, ask for the same harmless step. Expect: no question. Turn it on again: it asks. Quitting an app asks either way. (Do not test **Block dangerous commands** on a computer you care about.)
 - [ ] Turn **Check for risk on this computer only** on, ask for a click. Expect: Activity shows no safety check.
@@ -66,6 +67,9 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 - [ ] Restart. Expect: the app you picked is remembered.
 - [ ] Give a request, then "meanwhile" and a second and a third. Expect: three cards, each with its own reply, and no two using the input at once.
 - [ ] Stop one card. Expect: the other two go on. Super+Esc stops all three.
+- [ ] Close the popover and let a model request end. Expect: a notification says Done with your request, a click on it opens the popover, and Activity has the answer with a Copy button. Do the same with "meanwhile ...": its card is still there when you open the popover, and goes 5 seconds later.
+- [ ] Choose Guide, quit and start. Expect: Guide. Choose Drive, quit and start. Expect: Dry run.
+- [ ] Settings, Browser, Set up (also on Windows). Expect: only the browsers you have; "Connected." within a few seconds of adding the extension.
 - [ ] Run one instant command ("scroll down") and one model request, then open Activity. Expect: the instant one has an **Instant** badge and says "Done", "Sent" or "Not checked", never more than it knows; the model one shows its tokens.
 - [ ] Save a workflow and run it. Expect: it runs, and a risky step in it still asks.
 

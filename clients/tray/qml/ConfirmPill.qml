@@ -1,6 +1,8 @@
 // The confirm pill: what the brain wants to do, a countdown ring, Approve
 // and Cancel. The countdown is the shorter of Settings and the brain's
-// `countdown_s`; hovering pauses it; running out answers No, never Yes.
+// `countdown_s`; hovering pauses it; running out answers No, never Yes, or
+// (`waits`) nothing: the question then waits in the popover, where a pill
+// without a countdown (`waiting`) shows it.
 // Screen readers hear the question when the pill appears; while an
 // assistive technology is on, the pill waits for the answer instead of
 // counting down. The question is never cut short: it wraps to three lines,
@@ -25,6 +27,13 @@ Glass {
     property real brainSeconds: 10
     // A screen reader or other assistive technology is on: no countdown.
     property bool assistiveTech: false
+    // Running out answers nothing (`ranOut` only).
+    property bool waits: false
+    // Its countdown is over: it stays until it is answered or closed.
+    property bool waiting: false
+    // What the keyboard does for it, under the question, or "".
+    property string keysHint: ""
+    readonly property bool patient: assistiveTech || waiting
     // Asks the platform whether one is on: when the pill appears and at
     // every tick of the countdown, since a screen reader may turn on (or
     // first ask, on Windows) while it counts. Once on, the pill waits.
@@ -46,8 +55,12 @@ Glass {
     readonly property bool hovered: hover.hovered
     // Answered (by a button or by running out): nothing more happens.
     property bool done: false
+    property bool over: false
 
     signal answered(bool approved)
+    // The countdown ended with no answer. A question that does not wait is
+    // answered No right after.
+    signal ranOut
 
     function answer(approved: bool) {
         if (done)
@@ -65,7 +78,7 @@ Glass {
 
     Accessible.role: Accessible.AlertMessage
     Accessible.name: (numbered ? "Assistant " + number + " asks: " : "Falling Fast asks: ") + summary
-    Accessible.description: assistiveTech ? "Waiting for your answer. Approve or Cancel." : "Approve or Cancel. No answer in " + Math.ceil(seconds) + " seconds means Cancel."
+    Accessible.description: patient ? "Waiting for your answer. Approve or Cancel." : waits ? "Approve or Cancel. After " + Math.ceil(seconds) + " seconds it waits in the popover." : "Approve or Cancel. No answer in " + Math.ceil(seconds) + " seconds means Cancel."
 
     // The keyboard is the pill's now: Approve has the focus.
     function takeKeys() {
@@ -96,7 +109,7 @@ Glass {
         property real last: Date.now()
         interval: 50
         repeat: true
-        running: pill.visible && !pill.hovered && !pill.done && !pill.assistiveTech
+        running: pill.visible && !pill.hovered && !pill.done && !pill.over && !pill.patient
         onRunningChanged: last = Date.now()
         onTriggered: {
             pill.checkAssistiveTech();
@@ -105,7 +118,11 @@ Glass {
             const now = Date.now();
             pill.remaining = Math.max(0, pill.remaining - (now - last) / 1000);
             last = now;
-            if (pill.remaining <= 0)
+            if (pill.remaining > 0)
+                return;
+            pill.over = true;
+            pill.ranOut();
+            if (!pill.waits)
                 pill.answer(false);
         }
     }
@@ -122,6 +139,7 @@ Glass {
         // The countdown ring, with the seconds left in it.
         Item {
             objectName: "ring"
+            visible: !pill.waiting
             implicitWidth: 40
             implicitHeight: 40
             Accessible.ignored: true
@@ -160,7 +178,7 @@ Glass {
 
             Text {
                 objectName: "secondsLeft"
-                visible: !pill.assistiveTech
+                visible: !pill.patient
                 anchors.centerIn: parent
                 text: String(Math.ceil(pill.remaining))
                 color: pill.theme.text
@@ -176,7 +194,7 @@ Glass {
 
             Text {
                 objectName: "asks"
-                text: (pill.numbered ? "Assistant " + pill.number + " asks" : "Falling Fast asks") + (pill.assistiveTech ? ". Waiting for your answer" : "")
+                text: (pill.numbered ? "Assistant " + pill.number + " asks" : "Falling Fast asks") + (pill.patient ? ". Waiting for your answer" : "")
                 color: pill.theme.textSecondary
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
@@ -224,6 +242,14 @@ Glass {
                 TapHandler {
                     onTapped: pill.expanded = true
                 }
+            }
+
+            Text {
+                objectName: "keysHint"
+                visible: pill.keysHint !== ""
+                text: pill.keysHint
+                color: pill.theme.textSecondary
+                font.pixelSize: 11
             }
         }
 

@@ -32,6 +32,7 @@ Item {
     signal linkRequested(string url)
     signal skillRequested
     signal browserSetupRequested
+    signal browserLookRequested
     signal setupCheckRequested
     // What it learned: `what` is "on", "auto", "name" or "remove"; `id` is
     // empty for all of it.
@@ -566,6 +567,7 @@ Item {
                 theme: settings.theme
                 setup: settings.view.browser || ({})
                 onSetupRequested: settings.browserSetupRequested()
+                onLookRequested: settings.browserLookRequested()
                 onCopyRequested: kind => settings.copyRequested(kind)
                 onLinkRequested: url => settings.linkRequested(url)
             }
@@ -668,6 +670,15 @@ Item {
             }
 
             GlassToggle {
+                objectName: "tellMe"
+                Layout.fillWidth: true
+                theme: settings.theme
+                label: "Tell me when a task ends or needs me"
+                checked: settings.view.tell_me ?? true
+                onToggled: on => settings.changed("tell_me", on ? "true" : "false")
+            }
+
+            GlassToggle {
                 objectName: "shakeToOpen"
                 Layout.fillWidth: true
                 visible: settings.view.can_shake || false
@@ -706,7 +717,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "The question waits this many seconds, then answers No."
+                    text: "The question floats this many seconds. Then it waits in the popover, or answers No when the task cannot wait."
                     color: settings.theme.text
                     font.pixelSize: 14
                     wrapMode: Text.WordWrap
@@ -716,7 +727,7 @@ Item {
                     objectName: "confirmSeconds"
                     Layout.preferredWidth: 70
                     theme: settings.theme
-                    accessibleName: "Seconds before a question answers No"
+                    accessibleName: "Seconds a question floats"
                     value: String(settings.view.confirm_countdown_s || 10)
                     onCommitted: text => settings.changed("confirm_countdown_s", text)
                 }
@@ -784,6 +795,33 @@ Item {
             Note {
                 objectName: "dailyCapNote"
                 text: settings.view.daily_cap_usd ? "At the limit, a task pauses and asks before it spends more. Only costs the provider reports count: OpenRouter reports them, and calls without a price are named in the question." : "No limit. With one, a task pauses and asks before it spends more."
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Longest a job may run, in minutes"
+                    color: settings.theme.text
+                    font.pixelSize: 14
+                    wrapMode: Text.WordWrap
+                }
+
+                GlassField {
+                    objectName: "longJob"
+                    Layout.preferredWidth: 90
+                    theme: settings.theme
+                    accessibleName: "Longest a job may run, in minutes"
+                    value: String(settings.view.long_job_minutes ?? 30)
+                    onCommitted: text => settings.changed("long_job_minutes", text)
+                }
+            }
+
+            Note {
+                objectName: "longJobNote"
+                text: (settings.view.long_job_minutes ?? 30) > 0 ? "A job goes on past 2 minutes only while it gets somewhere." : "Every job ends after 2 minutes or 10 turns."
             }
 
             // ---------------------------------------------------------- Learned
