@@ -195,8 +195,16 @@ function addHelper() {
 // The brain asks for a helper; the one that answers gets the task. A follow-up
 // from the tray goes on where it was. Else it is one that did such tasks before,
 // an unused one, or a new one. One you talk to here only takes yours.
-async function takeOver(asked, { request_id, text, sender, again }) {
+async function takeOver(asked, { request_id, text, sender, again, part }) {
   const no = (reason) => asked.send("handover.reply", { request_id, reason });
+  if (part) { // a share of the list `asked` works on: an unused helper, gone with its tabs when that is done
+    const h = helpers.find((h) => h !== asked && !h.busy() && !h.s.promised && !h.s.log.length && !h.s.tabs.size) || (helpers.length < MOST ? addHelper() : null);
+    if (!h) return no("busy");
+    h.s.promised = true;
+    setTimeout(() => { h.s.promised = false; }, 20000);
+    if (!(await h.host(request_id, text, "part"))) { no("failed"); await h.quit(); }
+    return;
+  }
   const yours = sender === "user", from = yours ? "tray" : "ai";
   if (!(yours ? settings.tray : settings.guests)) return no("off");
   if (!settings.agreed) return no("agree");
@@ -318,6 +326,7 @@ function helper(n) {
         if (["offer", "kept"].includes(data.learned?.state)) s.offer = { task: data.task_id, ...data.learned };
         if (data.learned && data.learned.state !== "offer") send("learned.set", {}); // the list changed
         line(rest);
+        if (s.guest === "part") line(quit);
       }
     }
   }
@@ -728,7 +737,7 @@ function helper(n) {
     s.offer = null;
     moved = false;
     s.title = text.slice(0, 80);
-    log(from === "tray" ? "you" : "guest", text);
+    log(from === "tray" ? "you" : from === "part" ? "say" : "guest", from === "part" ? `Helps with a long list: ${text}` : text);
     await line(async () => {
       if (s.current == null) await newTab();
       await look();
@@ -765,6 +774,13 @@ function helper(n) {
     for (const id of [...s.tabs.keys()]) release(id);
     leave();
   }
+  async function quit() { // its share of another helper's list is done
+    await closeMine();
+    leave();
+    if (chosen !== me && helpers.length > 1) helpers.splice(helpers.indexOf(me), 1);
+    else Object.assign(s, { guest: "", title: "", log: [] });
+    show();
+  }
   function leave() {
     const p = port;
     port = null;
@@ -773,7 +789,7 @@ function helper(n) {
   const start = () => { if (!port) connect(); };
   const live = () => !!port;
 
-  const me = { n, s, busy, opened, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, leave, live, pageEvent };
+  const me = { n, s, busy, opened, follows, log, send, start, ask, host, stop, peek, look, line, adopt, use, release, gone, closeMine, end, quit, leave, live, pageEvent };
   helpers.push(me);
   helpers.sort((a, b) => a.n - b.n);
   return me;

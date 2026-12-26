@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .repeat import Repeat, mask
+
 FROM_TURN = 6  # a task that ends before needs no list
 MAX_ITEMS = 2000
 SHOWN_CHARS = 1500
@@ -62,11 +64,41 @@ def _names(keys: list[str], room: int) -> str:
     return ", ".join(reversed(out))
 
 
+class Unsaid:
+    """Pages left without a line about them: the model went from order/1 straight to order/2.
+    Nothing is learned that way, nothing can be shared out, and it never saw that the
+    first one was finished. It is told so, at most `TIMES` times in a job."""
+
+    TIMES = 4
+
+    def __init__(self) -> None:
+        self.url, self.title, self.count, self.left, self.told = "", "", 0, "", 0
+
+    def at(self, url: str, title: str, count: int) -> None:
+        """A turn starts on this page, with `count` items written down."""
+        if url == self.url:
+            return
+        next_one = bool(self.url) and re.search(r"\d", url) and mask(url) == mask(self.url)
+        self.left = self.title if next_one and count == self.count and self.told < self.TIMES else ""
+        self.told += bool(self.left)
+        self.url, self.title, self.count = url, title or url, count
+
+    def for_model(self) -> str:
+        if not self.left:
+            return ""
+        return (
+            f'You went from the page "{self.left}" to the next one and wrote no item line for it. If that was an item of '
+            'this task and it is finished, write its line now: item "NAME" done. After this one, open the page with the '
+            "list again: there you see that it is finished, and open the next one from there."
+        )
+
+
 @dataclass
 class Items:
     """What is finished: name -> (done, result), in the order it was."""
 
     seen: dict[str, tuple[bool, str]] = field(default_factory=dict)
+    repeat: Repeat = field(default_factory=Repeat, repr=False, compare=False)  # the steps they share
 
     def __bool__(self) -> bool:
         return bool(self.seen)

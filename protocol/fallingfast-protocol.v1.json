@@ -243,9 +243,9 @@
     },
     "HandoverRequest": {
       "x-events": ["handover.request"], "x-direction": "brain-to-client",
-      "description": "A task for the browser extension: from another AI on this computer (over MCP), or, with sender user, from the user in the app that started the brain (mode browser). again: this session did the user's last one, so the tabs it has are the place to go on. Only to a browser session with the handover capability. The extension answers with handover.reply from the session that will do it, once that one has a tab of its own and has sent a frame of it; the brain then starts the task there.",
+      "description": "A task for the browser extension: from another AI on this computer (over MCP), or, with sender user, from the user in the app that started the brain (mode browser). again: this session did the user's last one, so the tabs it has are the place to go on. part: the job that this session does now is a long list, and another helper is wanted for a share of it; its tabs close when that share is done. Only to a browser session with the handover capability. The extension answers with handover.reply from the session that will do it, once that one has a tab of its own and has sent a frame of it; the brain then starts the task there.",
       "type": "object", "required": ["request_id", "text"], "additionalProperties": false,
-      "properties": {"request_id": {"type": "string", "minLength": 1, "maxLength": 64}, "text": {"type": "string", "minLength": 1, "maxLength": 2000}, "sender": {"enum": ["user"]}, "again": {"type": "boolean"}},
+      "properties": {"request_id": {"type": "string", "minLength": 1, "maxLength": 64}, "text": {"type": "string", "minLength": 1, "maxLength": 2000}, "sender": {"enum": ["user"]}, "again": {"type": "boolean"}, "part": {"type": "boolean"}},
       "examples": [{"request_id": "5f0c1a2b3c4d5e6f", "text": "Find the cheapest train to Porto on Friday"}, {"request_id": "5f0c1a2b3c4d5e6f", "text": "Now sort them by price", "sender": "user", "again": true}]
     },
     "HandoverReply": {

@@ -432,6 +432,42 @@ Three things help a job that long:
 - **If it stops, say "go on".** It takes the job up from that list. The list is kept until you quit Falling Fast or finish the job, and is never written to disk as a list; the task's own note says how far it got.
 - **It waits out a busy model**: up to four more tries over about a minute and a half, and a reply that breaks off is planned again from the screen as it is.
 
+### Steps every item shares
+
+In a long job in your browser, many steps are the same for every item: copy a code into a field, go back to the list, open the next one. After the model did such a step the same way three times, Falling Fast does it without asking the model. The note at the end says how many.
+
+- **It never makes a choice.** What to type after reading a message, or which of two buttons to press, stays with the model.
+- **Anything new on the page goes to the model:** a sentence it has not read, another button, a dialog, a number that never changed before, a row that looks different.
+- **If your request means only some of a list** ("only those over 100"), the model picks each one.
+- **The model does every tenth one itself.** If it does it another way, what was learned is dropped.
+- **Your questions stay.** These steps pass the same safety check, and a step that asked you something is never learned.
+
+When the model goes from one item straight to the next without writing that the first one is finished, it is reminded, and asked to open the next from the list, where it sees that the last one is closed.
+
+It is kept in memory for that job only. `repeat_steps = false` in your own config file or `FALLINGFAST_REPEAT_STEPS=0` turns it off. It is another thing than [requests it can repeat](../clients/browser/README.md#requests-it-can-repeat), which you keep from one day to the next.
+
+### A long list in three tabs
+
+A long list in your browser is shared out over three tabs. The first tab does three items by itself and learns the steps. When more than 12 are left, two more tabs open, start with what it learned, and each takes about five items at a time. Falling Fast hands the items out itself, so no two tabs do the same one.
+
+- **One Stop ends all of them,** from any tab. "Go on" later knows what each tab finished.
+- **One yes for a Book button holds in all three.** Send, Pay, Delete and every other risky button still ask each time. Questions come one at a time, in the first tab's card.
+- **If you add words to the request,** the other tabs stop and the first one goes on alone.
+- **If a tab closes or fails twice in a row,** its items go back on the list. The one it had open is looked at first, because it may be half done.
+- **At the end** the extra tabs close, and the first tab reads the list again before it answers.
+
+It stays in one tab when that is safer or not faster:
+
+| Why | Example |
+|---|---|
+| The order matters, or items share something | "put them all in the cart", "stop at the first one that fails", "in order" |
+| Your request means only some rows | "close those over 100" |
+| Every item uses the same page | A form that keeps its address |
+| Fewer than 13 items are left | |
+| The model runs on this computer | Three tabs would mostly wait for each other |
+
+It does not see that a site gets slow or limits how fast you may click. If a site signs you out for that, turn sharing off: `share_lists = "off"` in your own config file, or `FALLINGFAST_SHARE_LISTS=off`. `"on"` shares also with a model on this computer.
+
 ### Questions during a long job
 
 One yes to a **Book** or **Reserve** button counts for that button, on that site, until the task is done. It does not count for a button that names a price, a page that asks something in a box, or the same form sent twice: those ask again. Send, Pay, Delete, Order and every other risky button ask each time.

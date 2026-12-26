@@ -1922,6 +1922,7 @@ class Verdict:
     # knows a reason. In an everyday app a doubt does not ask (everyday.py).
     doubt: tuple[dict, ...] | None = None
     ordinary: bool = False  # such a doubt, settled right before the line runs
+    asked: bool = False  # a person's yes let it run, now or earlier in this task
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2490,7 +2491,7 @@ class SafetyGate:
                 except Exception:
                     ok = False
             if ok:
-                v.action, v.reason = "allow", v.reason + " (confirmed by user)"
+                v.action, v.reason, v.asked = "allow", v.reason + " (confirmed by user)", True
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
         if v.action != "deny":

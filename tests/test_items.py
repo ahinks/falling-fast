@@ -3,7 +3,7 @@
 import pytest
 
 from fallingfast.brain.grammar import planner_grammar
-from fallingfast.brain.items import HINT, MAX_ITEMS, Items, go_on
+from fallingfast.brain.items import HINT, MAX_ITEMS, Items, Unsaid, go_on
 from fallingfast.commands import Rejected, parse_line
 from test_long_jobs import at_the_desk, order
 
@@ -133,3 +133,22 @@ def test_go_on_takes_the_job_up_where_it_stopped(tmp_path, monkeypatch):
 
     turns = [order(f"Guest {i}x") + f'\nitem "Order {i}" done' for i in range(1, 5)]
     at_the_desk(tmp_path, monkeypatch, play, *turns, 'done "4 booked"', 'done "Nothing to do"')
+
+
+def test_an_item_left_without_a_line_is_asked_for():
+    site, u = "https://desk.example", Unsaid()
+    u.at(f"{site}/", "Desk", 0)
+    u.at(f"{site}/order/1", "Order 1", 0)
+    assert not u.for_model()
+    u.at(f"{site}/order/2", "Order 2", 0)
+    assert '"Order 1"' in u.for_model()
+    u.at(f"{site}/order/2", "Order 2", 0)
+    assert u.for_model(), "until it leaves this page"
+    u.at(f"{site}/order/3", "Order 3", 1)
+    assert not u.for_model(), "it wrote one"
+    u.at(f"{site}/", "Desk", 1)
+    u.at(f"{site}/order/4", "Order 4", 2)
+    assert not u.for_model(), "it came from the list"
+    for k in range(5, 20):
+        u.at(f"{site}/order/{k}", "", 2)
+    assert not u.for_model(), "said often enough"

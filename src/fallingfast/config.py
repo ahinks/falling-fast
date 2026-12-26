@@ -100,6 +100,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "hide_secrets",
         "daily_spend_cap_usd",
         "long_job_minutes",
+        "repeat_steps",
+        "share_lists",
         "drive_allowed",
         "pointer",
         "dexter_url",
@@ -224,6 +226,11 @@ class Config:
     # The longest a job may take while it makes progress. 0: never longer than
     # the two above. A max_turns or max_seconds of the user's own is final.
     long_job_minutes: float = LONG_JOB_MINUTES
+    # In a long browser job, do the steps every item shares without asking the model (brain/repeat.py).
+    repeat_steps: bool = True
+    # Do a long list in three tabs at once (brain/split.py). auto: with a cloud model;
+    # on: also with a model on this computer, which then answers three at a time; off: never.
+    share_lists: str = "auto"
     max_tokens: int = 600
     frames_per_turn: int = 1
     # App sessions: leave the screenshot out of a turn whose list of controls
@@ -687,6 +694,8 @@ def load_config(
         )
     if cfg.text_first not in ("auto", "on", "off"):
         raise ConfigError("text_first must be auto, on or off (check FALLINGFAST_TEXT_FIRST or the config file)")
+    if cfg.share_lists not in ("auto", "on", "off"):
+        raise ConfigError("share_lists must be auto, on or off (check FALLINGFAST_SHARE_LISTS or the config file)")
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check FALLINGFAST_FRAMES_PER_TURN or the config file)")
     early = str(cfg.stt_early or "auto").strip().lower()

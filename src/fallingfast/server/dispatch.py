@@ -293,7 +293,7 @@ class WireGate(SafetyGate):
         key = self.one_yes_key(cmd, v) if v.action == "confirm" else None
         form = self.booking() if key else None
         if key and self.yeses.covers(key, form):
-            v = replace(v, action="allow", reason=f"your yes for {key[1]!r} counts until the task is done")
+            v = replace(v, action="allow", asked=True, reason=f"your yes for {key[1]!r} counts until the task is done")
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
@@ -721,6 +721,13 @@ class SessionBrain(Brain):
             # many on screen, drawing paused), or an inspect the client failed:
             # the model gets the feedback line, nothing was acted on, the run
             # goes on. Interrupting here dropped the turn's `done` (public #938).
+            return
+        if timing.extra.get("not_mine"):
+            # Another tab's item: nothing was sent, the rest of this reply is
+            # skipped, and the model is told which are its own. A tab that
+            # does nothing else ends as stuck (REFUSED_TURNS_LIMIT).
+            self._done_summary = None
+            self.interrupt("command rejected")
             return
         if error or timing.extra.get("verdict") == "deny":
             self._done_summary = None

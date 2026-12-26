@@ -174,6 +174,7 @@ class Hub:
         s.browser = browser
         s.on_hand_over = self.taken
         s.lend = None if browser else self.lend
+        s.part = self.part if browser else None
         sessions = self.browsers if browser else self.sessions
         try:
             async with asyncio.timeout(10):
@@ -324,11 +325,18 @@ class Hub:
             raise ValueError(says.get(why, says["failed"]))
         return helper
 
-    async def ready(self, text, before=None, **sender) -> tuple:
+    async def part(self, session, text):
+        """Another helper in the browser of `session`, for a share of its job, or None."""
+        if "handover" not in session.capabilities:
+            return None
+        helper, _ = await self.ready(text, only=session, part=True)
+        return helper if helper is not session else None
+
+    async def ready(self, text, before=None, only=None, **sender) -> tuple:
         """(helper, None): a browser session with a tab ready for `text`.
         (None, why): there is none; why is None without a browser."""
         why = None
-        for asked in sorted(self.helpers(), key=lambda s: s is not before):
+        for asked in [only] if only else sorted(self.helpers(), key=lambda s: s is not before):
             key = secrets.token_hex(8)
             answer = self._hand_overs[key] = asyncio.get_running_loop().create_future()
             try:
