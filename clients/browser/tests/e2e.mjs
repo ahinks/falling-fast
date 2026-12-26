@@ -97,7 +97,7 @@ if (process.env.BENCH) {
   env.FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL = `http://127.0.0.1:${model.address().port}/v1`;
 }
 const owner = randomBytes(32).toString("hex"); // the tray hands the brain it starts such a token
-const startBrain = () => spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", process.env.BENCH ? "openai-compatible:stand-in" : "fake:test", "--decider", "local", "--runs-dir", runs], { env: { ...env, FALLINGFAST_OWNER_TOKEN: owner }, stdio: ["ignore", "ignore", "pipe"] });
+const startBrain = (model = process.env.BENCH ? "openai-compatible:stand-in" : "fake:test", more = {}) => spawn(python, ["-m", "fallingfast", "serve", "--port", String(freePort), "--provider", model, "--decider", "local", "--runs-dir", runs], { env: { ...env, ...more, FALLINGFAST_OWNER_TOKEN: owner }, stdio: ["ignore", "ignore", "pipe"] });
 let brain = startBrain();
 let brainLog = "";
 brain.stderr.on("data", (d) => (brainLog += d));
@@ -569,6 +569,60 @@ const tests = {
     await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
     await until("closed with its tab", async () => (await tabs()) === "form" && !ctx.pages().some((p) => p.url() === at("tidy")));
     assert.ok(await panel.evaluate(() => document.querySelector("#helpers").hidden));
+  },
+  async "does a long list in three tabs, each item once, and closes the extra two"() {
+    const total = 18;
+    // What is done is kept in the browser, as a site keeps it for everyone signed in.
+    PAGES.letters = `<h1>Letters</h1><table id=t></table><script>for (let k = 1; k <= ${total}; k++) t.insertAdjacentHTML("beforeend", "<tr><td><a href='letter?k=" + k + "'>Letter " + k + "</a></td><td>" + (localStorage["l" + k] ? "read" : "new") + "</td></tr>")</script>`;
+    PAGES.letter = `<h1 id=h></h1><button id=b>Mark as read</button><p>${"Words. ".repeat(8)}</p><script>const k = new URL(location).searchParams.get("k"); h.textContent = "Letter " + k; b.onclick = () => { localStorage["l" + k] = +(localStorage["l" + k] || 0) + 1; location = "letters"; }</script>`;
+    // A model that reads its prompt: only so can one script answer three tabs.
+    const reads = (text) => {
+      const where = text.match(/^Page: ".*" (\S+)$/m)?.[1] ?? "";
+      if (where.includes("letter?")) return 'press #1';
+      if (!where.includes("letters")) return `open "${at("letters")}"`;
+      const done = text.match(/Finished items \(\d+\)[^\n]*/)?.[0] ?? "";
+      const rows = [...text.matchAll(/^(?:#(\d+)|Letter (\d+)) \| (new|read)/gm)].map((m) => [Number(m[1] || m[2]), m[3]]);
+      const mine = text.match(/open now: Letter (\d+)/)?.[1] ?? (text.includes("Yours:") ? null : rows.filter(([, is]) => is === "read").at(-1)?.[0]);
+      const said = mine && !new RegExp(`Letter ${mine}\\b`).test(done.replace(/Letter (\d+) to (\d+)/g, (_, a, b) => Array.from({ length: b - a + 1 }, (_, i) => `Letter ${Number(a) + i}`).join())) ? `item "Letter ${mine}" done\n` : "";
+      const yours = text.match(/Yours: Letter (\d+)/)?.[1], next = yours ?? (text.includes("Yours: no more") ? null : rows.find(([, is]) => is === "new")?.[0]);
+      return said + (next ? `press #${next}` : text.includes("Yours: no more") ? "" : 'done "All read"');
+    };
+    let most = 0;
+    const model = createServer((q, r) => {
+      let body = "";
+      q.on("data", (d) => (body += d)).on("end", async () => {
+        if (!body) return r.end("{}");
+        const m = JSON.parse(body).messages.at(-1).content;
+        most = Math.max(most, ctx.pages().filter((p) => p.url().includes("/letter")).length);
+        await new Promise((done) => setTimeout(done, 150));
+        r.setHeader("content-type", "text/event-stream");
+        r.end(`data: ${JSON.stringify({ choices: [{ delta: { content: reads(typeof m === "string" ? m : m.map((p) => p.text ?? "").join("\n")) + "\n" } }] })}\n\ndata: [DONE]\n\n`);
+      });
+    }).listen(0, "127.0.0.1");
+    await new Promise((r) => model.once("listening", r));
+    const restart = async (...how) => {
+      const gone = new Promise((r) => brain.once("exit", r));
+      brain.kill("SIGKILL");
+      await gone;
+      brain = startBrain(...how);
+      brain.stderr.on("data", (d) => (brainLog += d));
+    };
+    await restart("openai-compatible:reads", { FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${model.address().port}/v1`, FALLINGFAST_SHARE_LISTS: "on" });
+    try {
+      await start([], "mark every letter as read");
+      await finished();
+      const list = await page("letters");
+      assert.deepEqual(await list.evaluate((n) => Array.from({ length: n }, (_, i) => localStorage["l" + (i + 1)]), total), Array(total).fill("1"), "every letter once");
+      assert.equal(most, 3);
+      assert.match((await said()).join("\n"), /3 tabs do it now[^]*18 items done/);
+      // Yours, the panel, and what the first helper lists as its own.
+      await until("the extra tabs closed", async () => ctx.pages().length === 2 + (await panel.evaluate(() => document.querySelectorAll("#tabs .name").length)));
+      await until("their helpers gone", async () => await panel.evaluate(() => document.querySelector("#helpers").hidden));
+      assert.equal(await frontTab(), at("yours"));
+    } finally {
+      model.close();
+      await restart();
+    }
   },
   async "takes a task from another AI once you allow it, in tabs of its own"() {
     const mcp = (args) => new Promise((done) => execFile(python, ["-c", `

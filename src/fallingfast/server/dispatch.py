@@ -722,6 +722,13 @@ class SessionBrain(Brain):
             # the model gets the feedback line, nothing was acted on, the run
             # goes on. Interrupting here dropped the turn's `done` (public #938).
             return
+        if timing.extra.get("not_mine"):
+            # Another tab's item: nothing was sent, the rest of this reply is
+            # skipped, and the model is told which are its own. A tab that
+            # does nothing else ends as stuck (REFUSED_TURNS_LIMIT).
+            self._done_summary = None
+            self.interrupt("command rejected")
+            return
         if error or timing.extra.get("verdict") == "deny":
             self._done_summary = None
             # A previous click may have succeeded. Its screen cannot verify the refused step.

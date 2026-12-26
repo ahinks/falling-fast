@@ -192,6 +192,9 @@ class Share:
             size = max(1, min(BLOCK, -(-len(self.free) // len(self.mine))))
             has += [self.free.popleft() for _ in range(size)]
 
+    def is_finished(self, label: str) -> bool:
+        return label not in self.free and not any(label in has for has in self.mine.values())
+
     def finished(self, tab: int, label: str) -> None:
         if label in self.mine.get(tab, ()):
             self.mine[tab].remove(label)
@@ -291,10 +294,17 @@ class Seat:
             self.share.open[self.tab] = target
         elif cmd.verb == "item":
             named = self.share.label(cmd.args["name"])
-            label = named if named in self.items else self.now
+            label = named or self.now  # the model may name it in words of its own
             self.fails = 0 if cmd.args["done"] else self.fails + 1
-            if label:
+            if label in self.items:
                 self.share.finished(self.tab, label)
+
+    def miscounts(self, cmd: Command) -> str:
+        """Why this item line does not count, or "": another tab does that one, or nobody yet."""
+        named = self.share.label(cmd.args["name"])
+        if named and named not in self.items and not self.share.is_finished(named):
+            return f"{named} is not yours, so that line was not counted. {self.hint()}"
+        return ""
 
     @property
     def gives_up(self) -> bool:
@@ -322,7 +332,7 @@ class Seat:
             n = len(self.share.by_others)
             return "end" + (
                 f"All {len(self.share.order)} items that were shared out are finished, {n} of them in other tabs. "
-                f"This page may be from before that: open {self.share.list} again, then do what is left of the task."
+                "Do what is left of the task."
                 if n
                 else ""
             )

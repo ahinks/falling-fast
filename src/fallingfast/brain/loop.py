@@ -65,7 +65,7 @@ from ..types import Frame
 from ..usage import UsageSink, usage_kw
 from ..verdict import LoopGuard
 from ..platforms import resolve_platform
-from . import until
+from . import split, until
 from ..point.dexter import PointResult
 from ..point.listed import beside, line_for
 from .added import Added
@@ -593,6 +593,7 @@ class Brain:
         self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
         self.items = Items()  # what is finished of a long job; a session may hand one on
         self.seat = None  # its place at a list that several tabs do (split.py)
+        self._reload = ""  # the list, when other tabs changed it since this page was read
         self.share_out = None  # the session's: takes a split.Plan and starts the other tabs
         self.progress = Progress(self)
         # Seconds the answers of the user took so far (server/session.py counts them).
@@ -1489,6 +1490,7 @@ class Brain:
                 assessment.cancel()
             timing.dispatched_t = self.clock.now()
             timing.extra["verdict"] = "deny"
+            timing.extra["not_mine"] = True
             self._finish_timing(timing)
             return
         if self.seat is not None and cmd.verb != "item":
@@ -1498,6 +1500,11 @@ class Brain:
                 assessment.cancel()
             timing.extra["verdict"] = "allow"
             timing.dispatched_t = self.clock.now()
+            if self.seat is not None and (why := self.seat.miscounts(cmd)):
+                self.feedback.append(why)
+                self._log("not_mine", line=cmd.as_written)
+                self._finish_timing(timing)
+                return
             if again := self.items.add(cmd.args["name"], cmd.args["done"], cmd.args["result"]):
                 self.feedback.append(again)
             self.print(f"  {self.items.count()}")
@@ -2005,7 +2012,10 @@ class Brain:
             if was is not None and was == self._for_the_user and self._prev_actions:
                 self.feedback.append(STILL_FOR_THE_USER)
         steps = self.items.repeat
-        start = self.seat is not None and not self.seat.leads and turn == 1  # another tab opens the list first
+        # Another tab opens the list first, and the first tab opens it again once the others stopped.
+        start, self._reload = self._reload, ""
+        if self.seat is not None and not self.seat.leads and turn == 1:
+            start = self.seat.share.list
         view = (
             steps.look(table)
             if page is not None and not start and self.cfg.repeat_steps and not self.cfg.dry_run
@@ -2088,7 +2098,7 @@ class Brain:
                 "app_notes": None,
             }
         )
-        self.feedback = []
+        self.feedback = self.feedback if start else []  # the model reads it on the page that opens
         images = (list(frames) if picture else []) + self.extra_images
         self.extra_images = []
         prompt = system_prompt(
@@ -2110,7 +2120,7 @@ class Brain:
         messages = [Message("system", prompt), Message("user", context)]
         planner, known = self.provider, None
         if start:
-            known = [f"open {quote(self.seat.share.list)}"]
+            known = [f"open {quote(start)}"]
             planner = Known(known)
         if view is not None:
             known = steps.lines(view, self.items.seen) if self.items and not told and not images else None
@@ -2977,6 +2987,9 @@ class Brain:
         return not (self._stopping() or self.added.new)
 
     def _back_alone(self) -> None:
+        share = self.seat.share
+        if self.seat.leads and share.by_others and (self.seat.over or split.page(self._page_url()) == share.list):
+            self._reload = share.list  # else what they finished still looks open here, and is done twice
         self.seat = self.items.repeat.before.seat = None
 
     async def _alone_again(self) -> None:

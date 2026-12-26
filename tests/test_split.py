@@ -9,6 +9,7 @@ from test_repeat import CODES, HOST, Orders, Site
 from test_protocol_spec import client_says
 
 from fallingfast.brain.split import Plan, Share, depends
+from fallingfast.commands import parse_line
 from fallingfast.providers.fake import FakeProvider
 
 TASK = "close all orders"
@@ -44,6 +45,7 @@ class Office:
 class Tab(Orders):
     pays = None  # an order whose Close button pays
     rogue = False
+    muddled = False  # now and then it means another tab's order
 
     def __init__(self, office):
         super().__init__(office.folder)
@@ -111,6 +113,10 @@ class Tab(Orders):
             return f'type #2 "{CODES[k] if k in self.office.booked else NAMES[k]}"\npress #3'
         done = {n for n, _ in self.office.closed}
         said = ""
+        if self.muddled and self.asked_model % 3 == 0:
+            other = next((t.at for t in self.office.tabs if t is not self and t.stage != "list"), 0)
+            if other:
+                return [f'item "Order {other}" done "x"', f"press #{other}"][self.asked_model // 3 % 2]
         if k in done and k not in self.reported:
             self.reported.add(k)
             said = f'item "Order {k}" done "code {CODES[k]}"\n'
@@ -212,6 +218,19 @@ def test_a_tab_cannot_touch_what_is_not_its_own(tmp_path, monkeypatch):
     play(tmp_path, monkeypatch, check)
 
 
+def test_a_model_that_mixes_up_the_tabs_does_no_harm(tmp_path, monkeypatch):
+    """Its line for another tab's order is not counted, not run, and does not end the job."""
+    monkeypatch.setattr(Tab, "muddled", True)
+
+    async def check(office, asked):
+        done = await asked
+        assert done["state"] == "done", notes(office)
+        each_once(office)
+        assert "30 items done" in notes(office)
+
+    play(tmp_path, monkeypatch, check)
+
+
 def test_new_words_bring_it_back_to_one_tab(tmp_path, monkeypatch):
     async def check(office, asked):
         await until(lambda: len(office.tabs) == 3 and all(t.reported for t in office.tabs))
@@ -280,12 +299,21 @@ def share(n=20):
     return Share(Plan(HOST + "/", names[0], names[1:], (HOST + "/order/", "")))
 
 
+def command(line):
+    return parse_line(line)
+
+
 def test_blocks_are_handed_out_once_and_come_back():
     s = share()
     lead, b, c = s.lead, s.seat(), s.seat()
     assert lead.items == [f"Order {k}" for k in range(4, 10)] and (b.items[0], c.items[0]) == ("Order 10", "Order 15")
     given = [x for seat in (lead, b, c) for x in seat.items]
     assert len(given) == len(set(given))
+    assert "not yours" in b.miscounts(command('item "Order 4" done "x"')) and not b.miscounts(
+        command('item "Order 10" done "x"')
+    )
+    b.ran(command('item "Order 4" done "x"'))
+    assert "Order 4" in lead.items and "Order 10" in b.items
     s.open[2] = "Order 10"
     s.leave(2)
     assert s.half == ["Order 10"] and "Order 10" in lead.items and s.free[0] == "Order 11" and b.over
