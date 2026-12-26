@@ -25,12 +25,16 @@
 
 Hold **Ctrl+Space**, say what you want, let go. Falling Fast looks at your screen, does the steps in your apps, and asks before anything you cannot undo.
 
-It runs up to three assistants at once, works with the AI you pick, and shows what every request used. Its brain started from [Freefall](https://github.com/walidboulanouar/freefall), an open source agent for the Mac. [Credits](#credits)
+It runs up to three assistants at once, works with the AI you pick, and shows what every request used.
+
+**It makes AI computer use cheaper.** A job of 60 orders on a website cost **$0.06** with a small model inside Falling Fast, $1.12 with the same model alone and $0.57 with a big one alone. It does not save in every case: [what it saves, and when it does not](#what-it-saves).
+
+Its brain started from [Freefall](https://github.com/walidboulanouar/freefall), an open source agent for the Mac. [Credits](#credits)
 
 > [!IMPORTANT]
 > **This is a preview.** The automatic tests pass, but nobody has finished the [real desktop checklist](clients/tray/CHECKLIST.md) yet, on KDE or on Windows. Drive mode, which moves your real mouse, stays locked until that is done.
 
-**Jump to:** [Install](#install) · [First five minutes](#first-five-minutes) · [Use it from another AI (MCP)](#use-it-from-another-ai-mcp) · [Features](#features) · [How it works](#how-it-works) · [Token use](#token-use-and-speed) · [Safety](#safety) · [Compared](#compared) · [Credits](#credits)
+**Jump to:** [Install](#install) · [First five minutes](#first-five-minutes) · [Use it from another AI (MCP)](#use-it-from-another-ai-mcp) · [Features](#features) · [How it works](#how-it-works) · [What it saves](#what-it-saves) · [Token use](#token-use-and-speed) · [Safety](#safety) · [Compared](#compared) · [Credits](#credits)
 
 ## Install
 
@@ -250,6 +254,65 @@ It is new and off until you turn it on. On a Linux test machine, ten everyday ap
 
 The part that thinks (the "brain") is Python and runs on your computer. The tray app is Rust and Qt 6.
 
+## What it saves
+
+**In short:** it saves money when a small, fast model gets a whole job in one go. It does not when an expensive model keeps checking in, or waits for a slow helper. Quality stayed about the same, and so did the time.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-savings-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-savings-light.svg">
+    <img src="assets/falling-fast-savings-light.svg" alt="What 60 orders booked on a website cost: Haiku inside Falling Fast $0.06, Opus directing Haiku in Falling Fast $0.24, Opus alone $0.57 with one order wrong, Haiku alone $1.12." width="760">
+  </picture>
+</p>
+
+| Situation | With Falling Fast | Without | Saves? |
+|---|---|---|---|
+| **21 tasks on real websites**, Haiku | **$0.013**, 20 of 21 right | $0.093, 21 of 21 right | **Yes**, about 7 times |
+| **20 tasks in Linux apps**, Haiku | **$0.04**, 20 of 20 right | $0.91, 20 of 20 right | **Yes**, about 20 times |
+| **A long job, 60 orders**, Haiku | **$0.06**, all right | $1.12, all right | **Yes**, about 18 times |
+| **The same long job, Opus in charge** | **$0.24**, all right (Opus hands it to Haiku once) | $0.57, one order wrong (Opus alone) | **Yes**, less than half |
+| **Browser tasks, Opus does the clicking**, per 1,000 | **$18.68** | $42.80, from plain screenshots | **Yes**, less than half |
+| **Four big creative jobs**, Opus hands over many small steps | $3.73, all checks passed | $3.25, all checks passed | **No**, 15% more |
+| **Opus directs a slow local model** | $3.22 for one of those jobs | $3.25 for all four | **No** |
+
+**Read this before you quote a number:**
+
+- **Part of the gap is start-up text** of Claude Code, the program that ran the AI alone. Without it, we estimate that the three Haiku rows save about 2.5, 5 and 6 times, and that Opus in charge still pays about a quarter of Opus alone.
+- **Most rows are one run each.** Trust the big gaps, not the cents. What the app itself sent is counted, what an AI used around it or alone is billed tokens, all at list price. The per 1,000 row is counted on both sides.
+- **The one website miss is a login.** Falling Fast never types your passwords.
+- **It asks before each Book, Send, Pay and Delete.** In the long job that was 79 questions. The test said yes to all of them.
+- **A task stops after 10 turns** unless you raise the limit, as we did for the long job.
+
+**How it saves**
+
+1. **It sends less.** The AI gets the screen as it is now, mostly as text, not every screenshot and step that came before. That is why long jobs gain most.
+2. **A small model does the clicking.** The expensive one only plans, or is not needed.
+3. **Some things need no model at all.** [Instant commands, workflows and requests it learned](#token-use-and-speed) run without a planning call, or with one to read out an answer. They are not part of the table above.
+
+**Which setup to pick**
+
+| For | Pick |
+|---|---|
+| Everyday tasks and long, repetitive jobs | Haiku inside Falling Fast |
+| A long job with a strong model in charge | Let it hand over the **whole job once**, to a small and fast model |
+| Paintings and other art | The strong model draws by itself through Falling Fast. Those pictures got the best marks, 9 out of 10 |
+| Free, and simple | A local model. Check its work |
+
+**Is it faster?** No, about the same:
+
+| Job | Haiku inside Falling Fast | Haiku alone |
+|---|---|---|
+| 21 website tasks | 2 min 32 s | 3 min 4 s |
+| 20 app tasks | 12 min 46 s | 11 min 49 s |
+| 60 orders | about 10 min | about 8 min |
+
+**A free local model is not there yet.** On 4 processor cores without a graphics card it got 19 of 21 website tasks (about 62 minutes) and 10 of 20 app tasks (about 117 minutes), and it often said that a miss was done. A bigger one on a better computer may do more. We have not measured that.
+
+![Six paintings of a house by a lake at sunset, with their marks. The best two were drawn stroke by stroke through Falling Fast.](assets/falling-fast-paintings.png)
+
+[How we measured, and what these numbers do not say](BENCHMARKS.md#is-it-worth-it-real-websites-real-apps-and-four-big-jobs) (25 and 26 December 2026, on Linux)
+
 ## Token use and speed
 
 Every request shows what it used: model calls, tokens, screenshots, time, and the cost when the provider reports one. Voice and typing are counted separately, and a number nobody reported is never made up.
@@ -315,24 +378,7 @@ All 45 runs ended right, also with other words and when a button was renamed. Wh
 
 The busy column is the one to expect at home. The slower games include the time the page itself makes you wait. [How to run them](docs/manual.md#reflex-tests)
 
-**Is it worth it?** The same jobs with and without Falling Fast, on real websites and in real apps, judged by code (25 December 2026):
-
-| Jobs | Haiku inside Falling Fast | Haiku alone | A free local model inside Falling Fast |
-|---|---|---|---|
-| **21 tasks on real websites** | 20 of 21, 2 min 32 s, **$0.013** | 21 of 21, 3 min 4 s, $0.093 | 19 of 21, about 62 min, **$0** |
-| **20 tasks in Linux apps** | 20 of 20, 12 min 46 s, **$0.04** | 20 of 20, 11 min 49 s, $0.91 | 10 of 20, about 117 min, **$0** |
-
-- **Everyday tasks: yes.** As good, as fast, for a seventh of the price on websites and a twentieth in apps. Part of that gap is the start-up text of Claude Code, which ran Haiku alone: without it, we estimate $0.032 and $0.21, still two to five times as much. The one miss is a login, because it never types your passwords.
-- **The free local model: for simple things, for now.** It got half of the app tasks right, and often said that a miss was done. It scored 11 of 20 before a round of fixes and 10 after it. This was a small, squeezed model on 4 processor cores. Haiku got all 20 for 4 cents.
-- **Long jobs: that is where it pays most.** Booking 60 orders on a website cost **$0.06** with Haiku inside Falling Fast, $1.12 with Haiku alone and $0.57 with Opus alone, which got one wrong. Opus directing Haiku: $0.24. One run each, and it was not faster.
-- **Big jobs:** a strong model that hands every step to a small one got everything right, but cost 15% more than doing it alone ($3.73 against $3.25), because it waited too long. We made the waiting cheaper since and have not measured it again. With the slow local model as the helper, one of the four jobs alone cost $3.22: do not pair them.
-- **Art:** the strong model should draw by itself through Falling Fast. Those pictures got the best marks, 9 out of 10.
-
-![Six paintings of a house by a lake at sunset, with their marks. The best two were drawn stroke by stroke through Falling Fast.](assets/falling-fast-paintings.png)
-
-[How we measured, and what these numbers do not say](BENCHMARKS.md#is-it-worth-it-real-websites-real-apps-and-four-big-jobs)
-
-**What it saves with live cloud models.** The same model did the same 21 browser tasks inside Falling Fast and from plain screenshots, judged by code (25 December 2026):
+**Against plain screenshots, with live cloud models.** The same model did the same 21 browser tasks inside Falling Fast and from plain screenshots, judged by code (25 December 2026):
 
 | Model | Way | Tasks passed | Tokens in per task | List price per 1,000 tasks |
 |---|---|---:|---:|---:|

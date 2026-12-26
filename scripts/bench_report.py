@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_speed import pct, replay_table, table  # noqa: E402
+from savings_chart import LOOKS, savings_chart  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "benchmarks"
@@ -1091,6 +1092,9 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="exit 1 if either output differs from the raw runs")
     args = ap.parse_args()
     outputs = {OUT: render(), PICKS: json.dumps(model_picks(RUNS), indent=2) + "\n"}
+    long_runs = json.loads((RUNS / "gamut" / "long-job.json").read_text(encoding="utf-8"))["runs"]
+    for look in LOOKS:
+        outputs[ROOT / "assets" / f"falling-fast-savings-{look}.svg"] = savings_chart(long_runs, look)
     for path, text in outputs.items():
         if args.check:
             if not path.exists() or path.read_text(encoding="utf-8") != text:
