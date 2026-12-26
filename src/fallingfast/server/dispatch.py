@@ -475,6 +475,9 @@ RECOVERY_HINTS = {
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and ask the user to switch to Drive mode.",
 }
+NEW_DIALOG = (
+    "A dialog opened while you wrote your reply, so none of its lines ran. See to the dialog, then write them again."
+)
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
@@ -513,6 +516,7 @@ class SessionBrain(Brain):
     recording: Recording | Recorder | None = None
     undo_log: undo.Done | None = None  # what "undo that" can go back on
     _recoveries = 0
+    _acted_on = None  # the list the last line that did something was written for
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
     def __init__(self, *args, **kwargs):
@@ -621,6 +625,10 @@ class SessionBrain(Brain):
             return  # past this turn's mouse-drawing limit: no command id, the run goes on next turn
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
+        if self.refuses_for_a_new_dialog(cmd, timing, assessment):
+            return  # planned without it: no command id, the model sees it next turn
+        if cmd.verb in MUTATING:
+            self._acted_on = self.table
         if not s.local:
             self.executor.held.keys = list(s.state.get("held", []))
         s.serial += 1
@@ -700,15 +708,43 @@ class SessionBrain(Brain):
         why = type_too_long(cmd, s.mode, s.platform)
         if why is None:
             return False
+        self.confirmed.append(f"type ({len(cmd.args['text'])} characters) (refused: too long for Windows Drive)")
+        self.print(f"  REFUSED type of {len(cmd.args['text'])} characters: over {WINDOWS_DRIVE_TYPE_CHARS}")
+        self._log("type_too_long", chars=len(cmd.args["text"]))
+        self._refuse_unsent(cmd, timing, assessment, "type_too_long", why)
+        return True
+
+    def refuses_for_a_new_dialog(self, cmd, timing, assessment) -> bool:
+        """The first line of a reply, on the assistant's own desktop, when a
+        dialog opened after the list the model was shown. It would take the
+        keys: LibreOffice's welcome box swallowed whole tables that way."""
+        if (
+            not self.cfg.own_desktop
+            or cmd.verb not in MUTATING
+            or cmd.verb in ("open", "copy")
+            or cmd.raw.split() == ["press", "escape"]
+            or self.elements is None
+            or self.table is None
+            or self._acted_on is self.table  # an earlier line may have opened it, to be filled in by this one
+        ):
+            return False
+        now = self.elements.latest
+        if now is None or now is self.table or self.table.has_dialog() or not now.has_dialog():
+            return False
+        self.confirmed.append(f"{cmd.raw} (not run: a dialog had opened)")
+        self.print(f"  NOT RUN {cmd.raw}: a dialog opened after the list")
+        self._log("new_dialog", raw=cmd.raw)
+        self._refuse_unsent(cmd, timing, assessment, "new_dialog", NEW_DIALOG)
+        return True
+
+    def _refuse_unsent(self, cmd, timing, assessment, what: str, why: str) -> None:
+        """Stop this turn at a line that never went out, and tell the model."""
         self._not_run(cmd)
         if assessment is not None:
             assessment.cancel()
         timing.dispatched_t = self.clock.now()
         timing.extra["verdict"] = "deny"
-        timing.extra["type_too_long"] = True
-        self.confirmed.append(f"type ({len(cmd.args['text'])} characters) (refused: too long for Windows Drive)")
-        self.print(f"  REFUSED type of {len(cmd.args['text'])} characters: over {WINDOWS_DRIVE_TYPE_CHARS}")
-        self._log("type_too_long", chars=len(cmd.args["text"]))
+        timing.extra[what] = True
         self._finish_timing(timing)
         self._done_summary = None
         self._refused_turn = True
@@ -718,7 +754,6 @@ class SessionBrain(Brain):
             self.feedback.append(why)
         else:
             self.killswitch.trigger("command failed or denied")
-        return True
 
     async def report(self, timing):
         cmd_id = timing.extra.get("cmd_id")

@@ -259,6 +259,9 @@ class ElementTable:
         # An address or a path is there to be typed over; a page of text is not.
         return quote(value[:PROMPT_VALUE_CHARS]) + (CUT if el.get("cut") else " (cut)")
 
+    def has_dialog(self) -> bool:
+        return any(el.get("layer") == "dialog" for el in self.elements.values())
+
     def says_enough(self) -> bool:
         """The list alone can stand in for the screenshot: it is whole and
         nearly every control in it has a name. A canvas, a game or an app with

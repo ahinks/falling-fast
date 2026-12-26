@@ -468,3 +468,55 @@ def test_a_search_that_fails_in_thunar_says_that_its_icons_are_not_listed(monkey
 
     asyncio.run(run())
     assert "did not run (words_not_found): Files shown as icons" in seen[1][1]
+
+
+def test_what_was_written_before_a_dialog_opened_does_not_go_into_it(monkeypatch):
+    """LibreOffice's welcome box opened while a slow model wrote its reply, took
+    the whole table and the file's name, and the model said it was saved."""
+    as_brain_host(monkeypatch, "linux")
+    cell = dict(n=1, role="field", value="A1", x=1, y=1, w=20, h=10)
+    menu = dict(n=2, role="menuitem", title="File", x=30, y=1, w=20, h=10)
+    box = dict(n=1, role="button", title="Next", layer="dialog", dialog="Welcome", x=50, y=50, w=20, h=10)
+
+    def listed(name, *elements):
+        return dict(table=name, frame_seq=17, frame=[128, 96], elements=[dict(e) for e in elements])
+
+    told = []
+    opened = asyncio.Event()
+
+    class Slow(FakeProvider):
+        async def stream(self, messages, *a, **kw):
+            told.append(messages[-1].content)
+            if len(told) == 1:
+                await opened.wait()
+                lines = ['type "12"', "press return"]
+            else:
+                lines = ["press escape", 'type "12"', "press ctrl+s", 'type "a.ods"', 'done "ok"']
+            for line in lines:
+                yield line + "\n"
+
+    monkeypatch.setattr("fallingfast.server.session.get_provider", lambda *_: Slow())
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    ran = []
+
+    async def run():
+        async with client("background", platform="linux", capabilities=["own_desktop", "ax.elements"]) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "ax.elements", **listed("t1", cell, menu))
+            await send(ws, "input.text.append", text="put 12 in A1 and save it")
+            while not told:
+                await asyncio.sleep(0.01)
+            await send(ws, "ax.elements", **listed("t2", box, dict(cell, n=2), dict(menu, n=3)))
+            while s.elements.latest.table != "t2":
+                await asyncio.sleep(0.01)
+            opened.set()
+            for _ in range(4):
+                c = (await until(ws, "computer.commands"))["cmds"][0]
+                ran.append(c["line"])
+                if c["line"] == "press ctrl+s":  # this dialog was asked for
+                    await send(ws, "ax.elements", **listed("t3", dict(box, dialog="Save"), dict(cell, n=2)))
+                await ack(ws, c)
+
+    asyncio.run(run())
+    assert ran == ["press escape", 'type "12"', "press ctrl+s", 'type "a.ods"']
+    assert "A dialog opened while you wrote your reply, so none of its lines ran" in told[1]
