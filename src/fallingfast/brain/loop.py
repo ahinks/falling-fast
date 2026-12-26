@@ -74,6 +74,7 @@ from .grounded import unseen
 from .items import FROM_TURN, HINT, Items
 from .progress import Progress
 from .prompt import build_context, system_prompt
+from .repeat import HINT as WRITTEN_FOR_YOU
 from .repeat import Known
 from .stream_guard import StreamGuard
 
@@ -2775,8 +2776,9 @@ class Brain:
         """The list of a long job, and how to keep one, once a task gets long."""
         if not self.progress.long or (turn < FROM_TURN and not self.items):
             return []
+        written = WRITTEN_FOR_YOU if self.items.repeat.count else ""
         shared = self.seat.hint() if self.seat is not None else ""
-        return [said for said in (self.items.for_model(), HINT, shared) if said]
+        return [said for said in (self.items.for_model(), HINT, written, shared) if said]
 
     def _items_said(self) -> str:
         if not self.items:
