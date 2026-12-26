@@ -252,6 +252,7 @@ function helper(n) {
   const openTabs = new Map(); // table -> {n: tab id}
   const halts = new Set(); // page calls to let go of when a box opens
   let acting = false; // a line of its own is at work in the page
+  let asked = false; // you pressed Start, and nothing says yet that it began
   const busy = () => s.tasks.some((t) => t.running);
   // Is a tab this page opens now its own? In a tab you handed over, only one a
   // line of its own opened: what you open there stays yours.
@@ -292,6 +293,8 @@ function helper(n) {
       turn++;
       if (s.link !== "offline") s.link = /not found|forbidden|no such native/i.test(why) ? "missing" : "offline";
       if (busy()) log("error", "Falling Fast closed, so the task stopped.");
+      else if (asked) log("error", "Falling Fast closed before it began, so nothing was done. Ask again when it is ready.");
+      asked = false;
       s.tasks = [];
       s.ask = s.offer = null;
       if (!helpers.some((h) => h.s.link === "ready")) learned = null;
@@ -318,7 +321,7 @@ function helper(n) {
       const t = s.tasks.find((x) => x.id === data.task_id) || s.tasks[s.tasks.push({ id: data.task_id }) - 1];
       const was = t.running;
       t.running = data.state === "active";
-      if (t.running) s.promised = false;
+      if (t.running) s.promised = asked = false;
       if (was && !t.running) {
         turn++;
         s.ask = null;
@@ -760,13 +763,18 @@ function helper(n) {
     s.title = text.trim().slice(0, 80);
     log("you", text.trim());
     let sent = false;
+    asked = true;
     await line(async () => {
       if (s.current == null) await newTab();
       await look();
-      send("input.text.append", { text: text.trim() });
       sent = true;
+      if (!asked) return; // it closed meanwhile, and the panel says so
+      send("input.text.append", { text: text.trim() });
     });
-    if (!sent) log("error", "It could not look at its tab, so nothing started. Close that tab and ask again.");
+    if (!sent) {
+      asked = false;
+      log("error", "It could not look at its tab, so nothing started. Close that tab and ask again.");
+    }
   }
 
   async function end() { // the user is done with this helper

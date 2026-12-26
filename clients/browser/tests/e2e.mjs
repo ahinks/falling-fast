@@ -618,6 +618,8 @@ const tests = {
       const gone = new Promise((r) => brain.once("exit", r));
       brain.kill("SIGKILL");
       await gone;
+      // Or the request goes to the old one: on Windows the panel hears a little later that it is gone.
+      await until("told", () => panel.evaluate(() => document.querySelector("#status").textContent !== "Ready"));
       brain = startBrain(...how);
       brain.stderr.on("data", (d) => (brainLog += d));
     };
@@ -763,6 +765,23 @@ except ValueError as e: print(json.dumps({"error": str(e)}))`, JSON.stringify(ar
     tray.close();
     await panel.evaluate(() => document.querySelectorAll("#helpers .end")[1].click());
     await until("closed", async () => (await pills()).length < 2);
+  },
+  async "says so when Falling Fast closes before a request began"() {
+    if (process.platform === "win32") return; // no way to hold a program there
+    await until("ready", () => panel.evaluate(() => document.querySelector("#status").textContent === "Ready"));
+    const gone = new Promise((r) => brain.once("exit", r));
+    brain.kill("SIGSTOP"); // it takes the request and never answers
+    await panel.evaluate(() => { document.querySelector("#text").value = "lost?"; document.querySelector("#composer").requestSubmit(); });
+    await until("asked", async () => (await said()).at(-1) === "you: lost?");
+    await new Promise((r) => setTimeout(r, 500));
+    brain.kill("SIGKILL");
+    await gone;
+    await until("told", async () => (await said()).at(-1) === "error: Falling Fast closed before it began, so nothing was done. Ask again when it is ready.");
+    brain = startBrain();
+    brain.stderr.on("data", (d) => (brainLog += d));
+    await start([`open "${at("prices")}"`, 'done "back"']);
+    await finished();
+    assert.match((await said()).at(-1), /^done: back/);
   },
   async "connects by itself when Falling Fast comes back"() {
     const link = () => panel.evaluate(() => document.querySelector("#status").textContent);
