@@ -94,7 +94,10 @@ def opens(cmd: Command) -> bool:
 
 
 FILE_NAMES = FILES | {"files", "file manager", "file explorer", "windows explorer", "thunar file manager"}
-FILE_KEYS = "Keys in this file manager: ctrl+shift+n makes a new folder (ctrl+n opens a window), f2 renames."
+FILE_KEYS = (
+    "Keys in this file manager: ctrl+l, then a path and return, goes to a folder; "
+    "ctrl+shift+n makes a new folder (ctrl+n opens a window); f2 renames."
+)
 THUNAR_LIST = " Its icons are not in the list of elements: ctrl+2 shows the files as rows that are."
 
 
