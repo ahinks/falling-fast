@@ -121,10 +121,11 @@ class Tab(Orders):
         if k in done and k not in self.reported:
             self.reported.add(k)
             said = "" if self.silent else f'item "Order {k}" done "code {CODES[k]}"\n'
-        yours = re.search(r"Yours: (.*?)(?: \(open now|\. The list)", prompt)
-        if yours and yours[1] == "no more" and not self.rogue:
+        shared, after = "Yours: " in prompt and not self.rogue, 0
+        if shared and (m := re.search(r"(?:Now|Then) open Order (\d+)", prompt)):
+            after = int(m[1])
+        elif shared:
             return said or 'say "nothing left"'
-        after = int(re.search(r"\d+", yours[1])[0]) if yours and not self.rogue else 0
         after = after or next((n for n in range(1, self.office.total + 1) if n not in done), 0)
         return said + (f"press #{after}" if after else 'done "All closed"')
 
@@ -331,6 +332,22 @@ def test_blocks_are_handed_out_once_and_come_back():
     s.open[2] = "Order 10"
     s.leave(2)
     assert s.half == ["Order 10"] and "Order 10" in lead.items and s.free[0] == "Order 11" and b.over
+
+
+def test_an_item_is_finished_or_given_up_before_the_next():
+    seat = share(3).lead  # its first is open
+    assert "First Order 4, which you opened" in seat.hint() and "Then open Order 5" in seat.hint()
+    five = command(f'open "{HOST}/order/5"')
+    assert "Order 4 is not finished, so Order 5 was not opened" in seat.refuses(five, HOST + "/order/4")
+    assert not seat.refuses(command(f'open "{HOST}/order/4"'), HOST + "/"), "it may open it again"
+    assert not seat.refuses(command(f'open "{HOST}/"'), HOST + "/order/4"), "and look at the list"
+    seat.ran(command('item "Order 4" failed "no such colour"'))
+    assert not seat.refuses(five, HOST + "/") and "Now open Order 5" in seat.hint()
+    for k in (5, 6):
+        seat.ran(command(f'open "{HOST}/order/{k}"'))
+        assert ("nothing is left" in seat.hint()) == (k == 6)
+        seat.ran(command(f'item "Order {k}" done'))
+    assert seat.over
 
 
 def test_an_address_names_its_item():

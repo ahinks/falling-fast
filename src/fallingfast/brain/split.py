@@ -265,14 +265,16 @@ class Seat:
     def hint(self) -> str:
         if self.share.alone and not self.share.free and self.over:
             return ""
+        # A small model that read "Yours: 5, 6 (open now: 4)" on the page of 4 took 4 for another tab's, and left it.
         now, after = self.now, [x for x in self.items if x != self.now]
-        said = f"The list is shared with other tabs that work at the same time. Yours: {', '.join(after) or 'no more'}"
-        said += f" (open now: {now})" if now else f". The list is at {self.share.list}"
-        return said + (
-            ". Open only these."
-            if after
-            else ". When this one is finished, write its item line and nothing else: do not open another, do not write done."
-        )
+        said = f"The list is shared with other tabs that work at the same time. Yours: {', '.join([now, *after] if now else after) or 'no more'}. "
+        line = f'finish it and write its line, item "{now}" done or failed "why"'
+        if now and after:
+            return f"{said}First {now}, which you opened: {line}. Then open {after[0]}. Open no others."
+        if after:
+            return f"{said}Now open {after[0]}. The list is at {self.share.list}. Open no others."
+        said += f"You opened {now}: {line}. " if now else ""
+        return said + "Then nothing is left for you: do not open another, do not write done."
 
     def refuses(self, cmd: Command, url: str) -> str:
         """Why this line may not run, or "". It also makes a page this tab's own."""
@@ -280,6 +282,8 @@ class Seat:
         if target := self._opens(cmd):
             if target not in self.items:
                 return f"{target} is not yours: another tab does it, or it is done. {self.hint()}"
+            if self.now in self.items and target != self.now:
+                return f"{self.now} is not finished, so {target} was not opened. {self.hint()}"
             return ""
         if cmd.verb not in MUTATING or cmd.verb in _LOOKS:
             return ""

@@ -596,10 +596,10 @@ const tests = {
       if (!where.includes("letters")) return `open "${at("letters")}"`;
       const done = text.match(/Finished items \(\d+\)[^\n]*/)?.[0] ?? "";
       const rows = [...text.matchAll(/^(?:#(\d+)|Letter (\d+)) \| (new|read)/gm)].map((m) => [Number(m[1] || m[2]), m[3]]);
-      const mine = text.match(/open now: Letter (\d+)/)?.[1] ?? (text.includes("Yours:") ? null : rows.filter(([, is]) => is === "read").at(-1)?.[0]);
+      const mine = text.match(/(?:First|You opened) Letter (\d+)/)?.[1] ?? (text.includes("Yours:") ? null : rows.filter(([, is]) => is === "read").at(-1)?.[0]);
       const said = mine && !new RegExp(`Letter ${mine}\\b`).test(done.replace(/Letter (\d+) to (\d+)/g, (_, a, b) => Array.from({ length: b - a + 1 }, (_, i) => `Letter ${Number(a) + i}`).join())) ? `item "Letter ${mine}" done\n` : "";
-      const yours = text.match(/Yours: Letter (\d+)/)?.[1], next = yours ?? (text.includes("Yours: no more") ? null : rows.find(([, is]) => is === "new")?.[0]);
-      return said + (next ? `press #${next}` : text.includes("Yours: no more") ? "" : 'done "All read"');
+      const yours = text.match(/(?:Now|Then) open Letter (\d+)/)?.[1], next = yours ?? (text.includes("nothing is left for you") ? null : rows.find(([, is]) => is === "new")?.[0]);
+      return said + (next ? `press #${next}` : text.includes("nothing is left for you") ? "" : 'done "All read"');
     };
     let most = 0;
     const model = createServer((q, r) => {
