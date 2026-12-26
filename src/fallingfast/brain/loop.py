@@ -1491,6 +1491,8 @@ class Brain:
             timing.extra["verdict"] = "deny"
             self._finish_timing(timing)
             return
+        if self.seat is not None and cmd.verb != "item":
+            self.seat.ran(cmd)
         if cmd.verb == "item":  # kept here, never sent
             if assessment is not None:
                 assessment.cancel()
