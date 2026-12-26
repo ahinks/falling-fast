@@ -1989,7 +1989,8 @@ class Brain:
         self._pointed = []
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
-        tips = [] if page or self.cfg.guide else tip(self._opened or self.notes_app())
+        front = self.notes_app()
+        tips = [] if page or self.cfg.guide else tip(self._opened or front)
         parts = dict(
             task=self.task,
             frame=frame,
@@ -2010,7 +2011,7 @@ class Brain:
             elements=table.lines(self.space, picture=picture) if table and marked is None else None,
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
-            app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+            app_notes=self.app_notes.for_app(front) if self.app_notes else None,
             page=page.lines(table.hide) if page else None,
             picture=picture,
             blind=blind,
