@@ -54,23 +54,154 @@ COSTS = re.compile(
 # reporting somebody, leaving a group, calling off a booking. Read from the
 # start of the name, so what a control is about does not count.
 _THEIRS = r"(?:(?:my|your|the|this|an?|all)\s+)*"
-IN_YOUR_NAME = re.compile(
-    rf"^(?:(?:confirm|complete|finish|make|request|schedule|cancel|change)\s+{_THEIRS}"
+# "Close account menu" shows or hides something about an account.
+_ABOUT = r"(?!\s+(?:menu|panel|details?|settings|list|switcher|picker|page|tab|dialog|pop-?up|window|view|info|summary|options)\b)"
+# A verb with what it acts on. Said in the middle of a dialog they mean the same.
+_ACTS = (
+    rf"(?:confirm|complete|finish|make|request|schedule|cancel|change)\s+{_THEIRS}"
     r"(?:bookings?|reservations?|appointments?|visits?|registrations?|membership|enrol?lment)\b|"
+    rf"(?:confirm|complete|finish|finali[sz]e|authori[sz]e|approve|execute|accept|request|place)\s+{_THEIRS}"
+    r"(?:transactions?|purchases?|payments?|orders?|trades?|sales?|transfers?|withdrawals?|bets?|wagers?|bids?|"
+    r"rides?|trips?|flights?|offers?|cancell?ations?|deletion|closure|termination|deactivation|merge)\b|"
+    rf"(?:close|deactivate|terminate|end|stop|cancel)\s+{_THEIRS}"
+    r"(?:(?!(?:and|or|to|in|for|about|view)\b)[\w-]+\s+){0,2}"
+    r"(?:accounts?|subscriptions?|memberships?|contracts?|policy|policies|plans?|insurance|leases?|flights?|trips?|"
+    rf"rides?|tickets?|deliver(?:y|ies)|meetings?)\b{_ABOUT}|"
+    rf"(?:e-?)?file\s+{_THEIRS}(?:(?:federal|state|income|\d{{4}})\s+){{0,3}}(?:tax(?:es)?(?:\s+returns?)?|returns?)$|"
+    rf"file\s+{_THEIRS}(?:claims?|complaints?|petitions?|appeals?)$|"
+    r"(?:squash\s+and\s+|rebase\s+and\s+)?merge\s+(?:pull|merge)\s+request\b|(?:squash|rebase)\s+and\s+merge\b|"
     r"report\b.{0,60}\b(?:spam|abuse|fraud|scam|phishing|junk)\b|"
     rf"report\s+{_THEIRS}(?:users?|accounts?|posts?|comments?|reviews?|messages?|ads?|sellers?|listings?|profiles?)$|"
     r"mark\b.{0,30}\bas\s+(?:spam|junk|phishing)\b|"
     rf"block\s+{_THEIRS}(?:users?|senders?|contacts?|accounts?|callers?)\b|"
     rf"(?:accept|decline)\s+{_THEIRS}invit(?:ation|e)s?\b|"
     rf"leave\s+{_THEIRS}(?:groups?|teams?|organi[sz]ations?|servers?|channels?|workspaces?)\b|"
-    r"make\s+(?:\w+\s+)?public\b|(?:vote|enrol?l|redeem|withdraw)\b)",
-    re.I,
+    r"make\s+(?:\w+\s+)?public\b|"
+    # de (casefolded: ss for ß)
+    r"(?:vertrag|abo|abonnement|mitgliedschaft|konto|versicherung|tarif)\s+(?:\w+\s+)?(?:kündigen|beenden|schliessen|auflösen)\b|"
+    r"(?:kündigung|buchung|reservierung|bestellung|kauf|auftrag|termin|reise|flug|überweisung|transaktion|stornierung)\s+"
+    r"(?:\w+\s+)?(?:abschliessen|bestätigen|ausführen|freigeben|stornieren|absagen|erteilen)\b|angebot\s+annehmen\b|"
+    # fr
+    r"(?:valider|confirmer|finaliser|terminer|effectuer|annuler|résilier)\s+(?:(?:ma|mon|mes|la|le|les|votre|vos|un|une)\s+|l['’])?"
+    r"(?:commande|paiement|achats?|réservation|virement|transaction|panier|rendez-vous|annulation|résiliation|vol|voyage|"
+    r"billets?|abonnement|contrat|assurance|inscription)\b|"
+    r"(?:clôturer|fermer|supprimer)\s+(?:mon|le|votre)\s+compte\b|accepter\s+l['’]offre\b|"
+    # es, pt
+    r"(?:hacer|realizar|confirmar|finalizar|completar|concluir|fazer|efetuar|cancelar|anular)\s+"
+    r"(?:(?:la|el|mi|mis|tu|su|un|una|a|o|minha|meu|sua|seu|uma|um)\s+)?"
+    r"(?:pedidos?|transferencia|transferência|compra|pago|pagamento|reservas?|cita|viaje|viagem|vuelo|voo|transacción|"
+    r"transação|operación|cancelación|cancelamento|suscripción|assinatura|inscripción|inscrição|contrato|póliza|plan|"
+    r"plano|cuenta|conta|consulta)\b|"
+    r"(?:cerrar|encerrar|fechar)\s+(?:(?:mi|la|tu|su|minha|a|sua)\s+)?(?:cuenta|conta)\b|dar\s+de\s+baja\b|"
+    r"(?:aceptar|aceitar)\s+(?:la\s+|a\s+)?oferta\b|rescindir\s+(?:(?:el|o)\s+)?contrato\b|"
+    # it
+    r"(?:effettua|conferma|completa|concludi|annulla|disdici)\s+(?:(?:il|la|lo|un|una|mio|mia)\s+|l['’])?"
+    r"(?:ordine|acquisto|pagamento|bonifico|prenotazione|abbonamento|contratto|volo|viaggio|iscrizione|appuntamento)\b|"
+    r"chiudi\s+(?:il\s+(?:mio\s+)?)?(?:account|conto)\b|"
+    # nl
+    r"(?:bestelling|boeking|reservering|aankoop|betaling|overboeking|afspraak|vlucht|reis|abonnement|contract|"
+    r"lidmaatschap|account|rekening|verzekering)\s+"
+    r"(?:plaatsen|bevestigen|afronden|voltooien|annuleren|opzeggen|beëindigen|sluiten|uitvoeren)\b|"
+    # pl
+    r"(?:złóż|potwierdź|sfinalizuj|anuluj|odwołaj)\s+(?:moje\s+|moją\s+)?"
+    r"(?:zamówienie|płatność|zakup|rezerwację|przelew|subskrypcję|lot|podróż|wizytę|transakcję)\b|"
+    r"(?:wykonaj|zleć)\s+przelew\b|(?:rozwiąż|wypowiedz)\s+umowę\b|zamknij\s+(?:moje\s+)?konto\b"
 )
+IN_YOUR_NAME = re.compile(rf"^(?:{_ACTS}|(?:vote|enrol?l|redeem|withdraw)\b)", re.I)
+ACTS_IN_TEXT = re.compile(rf"\b(?:{_ACTS})", re.I)
 # A button only: a link of that name leads to the page where it is done, and
 # "Book 2" or "Book review" is something to read.
 BOOKS = re.compile(
-    r"^(?:book|reserve|buchen|jetzt buchen|reservieren|réserver|reservar|prenota)\b"
+    r"^(?:book|reserve|buchen|jetzt buchen|reservieren|réserver|reservar|prenota|prenotare|"
+    r"boek nu|nu boeken|boeken|reserveren|reserveer|agendar|zarezerwuj|rezerwuj)\b"
     r"(?!\s+(?:\d{1,4}$|review|title|club|details?|info|cover|list|shop|store|page|view))",
+    re.I,
+)
+# More names that only a button acts under: a link "Sell" or "Apply now" leads
+# to the page where it is done. The whole name, since "Order by date", "Trade
+# show" and "Sign in" are something else.
+COMMITS = re.compile(
+    r"^(?:order(?:\s+(?:now|this|it|\d{1,3}\s+items?|for\s+(?:delivery|pick-?up)))?|"
+    r"(?:sell|trade|bet|invest)(?:\s+(?:now|all|it|max|everything|shares|stocks?|\$?\d[\d.,%]*(?:\s+\w+){0,2}|"
+    r"(?!(?:in|by|on|off|to|or|and|price|side|show|fair|page|items?|list|slip|tips|info|tab|wall|log)$)[a-z]{2,5}))?|"
+    # sign, but not in, up, out or off
+    r"(?:(?:adopt|agree|accept|finish|complete|review|confirm)\s+(?:and|&)\s+|click\s+to\s+)?(?:e-?)?sign"
+    rf"(?:\s+(?:now|here|electronically|(?:and|&|with)\s.{{1,40}}|{_THEIRS}"
+    r"(?:documents?|contracts?|agreements?|leases?|forms?|petitions?|messages?|transactions?|requests?)))?|"
+    r"(?:approve|authori[sz]e)(?:\s.{1,60})?|"
+    r"(?:easy|quick|1-click|one-click)\s+apply(?:\s.{1,80})?|apply\s+(?:now|today)|"
+    r"apply\s+for\s+(?!all\b|every|selected|selection|this\s+(?:page|folder|session)).{1,80}|"
+    r"apply\s+to\s+(?:this\s+|the\s+)?(?:job|position|role|program(?:me)?)|apply\s+with\s+(?:linkedin|indeed|xing|resume|cv)|"
+    r"share\s+(?:now|publicly|to\s+(?:feed|story|timeline|everyone))|go\s+live(?:\s+now)?|start\s+(?:live\s*)?stream(?:ing)?|"
+    r"merge|confirm\s+(?:(?:squash|rebase)\s+and\s+)?merge|"
+    r"(?:re)?deploy(?!\s+(?:logs?|history|status|settings|previews?|keys?|details?|docs?)\b)(?:\s.{1,60})?|"
+    r"promote\s+to\s+production|comment|"
+    # de
+    r"(?:jetzt\s+|hier\s+)?(?:kündigen|bewerben|stornieren|unterschreiben|signieren|verkaufen|genehmigen)|"
+    r"(?:jetzt\s+)?(?:(?:kosten|zahlungs|gebühren)pflichtig|verbindlich)\s.{1,40}|"
+    # fr
+    r"(?:résilier|postuler|candidater|vendre|approuver|signer)(?:\s+(?:maintenant|ici|(?:et|le|la|mon|ma)\s.{1,40}))?|"
+    # es, pt
+    r"(?:firmar|solicitar|postular|autorizar|aprobar|aprovar|contratar)(?:\s.{1,40})?|(?:vender|apostar|pedir|postar|encomendar)(?:\s+(?:ahora|agora|ya|já))?|"
+    r"candidatar(?:-se)?|postularse|"
+    # it
+    r"ordina(?:\s+ora|\s+e\s+paga)?|cancella|disdici|firma(?:re|\s+(?:ora|qui|e\s.{1,40}|il\s.{1,40}))?|candidati(?:\s+ora)?|vendi(?:\s+ora)?|"
+    r"approva|autorizza|"
+    # nl
+    r"(?:nu\s+)?(?:opzeggen|annuleren|ondertekenen|onderteken|solliciteren|solliciteer|verkopen|overmaken|goedkeuren|plaatsen|aanvragen)(?:\s+nu)?|"
+    # pl
+    r"(?:podpisz|aplikuj|sprzedaj|zatwierdź|zrezygnuj)(?:\s+(?:teraz|i\s.{1,40}|umowę|dokument))?)$",
+    re.I,
+)
+# The last button of anything at all. Its name says nothing, so it asks when
+# the task or its dialog is about an act (`commits`), and not otherwise.
+FINAL = re.compile(
+    r"^(?:confirm(?!\s+(?:my\s+|your\s+)?(?:choices?|preferences|settings|cookies?|consent|location|region|language|age)\b)(?:\s.{1,60})?|"
+    r"finish(?:\s+(?:up|now))?|complete(?:\s+now)?|finali[sz]e|yes(?:[\s,]+.{1,40})?|(?:add|leave)\s+(?:a\s+)?comment|"
+    r"bestätigen|abschliessen|fertigstellen|ja(?:[\s,]+.{1,40})?|"
+    r"confirmer|valider|finaliser|terminer|oui(?:[\s,]+.{1,40})?|"
+    r"confirmar|finalizar|completar|terminar|concluir|s[íi](?:,\s.{1,40})?|sim(?:,\s.{1,40})?|"
+    r"conferma|completa|concludi|termina|sì(?:,\s.{1,40})?|bevestigen|bevestig|voltooien|afronden|"
+    r"potwierdź|zakończ|tak(?:,\s.{1,40})?|подтвердить|завершить|да|تأكيد|نعم|पुष्टि करें|हाँ|确认|確認|是|はい|完了|예|완료)$",
+    re.I,
+)
+# OK also closes a mere note, so it needs a dialog around it.
+OK = re.compile(r"^(?:ok|okay|proceed|aceptar|确定|確定|확인)$", re.I)
+# A dialog that says what it does cannot be taken back, or makes sure.
+WARNS = re.compile(
+    r"\b(?:(?:cannot|can['’]?t|can not) be (?:undone|reversed|recovered|restored|taken back)|irreversibl[ey]|irrevocabl[ey]|"
+    r"you(?:['’]ll| will) lose|will be lost|are you (?:really |absolutely )?sure|"
+    r"nicht (?:mehr )?(?:rückgängig|widerrufen|wiederhergestellt)|unwiderruflich|endgültig|dauerhaft|unwiederbringlich|"
+    r"(?:sind sie|bist du)(?: sich| dir)?(?: wirklich)? sicher|geh(?:en|t) verloren|verlieren sie|verlierst du|"
+    r"irréversible|définitivement|(?:pas|plus|pourra|pourrez) être (?:annulée?s?|récupérée?s?)|"
+    r"[êe]tes[- ]vous (?:vraiment )?s[ûu]re?s?|es[- ]tu s[ûu]re?|vous (?:perdrez|allez perdre)|"
+    r"no se (?:puede|podrá) deshacer|permanentemente|de forma permanente|definitivamente|est[áa]s? segur[oa]|perder[áa]s?|"
+    r"non (?:può|potrà) essere annullat[oa]|irreversibile|sei sicur[oa]|perderai|"
+    r"niet ongedaan|onherroepelijk|definitief|weet (?:je|u) (?:het )?zeker|"
+    r"não (?:pode|poderá) ser desfeit[oa]|irreversível|tem certeza|"
+    r"nie można (?:tego )?cofnąć|nieodwracaln\w{1,3}|trwale|czy na pewno|utracisz)\b",
+    re.I,
+)
+# In such a dialog the button that keeps the work is no loss.
+SAVES = re.compile(r"^(?:save|speichern|sichern|enregistrer|guardar|salvar|salva|opslaan|zapisz)\b", re.I)
+# What a task, or the text of a dialog, says when it is about one of these
+# acts: "order two pizzas", "sell my shares", "den Vertrag kündigen". Only
+# FINAL, OK and buttons without a name are asked about because of it.
+_TASK = re.compile(
+    r"\b(?:(?:book|order|reserve|sell|trade|sign|rent|hire|schedule|bet|cancel|approve|authori[sz]e|merge)\s+"
+    r"(?:me|us|it|this|that|these|a|an|the|my|our|your|all|some|one|two|three|\d+)\b|"
+    r"apply\s+for|go\s+live|(?:re)?deploy|invest|(?:add|write|leave)\s+(?:a|the|my)\s+comment|comment\s+on|rsvp|vote|withdraw|enrol?l|redeem|"
+    r"close\s+(?:my|the|your|our)\s+(?:\w+\s+)?account|"
+    r"buchen?|reservier\w*|bestell\w*|kündig\w*|stornier\w*|verkauf\w*|kauf\w*|unterschreib\w*|bewirb|bewerben|bewerbung|überweis\w*|"
+    r"réserv\w*|command(?:e|er|ez)|résili\w*|annul\w*|signe[rz]?|postul\w*|vendre|vends|"
+    r"reservar?|reserva|cancelar?|cancela|anular?|vender?|vende|firmar?|solicit\w*|pide|pedir|apuesta|apostar|inscr\w+|"
+    r"prenot\w*|ordina(?:re|mi)?|disdi\w*|vendi|acquist\w*|"
+    r"boek(?:en)?|reserveer|reserveren|bestel\w*|annuleer|annuleren|opzeggen|onderteken\w*|verkoop|verkopen|solliciteer|"
+    r"peça|encomend\w*|agende|agendar|zamów\w*|zarezerw\w*|anuluj\w*|podpis\w*|sprzedaj|sprzedać|wypowiedz|aplikuj|"
+    r"забронир\w*|закажи|отмени(?:ть)?|продай|подпиши)\b|"
+    r"(?:^|[.,;:!?]\s*|\b(?:and|then|please|to|you)\s+)(?:order|book|reserve|sell|trade|sign|rent|hire|cancel|approve)"
+    r"(?!\s+(?:in|up|out|off|by|on|of|is|are|and|or|from|history|details?|summary|numbers?|status|list|page|date|review|title|"
+    r"language|show|shows|shop|store|club|form|desk)\b)\s+\w",
     re.I,
 )
 # Button names that back out of a dialog. A button in a dialog whose text is
@@ -130,7 +261,11 @@ _RISKY_WORDS = (
     "подписаться|оформить подписку|пожертвовать|отправка|удаление|стереть|оплата|пароль|войти|вход|отписаться|заказать|оформить заказ|"
     "переместить в корзину|поместить в корзину|подтвердить заказ|до заводских настроек|"
     "отправки|отправляю|отправлять|отправляет|отправьте|удаления|удаляю|удалять|удаляет|удалите|оплаты|"
-    "оплачиваю|оплатите|покупка|покупки|купите|пароли|пароля|паролем|войдите|отпишитесь|отписка"  # ru
+    "оплачиваю|оплатите|покупка|покупки|купите|пароли|пароля|паролем|войдите|отпишитесь|отписка|"  # ru
+    "acquista|acquistare|pagare|invia|inviare|spedisci|eliminare|pubblica|pubblicare|trasferisci|abbonati|"  # it
+    "kopen|koop|betalen|betaal|afrekenen|bestel|verzenden|verzend|versturen|verstuur|verwijderen|verwijder|"
+    "publiceren|publiceer|"  # nl
+    "kup|kupuję|kupić|zapłać|zapłacić|płacę|zamów|zamawiam|wyślij|wysłać|usuń|usunąć|skasuj|opublikuj|przelej"  # pl
 )
 RISKY_I18N = re.compile(rf"\b({_RISKY_WORDS})\b", re.I)
 RISKY_I18N_PLAIN = re.compile(
@@ -278,10 +413,40 @@ def risky(text: str) -> bool:
     return False
 
 
+def _names(name: str) -> list[str]:
+    """A control's name the ways the patterns below read it: normalized, with
+    lookalike letters as Latin, and each without the signs around it ("✓
+    Approve", "Order →") or the word button ("order-btn")."""
+    n = " ".join(normalize(name).replace("_", " ").split())
+    out = []
+    for t in dict.fromkeys((n, n.translate(_LOOKALIKES))):
+        letters = [i for i, ch in enumerate(t) if ch.isalnum()]
+        bare = t[letters[0] : letters[-1] + 1] if letters else t
+        out += [t, bare, re.sub(r"[ -](?:button|btn)$", "", bare)]
+    return list(dict.fromkeys(out))
+
+
 def in_your_name(name: str, button: bool) -> bool:
     """A control of this name acts for the user: it asks, like a risky one."""
-    n = " ".join(normalize(name).replace("_", " ").split())
-    return bool(IN_YOUR_NAME.search(n) or (button and BOOKS.search(n)))
+    return any(IN_YOUR_NAME.search(n) or (button and (BOOKS.search(n) or COMMITS.search(n))) for n in _names(name))
+
+
+def commits(text: str) -> bool:
+    """A task or a dialog's text that is about something risky or done in the
+    user's name. Wider than `risky`, for the buttons that say nothing."""
+    n = " ".join(normalize(text).split())
+    return risky(text) or bool(ACTS_IN_TEXT.search(n) or _TASK.search(n) or WARNS.search(n))
+
+
+def final_button(name: str, dialog: bool) -> bool:
+    """A name like Confirm, Finish or Yes, or OK in a dialog."""
+    return any(FINAL.search(n) or (dialog and OK.search(n)) for n in _names(name))
+
+
+def warns(dialog: str) -> bool:
+    """A dialog whose text says there is no way back, or names an act."""
+    n = " ".join(normalize(dialog).split())
+    return bool(WARNS.search(n) or ACTS_IN_TEXT.search(n))
 
 
 def imperative(text: str) -> bool:

@@ -141,6 +141,17 @@ Limits:
 - A checkbox is pressed again only when it is in the same state as last time. If not, the model looks. In desktop apps the model always does that step, because they do not tell us the state yet.
 - Recording stops at the first step with no named control. The model does the rest, and at least 2 steps are needed for that.
 
+## Which buttons it asks about
+
+Without an OpenAI key, Falling Fast decides by the button and not by a model. It knows the usual words in English, German, French, Spanish, Italian, Dutch, Portuguese and Polish, and the basic ones in Russian, Arabic, Hindi, Chinese, Japanese and Korean.
+
+- **A name that sends, pays, orders, sells, deletes, books, cancels, signs, approves or publishes** always asks: Order, Sell, Sign, Close account, Apply now, Vertrag kündigen. A link of a short name such as Sell or Apply now only leads to a page, so it does not.
+- **Confirm, Finish, Complete, Yes and a button that is only a sign** (✓, ➤) say nothing by themselves. They ask when your request is about such an act. OK does too, but only in a dialog.
+- **A dialog that says there is no way back**, or asks whether you are sure, asks for every button except the ones that back out or save.
+- **Return on a checkbox or radio button** asks, because it can send the form. Space only ticks it.
+
+Next, Continue, Search, Save, Add to cart and Apply run without a question. So do Accept, Agree and Share, whose names do not tell a cookie notice or a menu from an agreement. A button with a misleading name can still get past this check.
+
 ## Apps where ordinary work does not ask
 
 Return sends a message in a chat, so Falling Fast asks before it presses Return in a field it does not know. In these apps nobody is on the other end, so typing, clicking and Return run without a question:

@@ -382,7 +382,7 @@ What keeps it low:
 | **Browser** | Works in tabs of its own in your browser. Your mouse stays yours. Needs the [extension](clients/browser/README.md) |
 | **Drive** | Uses your real mouse and keyboard. **Locked for now** |
 
-- **It asks before what you cannot undo:** sending, deleting, paying, signing in, and what is done in your name, like ordering, booking or reporting somebody. If you do not answer, that means no.
+- **It asks before what you cannot undo:** sending, deleting, paying, signing in, and what is done in your name, like ordering, booking, signing, closing an account or reporting somebody. If you do not answer, that means no.
 - **How it knows:** by the names of buttons and the text of dialogs, in 14 languages, plus a safety check by a model if you have one. A button with a misleading name, or a picture without one, can get past that. Keep an eye on what matters.
 - **One yes can cover a job.** For a Book button it counts until the task is done, on that site only. The same form twice asks again.
 - **In your browser a question waits ten minutes,** so you can be away from your desk. On your own screen it waits one.
