@@ -179,7 +179,7 @@ Most turns come without a screenshot: the app's elements are listed instead, and
 # Instead of it, for a model that takes no pictures. "done" in the reply that
 # acted is a guess: such a model said so with the old file still listed.
 IN_DIALOG = "(in open dialog)"
-DIALOG_FIRST = "A dialog is open and gets the keys. Answer or close it (press escape) before you use or type into what is behind it."
+DIALOG_FIRST = "A dialog is open and gets the keys. Answer or close it (press escape) before you use or type into what is behind it. If you did not ask for it, your last keys went to it: close it, then do them again."
 BLIND_PROMPT = """
 You get no pictures, only the app's text and elements. Write no coordinates except those listed for an element. Write done only in a turn whose list shows the result: after your last action stop, and read it in the next turn. If the app lists nothing of what you need (cells, files), say so instead of guessing.
 """

@@ -113,3 +113,23 @@ def test_a_second_try_at_a_sign_in_is_told_whose_field_it_is():
     rig.run()
     assert "field only the user may fill (a password" not in rig.context(0)
     assert "ask the user to fill it with say" in rig.context(1)
+
+
+def in_an_app(*turns, pictures=False):
+    rig = Rig(*turns)
+    rig.provider.supports_images = pictures
+    rig.table(["1: A Month | B Sales", "2: A August | B 648"])
+    return rig
+
+
+def test_a_number_no_app_listed_gets_one_more_look_from_a_model_without_pictures():
+    """It never got the file open, and said January had the most, with 45,000."""
+    rig = in_an_app('done "January, 45,000"\n', 'done "August, 648"\n')
+    result = rig.run()
+    assert (result.status, result.summary, result.turns) == ("done", "August, 648", 2)
+    assert "Your answer has 45000, which nothing the app listed says" in rig.context(1)
+
+    result = in_an_app('done "January, 45,000"\n', 'done "January, 45,000"\n').run()
+    assert result.summary.endswith("(Check this: 45000 was in nothing the app listed.)")
+    assert in_an_app('done "August, 648"\n').run().turns == 1
+    assert in_an_app('done "January, 45,000"\n', pictures=True).run().turns == 1, "a picture may have said it"

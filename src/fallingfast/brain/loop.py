@@ -2284,12 +2284,14 @@ class Brain:
         ttft = None
         if pt is not None and pt.first_token_at is not None:
             ttft = (pt.first_token_at - pt.request_start) * 1000
-        if images or page is None:
-            self._read = None
+        if images or (page is None and (self.cfg.browser or not blind)):
+            self._read = None  # a picture may have said it
         elif self._read is not None:
             # Without the numbers this app adds: `#12` in front, `@434,561` behind.
             controls = [re.sub(r"^#\d+ | @\d+,\d+", "", line) for line in parts["elements"] or []]
-            self._read += [*page.lines(table.hide), *controls]
+            # Never the model's own say or done, nor what it was told about them.
+            typed = [line for line in self.confirmed if line.startswith("type ")]
+            self._read += [*(page.lines(table.hide) if page else typed), *controls]
         self._log(
             "turn_done",
             turn=turn,
@@ -2674,7 +2676,7 @@ class Brain:
 
     def _made_up(self, summary: str) -> list[str]:
         """Codes and numbers of the answer that nothing the model was given says."""
-        if not self.cfg.browser or not self._read:
+        if not self._read:
             return []
         said = "\n".join([summary, *self.said[self._said_wrong :]])
         return unseen(said, [self.task, *self.transcript, *self.hints, *self._read])
@@ -2992,18 +2994,25 @@ class Brain:
                     continue
                 if made_up := self._made_up(summary):
                     listed = ", ".join(made_up[:5])
+                    web = self.cfg.browser
                     self._log("not_on_a_page", turn=turn, values=made_up[:5], asked=not self._asked_again)
                     if not self._asked_again and turn < self._last_turn:
                         self._asked_again, self._said_wrong = True, len(self.said)
-                        self.print(f"done refused: {listed} was on no page read")
+                        self.print(f"done refused: {listed} was in nothing read")
                         self.feedback.append(
                             f"Your answer has {listed}, which no page you read says. You may be on the wrong page: "
                             "check its title, open the right one and read it there. If you worked it out from "
                             "what you read, write the same done again."
+                            if web
+                            else f"Your answer has {listed}, which nothing the app listed says. Do not guess: open "
+                            "what you were asked about and read it there, or write done and say that you could not "
+                            "read it. If you worked it out from what you read, write the same done again."
                         )
                         self._done_summary = None
                         continue
-                    summary += f" (Check this: {listed} was on no page read.)"
+                    summary += (
+                        f" (Check this: {listed} was {'on no page read' if web else 'in nothing the app listed'}.)"
+                    )
                 p = None
                 if self.cfg.verify_done and (p := self._still_answered()) is None:
                     p = await self._verify_done(summary)
