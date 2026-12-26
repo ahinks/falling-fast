@@ -33,7 +33,7 @@ use fallingfast_client_core::protocol::DisplayInfo;
 use zbus::blocking::Connection;
 use zbus::zvariant::{Fd, OwnedValue, Value};
 
-use crate::atspi::{NodeInfo, ObjRef, ROLE_ALERT, ROLE_DIALOG, ROLE_FILE_CHOOSER, Source};
+use crate::atspi::{NodeInfo, ObjRef, ROLE_ALERT, ROLE_DIALOG, ROLE_FILE_CHOOSER, SheetCell, Source};
 use crate::desk::{Desk, Folder, Group, SIZE, tied};
 use crate::kwin_input::FakeInput;
 use crate::pixels::{self, Canvas, PixelFormat};
@@ -571,6 +571,10 @@ impl<S: Source> Source for Placed<S> {
             self.from.extend(children.iter().map(|c| (c.clone(), below)));
         }
         Ok(children)
+    }
+
+    fn sheet(&mut self, obj: &ObjRef) -> Option<Vec<Vec<SheetCell>>> {
+        self.inner.sheet(obj)
     }
 
     fn text(&mut self, obj: &ObjRef, max: i32) -> Option<String> {

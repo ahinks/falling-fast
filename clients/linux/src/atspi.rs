@@ -169,7 +169,7 @@ fn some(s: &str) -> Option<String> {
 // ------------------------------------------------------------------ the walk
 
 /// An accessible object: D-Bus unique name of its application plus object path.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct ObjRef {
     pub bus: String,
     pub path: String,
@@ -199,6 +199,61 @@ impl NodeInfo {
     }
 }
 
+/// A cell of a spreadsheet that is in view.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SheetCell {
+    /// `B7`.
+    pub name: String,
+    pub text: String,
+    /// The one the keys go to.
+    pub current: bool,
+    pub obj: ObjRef,
+    /// Its place as `NodeInfo::extents` has it. Only of the first in a row.
+    pub extents: Option<[i32; 4]>,
+}
+
+/// The letters and the number of a cell's name, both counted from 0.
+pub fn cell_at(name: &str) -> Option<(i32, i32)> {
+    let digits = name.find(|c: char| c.is_ascii_digit())?;
+    let (letters, number) = name.split_at(digits);
+    if !(1..=3).contains(&letters.len()) || !letters.bytes().all(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
+    let column = letters.bytes().fold(0, |n, b| n * 26 + i32::from(b - b'A') + 1);
+    Some((number.parse::<i32>().ok().filter(|n| *n > 0)? - 1, column - 1))
+}
+
+/// The most characters of a cell, and of a row, that are listed.
+const CELL_TEXT: usize = 40;
+const ROW_TEXT: usize = 190;
+
+/// `7: A Pen | B 3`: a row in one element, a third of the length of one each.
+fn row_text(row: &[SheetCell]) -> String {
+    let number = |c: &SheetCell| c.name.trim_start_matches(|c: char| !c.is_ascii_digit()).to_string();
+    let one = |c: &SheetCell| {
+        let column = c.name.trim_end_matches(|c: char| c.is_ascii_digit());
+        let mut text: String = c.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.chars().count() > CELL_TEXT {
+            text = text.chars().take(CELL_TEXT).chain("...".chars()).collect();
+        }
+        match (c.current, text.is_empty()) {
+            (true, true) => format!("{column} (current cell, empty)"),
+            (true, false) => format!("{column} (current cell) {text}"),
+            _ => format!("{column} {text}"),
+        }
+    };
+    let mut out = format!("{}:", row.first().map(number).unwrap_or_default());
+    for (i, cell) in row.iter().enumerate() {
+        let next = format!("{}{}", if i == 0 { " " } else { " | " }, one(cell));
+        if out.chars().count() + next.chars().count() > ROW_TEXT {
+            out.push_str(" | more");
+            break;
+        }
+        out.push_str(&next);
+    }
+    out
+}
+
 /// The D-Bus side of AT-SPI. The walk calls `text` only for nodes that are
 /// not password text.
 pub trait Source {
@@ -218,6 +273,12 @@ pub trait Source {
     fn pid(&mut self, bus: &str) -> Option<u32>;
     fn info(&mut self, obj: &ObjRef) -> Result<NodeInfo, String>;
     fn children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, String>;
+    /// The rows of a spreadsheet in view: its filled cells and the current
+    /// one. None for any other table. LibreOffice has two billion cells, and
+    /// answers nothing to who asks for its children.
+    fn sheet(&mut self, _obj: &ObjRef) -> Option<Vec<Vec<SheetCell>>> {
+        None
+    }
     /// Text interface contents, at most `max` characters.
     fn text(&mut self, obj: &ObjRef, max: i32) -> Option<String>;
     /// The hint shown in an empty field ("Card number"): often its only name.
@@ -488,6 +549,31 @@ impl Walk<'_> {
             obj: obj.clone(),
             name,
         });
+        let sheet = (info.role_name == "table" && info.has("Table"))
+            .then(|| self.src.sheet(obj))
+            .flatten();
+        for row in sheet.iter().flatten().filter(|row| !row.is_empty()) {
+            let (name, first) = (row_text(row), &row[0]);
+            let rect = first.extents.map_or(NOWHERE, |e| to_frame(e, self.region, self.frame));
+            self.listed.push(Listed {
+                role: "row".into(),
+                title: some(&name),
+                label: None,
+                rect,
+                obj: first.obj.clone(),
+                name: None,
+            });
+            a.children.push(Accessible {
+                role_name: "table row".into(),
+                name,
+                enabled: true,
+                rect,
+                ..Default::default()
+            });
+        }
+        if sheet.is_some() {
+            return Some(a);
+        }
         let mut children = self.src.children(obj).unwrap_or_default();
         children.retain(|c| c.bus == obj.bus || self.owned_by_target(&c.bus));
         if depth == 0 && children.len() > 1 {
@@ -761,6 +847,7 @@ pub mod tests {
     /// A scripted AT-SPI bus: two applications, one of them the target.
     #[derive(Default)]
     pub struct FakeBus {
+        pub sheet: Option<Vec<Vec<SheetCell>>>,
         pub stack: Vec<TopWindow>,
         pub window: bool,
         pub pids: HashMap<String, u32>,
@@ -1023,6 +1110,9 @@ pub mod tests {
             self.acted.push((format!("{how} {text}"), o.clone()));
             Ok(())
         }
+        fn sheet(&mut self, _: &ObjRef) -> Option<Vec<Vec<SheetCell>>> {
+            self.sheet.clone()
+        }
         fn cut_text(&mut self, o: &ObjRef, keep: i32) -> Result<(), String> {
             self.acted.push((format!("cut {keep}"), o.clone()));
             Ok(())
@@ -1215,6 +1305,51 @@ pub mod tests {
         };
         let (roots, listed) = read_tree(&mut bus, reused, &probe, [0.0, 0.0, 10.0, 10.0], [10, 10], false).unwrap();
         assert!(roots.is_empty() && listed.is_empty() && bus.info_reads.is_empty());
+    }
+
+    #[test]
+    fn a_spreadsheet_is_listed_by_the_rows_in_view() {
+        assert_eq!(cell_at("A1"), Some((0, 0)));
+        assert_eq!(cell_at("AB33"), Some((32, 27)));
+        for no in ["", "A", "7", "A0", "a1", "Sheet1", "ABCD1", "A1B"] {
+            assert_eq!(cell_at(no), None, "{no}");
+        }
+        let cell = |name: &str, text: &str, current| SheetCell {
+            name: name.into(),
+            text: text.into(),
+            current,
+            obj: obj(":1.5", &format!("/{name}")),
+            extents: Some([10, 20, 50, 17]),
+        };
+        let row = [cell("A7", "Pen\nblue", false), cell("B7", "3", true)];
+        assert_eq!(row_text(&row), "7: A Pen blue | B (current cell) 3");
+        assert_eq!(row_text(&[cell("C12", "", true)]), "12: C (current cell, empty)");
+        let long = vec![cell("A1", &"x".repeat(99), false); 9];
+        let text = row_text(&long);
+        assert!(text.ends_with(" | more") && text.chars().count() <= 200, "{text}");
+
+        let (mut bus, _) = long_list(0);
+        let sheet = obj(":1.5", "/sheet");
+        bus.nodes.get_mut(&obj(":1.5", "/w")).unwrap().1.push(sheet.clone());
+        bus.add(
+            sheet.clone(),
+            "table",
+            55,
+            "Sheet1",
+            [0, 0, 400, 300],
+            vec![obj(":1.5", "/0")],
+            None,
+        );
+        bus.nodes.get_mut(&sheet).unwrap().0.interfaces.push("Table".into());
+        let titles = |bus: &mut FakeBus| -> Vec<(String, [i64; 4])> {
+            let listed = read_list(bus, WALK_TIME);
+            let rows = listed.into_iter().filter(|l| l.role == "row");
+            rows.map(|l| (l.title.unwrap(), l.rect)).collect()
+        };
+        assert!(titles(&mut bus).is_empty(), "any other table: its children");
+        bus.sheet = Some(vec![row.to_vec()]);
+        let want = ("7: A Pen blue | B (current cell) 3".to_string(), [10, 20, 50, 17]);
+        assert_eq!(titles(&mut bus), [want]);
     }
 
     #[test]

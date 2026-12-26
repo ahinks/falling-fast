@@ -95,11 +95,13 @@ def opens(cmd: Command) -> bool:
 
 FILE_NAMES = FILES | {"files", "file manager", "file explorer", "windows explorer", "thunar file manager"}
 FILE_KEYS = "Keys in this file manager: ctrl+shift+n makes a new folder (ctrl+n opens a window), f2 renames."
+THUNAR_LIST = " Its icons are not in the list of elements: ctrl+2 shows the files as rows that are."
 
 
 def tip(app: str | None) -> list[str]:
     """What small models get wrong in this app: the same keys in all of these."""
-    return [FILE_KEYS] if app and " ".join(app.lower().split()) in FILE_NAMES else []
+    name = " ".join((app or "").lower().split())
+    return [FILE_KEYS + (THUNAR_LIST if "thunar" in name else "")] if name in FILE_NAMES else []
 
 
 def _asks_about_a_loss(elements: Iterable[dict]) -> bool:

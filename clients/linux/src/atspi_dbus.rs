@@ -21,7 +21,9 @@ use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
 use fallingfast_client_core::backend::{NOT_OFFERED, TopWindow};
 
-use crate::atspi::{MAX_TEXT, NodeInfo, ObjRef, Source, has_state, press_action_index, role, state};
+use crate::atspi::{
+    MAX_TEXT, NodeInfo, ObjRef, SheetCell, Source, cell_at, has_state, press_action_index, role, state,
+};
 use crate::display::{self, DisplayServer};
 use crate::x11::X11;
 
@@ -30,6 +32,7 @@ const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const COMPONENT: &str = "org.a11y.atspi.Component";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const TABLE: &str = "org.a11y.atspi.Table";
 const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const ACTION: &str = "org.a11y.atspi.Action";
@@ -39,6 +42,10 @@ const COORD_SCREEN: u32 = 0;
 const COORD_WINDOW: u32 = 1;
 /// AtspiRole.
 const ROLE_ROOT_PANE: u32 = 46;
+/// A table with more cells than this is a spreadsheet, of which only what is
+/// in view is read, and of that no more than `CELLS_IN_VIEW`.
+const SHEET_CELLS: i32 = 100_000;
+const CELLS_IN_VIEW: i32 = 1500;
 /// A busy application must not stall the client.
 const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// The first call on a new session bus also starts at-spi2-core there.
@@ -115,6 +122,8 @@ fn gtk4_corner(windows: &[([i32; 4], String)], title: &str, own: [i32; 4]) -> Op
 enum Ask {
     Nothing,
     Number(u32),
+    Pair(i32, i32),
+    Point(i32, i32, u32),
     /// A property of the Accessible interface.
     Prop(&'static str),
 }
@@ -288,6 +297,8 @@ impl DbusSource {
             match with {
                 Ask::Nothing => conn.call_method(dest, path, Some(iface), method, &()).await,
                 Ask::Number(n) => conn.call_method(dest, path, Some(iface), method, &(n,)).await,
+                Ask::Pair(a, b) => conn.call_method(dest, path, Some(iface), method, &(a, b)).await,
+                Ask::Point(x, y, of) => conn.call_method(dest, path, Some(iface), method, &(x, y, of)).await,
                 Ask::Prop(p) => {
                     conn.call_method(dest, path, Some(iface), method, &(ACCESSIBLE, p))
                         .await
@@ -486,6 +497,72 @@ impl Source for DbusSource {
         self.wait(asked)
             .into_iter()
             .any(|s| read(s.map_err(e)).is_ok_and(|s: Vec<u32>| has_state(&s, state::SHOWING)))
+    }
+
+    fn sheet(&mut self, o: &ObjRef) -> Option<Vec<Vec<SheetCell>>> {
+        let count: i32 = self.prop(&o.bus, &o.path, ACCESSIBLE, "ChildCount").ok()?;
+        if count < SHEET_CELLS {
+            return None;
+        }
+        let coords = self.coords;
+        let cells = |s: &Self, of: Vec<Ask>, how: &'static str, iface: &'static str| -> Vec<Option<ObjRef>> {
+            let asked = of.into_iter().map(|with| s.send(o, iface, how, with)).collect();
+            let one = |a: zbus::Result<Message>| read(a.map_err(e)).ok().map(|k| refs(vec![k]).remove(0));
+            s.wait(asked).into_iter().map(one).collect()
+        };
+        let rows = self.extents(o, coords).and_then(|[x, y, w, h]| {
+            const IN: i32 = 3; // off the edge
+            let ends = vec![
+                Ask::Point(x + IN, y + IN, coords),
+                Ask::Point(x + w - IN, y + h - IN, coords),
+            ];
+            let ends = cells(self, ends, "GetAccessibleAtPoint", COMPONENT);
+            let mut at = ends.into_iter().map(|c| {
+                let c = c?;
+                cell_at(&self.prop::<String>(&c.bus, &c.path, ACCESSIBLE, "Name").ok()?)
+            });
+            let ((top, left), (low, right)) = (at.next()??, at.next()??);
+            let wide = right - left + 1;
+            if wide <= 0 || wide > CELLS_IN_VIEW || low < top {
+                return None;
+            }
+            let low = low.min(top + CELLS_IN_VIEW / wide - 1);
+            let all = (top..=low).flat_map(|r| (left..=right).map(move |c| Ask::Pair(r, c)));
+            let all: Vec<ObjRef> = cells(self, all.collect(), "GetAccessibleAt", TABLE)
+                .into_iter()
+                .collect::<Option<_>>()?;
+            let of = |iface, how, with: Ask| {
+                let asked = all.iter().map(|c| self.send(c, iface, how, with)).collect();
+                self.wait(asked).into_iter().map(|a| a.map_err(e))
+            };
+            let texts: Vec<String> = of(TEXT, "GetText", Ask::Pair(0, -1)) // no more than there is, or it is an error
+                .map(|t| read(t).unwrap_or_default())
+                .collect();
+            let current = of(ACCESSIBLE, "GetState", Ask::Nothing)
+                .map(|s| read(s).is_ok_and(|s: Vec<u32>| has_state(&s, state::FOCUSED)));
+            let mut rows: Vec<Vec<SheetCell>> = vec![Vec::new(); (low - top + 1) as usize];
+            for (i, ((obj, text), current)) in all.iter().zip(texts).zip(current).enumerate() {
+                if current || !text.trim().is_empty() {
+                    rows[i / wide as usize].push(SheetCell {
+                        name: self.prop(&obj.bus, &obj.path, ACCESSIBLE, "Name").unwrap_or_default(),
+                        text,
+                        current,
+                        obj: obj.clone(),
+                        extents: None,
+                    });
+                }
+            }
+            rows.retain(|r| !r.is_empty());
+            Some(rows)
+        });
+        let mut rows = rows.unwrap_or_default();
+        for cell in rows.iter_mut().filter_map(|r| r.first_mut()) {
+            cell.extents = self.extents(&cell.obj, coords);
+            if let (COORD_SCREEN, Some(own)) = (coords, cell.extents) {
+                cell.extents = Some(self.mended(&cell.obj, 0, own));
+            }
+        }
+        Some(rows)
     }
 
     fn text(&mut self, o: &ObjRef, max: i32) -> Option<String> {

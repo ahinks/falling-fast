@@ -632,6 +632,42 @@ def test_a_text_that_does_not_end_there_says_so():
     assert CUT not in shown("x" * 90, role="button")[0]
 
 
+def test_a_spreadsheets_row_is_shown_whole():
+    row = "7: " + " | ".join(f"{c} word{i}" for i, c in enumerate("ABCDEFGHIJ"))
+    where = dict(role="row", x=4, y=10, w=80, h=16)
+    table = parse_table(payload(dict(n=1, title=row, **where), dict(n=2, title="x" * 99, **where)))
+    whole, other = table.lines()
+    assert row in whole and "x" * 61 not in other
+
+
+def test_an_open_dialog_is_named_to_a_model_without_pictures():
+    where = dict(role="button", x=4, y=10, w=80, h=16)
+    back, front = dict(n=2, title="Save", **where), dict(n=1, title="Next", layer="dialog", **where)
+
+    def said(elements, blind):
+        table = parse_table(payload(*elements))
+        lines = table.lines(picture=not blind)
+        shown = build_context(
+            task="t",
+            frame=Frame(frame(), W, H, 0.0),
+            turn=1,
+            max_turns=2,
+            held="none",
+            confirmed=[],
+            feedback=[],
+            tasks_summary="",
+            notes=[],
+            transcript=[],
+            cursor_px=None,
+            elements=lines,
+            picture=not blind,
+            blind=blind,
+        )
+        return "A dialog is open and gets the keys" in shown
+
+    assert said([front, back], True) and not said([front, back], False) and not said([back], True)
+
+
 def test_a_secret_in_a_text_of_several_lines_stays_hidden():
     line, _ = shown("note\nsk-abcdefgh1234567890abcdef\nend")
     assert "abcdefgh" not in line and "[hidden]" in line

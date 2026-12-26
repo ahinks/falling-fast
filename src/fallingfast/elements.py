@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 import unicodedata
-from collections.abc import Iterator
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,6 +32,7 @@ MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this m
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
 MAX_TEXT = 200
 PROMPT_VALUE_CHARS = 60
+SHEET_ROW = re.compile(r"\d+: [A-Z]{1,3} ")  # a spreadsheet's row: "7: A Pen | B 3"
 MAX_LINES_TEXT = 500  # of a field with several lines
 CLIPPED = (200, 500)  # where the clients stop reading a field (Windows and the extension, Linux)
 CUT = " (cut: more text follows, do not type over all of it)"
@@ -284,7 +286,8 @@ class ElementTable:
             name, value = self._said(el)
             line = f"#{n} {element_role(el)}"
             if name:
-                line += " " + quote(name[:PROMPT_VALUE_CHARS])
+                whole = element_role(el) == "row" and SHEET_ROW.match(name)
+                line += " " + quote(name if whole else name[:PROMPT_VALUE_CHARS])
             if value and value != name:
                 line += " = " + self._value_text(el, value)
             if el.get("enabled") is False:
