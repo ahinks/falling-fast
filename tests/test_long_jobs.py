@@ -204,6 +204,8 @@ def test_the_users_own_limit_is_final(own, tmp_path, monkeypatch):
             setattr(desk.session.cfg, key, value)
         await desk.ask("book them all")
         assert len(desk.booked) == own.get("max_turns", 10)
+        said = " ".join(str(e["data"]) for e in desk.events if e["type"] == "error")
+        assert ("the limit in your own settings" in said) is ("max_turns" in own) and "30 minutes" not in said
 
     at_the_desk(tmp_path, monkeypatch, play, *[order(f"Guest {i}x") for i in range(20)])
 

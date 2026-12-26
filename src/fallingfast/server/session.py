@@ -1702,6 +1702,8 @@ class Session:
     async def plan(self, b, t, routine=None):
         candidate = None
         clean = finished = False
+        kept = getattr(b, "items", None)
+        kept = items.Items() if kept is None else kept  # an empty list is one too
         try:
             await self.publish_tasks()
             await self.label("Thinking")
@@ -1757,7 +1759,7 @@ class Session:
             # line); the user answers with a new request. Not a failure.
             finished = result.status == "done"
             if result.status in ("done", "asked"):
-                said = [result.summary or result.status, b.items.told(), b.items.results()]
+                said = [result.summary or result.status, kept.told(), kept.results()]
                 self.tasks.note("\n".join(s for s in said if s), t.id)
                 if result.status == "asked":
                     self.asked.add(t.id)
@@ -1774,14 +1776,14 @@ class Session:
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform, self.browser))
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
-                left = b.items.told() and f" {b.items.told()} {items.SAY_GO_ON}"
+                left = kept.told() and f" {kept.told()} {items.SAY_GO_ON}"
                 self.tasks.note(failure_note(result, message) + left, t.id)
                 await self.emit("error", code=result.status, message=message + left)
         except TimeoutError:
             message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform, self.browser))
             self.stopped.add(t.id)
             log(f"task {t.id} timeout: {message}")
-            left = b.items.told() and f" {b.items.told()} {items.SAY_GO_ON}"
+            left = kept.told() and f" {kept.told()} {items.SAY_GO_ON}"
             self.tasks.note(message + left, t.id)
             await self.emit("error", code="timeout", message=message + left)
         except asyncio.CancelledError:
@@ -1797,9 +1799,9 @@ class Session:
             await self.task_crashed(t, exc)
         finally:
             self.expire_undo()  # also after Esc: that is when it is wanted most
-            if finished or b.items:
+            if finished or kept:
                 user = t.id in self.user_tasks
-                self.unfinished = None if finished else items.Unfinished(b.task or t.title, b.items, user)
+                self.unfinished = None if finished else items.Unfinished(b.task or t.title, kept, user)
         self.tasks.done(t.id)
         self.end_run(t.id)
         self.current = None

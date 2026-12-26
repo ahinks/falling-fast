@@ -69,7 +69,10 @@ class Progress:
         """Why the limits ended a long job, in words for the user."""
         if not self.long:
             return ""
-        if turn >= self.job_turns or worked > self.job_seconds:
+        turns, seconds = turn >= self.job_turns, worked > self.job_seconds
+        if turns and self.job_turns == self.turns or seconds and self.job_seconds == self.seconds:
+            return "that is the limit in your own settings"
+        if turns or seconds:
             return f"it reached the longest a job may take ({self.job_seconds / 60:g} minutes, see Settings)"
         return "it was not getting any further"
 
