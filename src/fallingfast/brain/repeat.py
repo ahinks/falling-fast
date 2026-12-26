@@ -37,10 +37,17 @@ CHECK_EVERY = 10  # then it does every tenth again, to compare
 VARIES = 3  # this many different values: a number that is different every time
 KEEP = 12  # turns remembered for one kind of page
 IN_A_ROW = 6  # rows that also say something about the item: opened one after the other this often
-# Without this a model saw a Close it had not written, warned the user of a stranger in the tab, and stopped its list.
-HINT = (
-    "Some lines in Confirmed commands were written for you: steps you did the same way for earlier items, with what "
-    "stood on the page. They count as yours. Go on after them, and write the item lines as before."
+# Part of the system prompt, which no page can write. Without it a model saw a Close it had not written,
+# took it for a stranger in the tab, and stopped.
+BY_APP = "by Falling Fast"
+RULES = (
+    "\n\nThis is a long job, so Falling Fast, the app you work through, does some steps itself: those you did the same "
+    "way for earlier items, with what stands on the new page, after the same safety check. In Confirmed commands they "
+    f'say "{BY_APP}". They are expected and count as yours: go on after them, and write the item lines as before.'
+)
+SHARED = (
+    " It also shares the list out over several tabs, each with a model like you. So other items get finished at the "
+    "same time, and items you did not do are in the list of finished ones. That is expected too."
 )
 MAX_LINES, MAX_LINE = 600, 600  # of a page; longer ones are left to the model
 LINKS = {"link"}

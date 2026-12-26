@@ -4,7 +4,7 @@ surprise that hands the page back to it. A synthetic order desk, no model servic
 import pytest
 
 from fallingfast.brain.items import Items
-from fallingfast.brain.repeat import CHECK_EVERY, TIMES, Repeat
+from fallingfast.brain.repeat import BY_APP, CHECK_EVERY, RULES, TIMES, Repeat
 from fallingfast.commands import parse_line
 from fallingfast.config import load_config
 from fallingfast.elements import parse_table
@@ -409,8 +409,9 @@ def test_a_whole_job_asks_the_model_less_and_does_the_same(tmp_path, monkeypatch
         note = desk.session.tasks.notes(next(iter(desk.session.user_tasks)))[-1]
         assert f"{known} steps needed no model" in note and "12 items done" in note
         assert len(desk.asked()) == 1, "one yes for Book, as without it"
-        said = ["written for you" in str(call) for call in planner.calls]
-        assert not any(said[:8]) and said[-1], "the model knows whose the lines are that it did not write"
+        rules, page = ([str(call["messages"][i].content) for call in planner.calls] for i in (0, 1))
+        assert not any(BY_APP in r for r in rules[:8]) and RULES in rules[-1], "said where no page can write it"
+        assert not any(BY_APP in p for p in page[:8]) and f'"{CODES[11]}" (ok, {BY_APP})' in page[-1]
 
     run(tmp_path, monkeypatch, check)
 

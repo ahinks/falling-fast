@@ -74,7 +74,7 @@ from .grounded import unseen
 from .items import FROM_TURN, HINT, Items, Unsaid
 from .progress import Progress
 from .prompt import build_context, system_prompt
-from .repeat import HINT as WRITTEN_FOR_YOU
+from .repeat import BY_APP, RULES, SHARED
 from .repeat import Known
 from .stream_guard import StreamGuard
 
@@ -591,6 +591,7 @@ class Brain:
         self.last_point = None  # PointResult of the last `point` line
         self.point_too_slow = False  # it ran out of time in this task
         self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
+        self._by_app = False  # this turn's lines come from `Repeat`, not from the model
         self.unsaid = Unsaid()  # items it left without a line
         self.items = Items()  # what is finished of a long job; a session may hand one on
         self.seat = None  # its place at a list that several tabs do (split.py)
@@ -1707,7 +1708,7 @@ class Brain:
             status = "ok, simulated"
         if verdict.action == "confirm":
             status += ", would ask user" if self.cfg.dry_run else ""
-        self.confirmed.append(f"{cmd.as_written} ({status})")
+        self.confirmed.append(f"{cmd.as_written} ({status}{', ' + BY_APP if self._by_app else ''})")
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])
@@ -2120,6 +2121,8 @@ class Brain:
             find=self.cfg.find,
             blind=blind,
         )
+        if self.items.repeat.count or self.seat is not None:
+            prompt += RULES + (SHARED if self.seat is not None else "")
         messages = [Message("system", prompt), Message("user", context)]
         planner, known = self.provider, None
         if start:
@@ -2131,6 +2134,7 @@ class Brain:
                 planner = Known(known)
             if known is not None or steps.why == "check":
                 self._log("repeat", turn=turn, lines=len(known or ()), why=steps.why)
+        self._by_app = known is not None
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
             f"{frame.width}x{frame.height}, "
@@ -2794,9 +2798,8 @@ class Brain:
         left = self.unsaid.for_model()
         if turn < FROM_TURN and not self.items and not left:
             return []
-        written = WRITTEN_FOR_YOU if self.items.repeat.count else ""
         shared = self.seat.hint() if self.seat is not None else ""
-        return [said for said in (self.items.for_model(), HINT, written, shared, left) if said]
+        return [said for said in (self.items.for_model(), HINT, shared, left) if said]
 
     def _items_said(self) -> str:
         if not self.items:
