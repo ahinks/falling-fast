@@ -2,7 +2,7 @@
 
 A side panel for Chrome, Edge and Firefox. You type what you want, and it works in tabs of its own behind the one you are using.
 
-It is an early version: you load it by hand, and it is not in the stores yet.
+It is an early version: you load it by hand, and it is not in the stores yet. Once it is, the same place in Settings shows one button, **Add to Chrome**, instead of the steps. [What that waits for](../../docs/publishing.md).
 
 ## Install
 
@@ -30,7 +30,7 @@ It prints a folder for each browser. With the AppImage, the command is `./Fallin
 
 The folder is hidden in file pickers, so paste its path. On Linux, press **Ctrl+L** first.
 
-**4.** Open Falling Fast, then click its button in the browser.
+**4.** Open Falling Fast, then click its button in the browser. Before the first task it says what goes to the AI. **Agree and start** does both.
 
 **After an update of Falling Fast:** quit it and open it again, run step 2 again, then press **Reload** on the extensions page.
 
@@ -65,7 +65,7 @@ The list is stored on this computer only, in `~/.fallingfast/learned.json`. The 
 - It asks in the panel before it sends, pays or deletes. It asks even if you turned questions off in the tray.
 - It never reads or fills password, card or one-time code fields, and blacks them out in pictures.
 - **Sites it must never touch** keeps it away from the sites you list.
-- What it reads goes to the model you picked, as with the rest of Falling Fast. With a local model it stays on your computer.
+- What it reads goes to the model you picked, as with the rest of Falling Fast. With a local model it stays on your computer. [Privacy](store/privacy.md)
 
 ## Good to know
 
@@ -93,7 +93,7 @@ FIREFOX=firefox node clients/browser/tests/firefox.mjs
 
 ## Files
 
-The extension is in [`src/fallingfast/browser/extension`](../../src/fallingfast/browser/extension), so that every package brings it. `python3 clients/browser/build.py` packs it for the stores.
+The extension is in [`src/fallingfast/browser/extension`](../../src/fallingfast/browser/extension), so that every package brings it. `python3 clients/browser/build.py` packs it for the stores, and [`store`](store) has the text and pictures for them.
 
 | File | Does |
 |---|---|

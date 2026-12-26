@@ -104,7 +104,7 @@ brain.stderr.on("data", (d) => (brainLog += d));
 
 const ext = join(root, "src/fallingfast/browser/extension");
 const headless = process.env.HEADED !== "1";
-const ctx = await chromium.launchPersistentContext(profile, { ...(process.env.BROWSER ? { executablePath: process.env.BROWSER } : { channel: "chromium" }), headless, env, viewport: null, colorScheme: "light", args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, process.env.PICTURE ? "--window-size=1500,1100" : "--window-size=1200,900", ...(process.env.BROWSER ? ["--headless=new", "--no-first-run"].slice(headless ? 0 : 1) : [])], ignoreDefaultArgs: process.env.BROWSER ? ["--disable-extensions", "--headless"] : [] });
+const ctx = await chromium.launchPersistentContext(profile, { ...(process.env.BROWSER ? { executablePath: process.env.BROWSER } : { channel: "chromium" }), headless, env, viewport: null, colorScheme: "light", args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, process.env.PICTURE || process.env.STORE ? "--window-size=1500,1100" : "--window-size=1200,900", ...(process.env.BROWSER ? ["--headless=new", "--no-first-run"].slice(headless ? 0 : 1) : [])], ignoreDefaultArgs: process.env.BROWSER ? ["--disable-extensions", "--headless"] : [] });
 ctx.on("dialog", () => {}); // left open: without this Playwright answers them itself
 const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const id = new URL(worker.url()).host;
@@ -887,7 +887,8 @@ print(json.dumps(asyncio.run(Bridge().call("run_task", text=sys.argv[1], place="
 };
 
 // PICTURE=file.png: the picture in the README, put together from the real tabs and panel.
-if (process.env.PICTURE) {
+// STORE=folder: the pictures for the stores (clients/browser/store), made the same way.
+if (process.env.PICTURE || process.env.STORE) {
   const css = "<style>body{font:17px/1.55 system-ui;margin:44px auto;padding:0 20px;max-width:720px;color:#22232b}h1{display:none}td,th{padding:9px 26px 9px 0;text-align:left;border-bottom:1px solid #ddd}textarea{font:inherit;width:100%;height:560px;border:0;outline:0;resize:none}</style>";
   PAGES.trip = `${css}<textarea id=notes></textarea>`;
   PAGES.trains = `${css}<h2>Lisbon to Porto, Friday</h2><table><tr><th>Leaves<th>Arrives<th>Price<tr><td>08:09<td>11:14<td>32 euros<tr><td>09:39<td>12:29<td>25 euros<tr><td>11:39<td>14:30<td>39 euros</table><p>Seats can be changed up to an hour before the train leaves.</p>`;
@@ -902,13 +903,46 @@ if (process.env.PICTURE) {
   await page("boats");
   await panel.evaluate(() => document.querySelectorAll("#helpers .pick")[0].click());
   await until("the first again", () => panel.evaluate(() => /Porto/.test(document.querySelector("#log .you")?.textContent)));
-  await panel.setViewportSize({ width: 380, height: 860 });
-  await you.setViewportSize({ width: 820, height: 860 });
-  const [left, right] = [await you.screenshot(), await panel.screenshot()].map((b) => `data:image/png;base64,${b.toString("base64")}`);
-  const sheet = await ctx.newPage();
-  await sheet.setViewportSize({ width: 1260, height: 950 });
-  await sheet.setContent(`<body style="margin:0;padding:24px 28px;font:600 14px system-ui;color:#4a4c5a;background:linear-gradient(140deg,#e7dcff,#dfe6fb)"><div style="display:flex;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px #3b1c7a40"><div><div style="background:#fff;padding:10px 16px;height:18px">Your tab</div><img src="${left}" width=820 height=860 style="display:block"></div><div style="border-left:1px solid #ddd"><div style="background:#fff;padding:10px 16px;height:18px">Side panel</div><img src="${right}" width=380 height=860 style="display:block"></div></div></body>`);
-  await sheet.screenshot({ path: process.env.PICTURE });
+  const uri = (b, type = "png") => `data:image/${type};base64,${b.toString("base64")}`;
+  if (process.env.PICTURE) {
+    await panel.setViewportSize({ width: 380, height: 860 });
+    await you.setViewportSize({ width: 820, height: 860 });
+    const [left, right] = [await you.screenshot(), await panel.screenshot()].map((b) => uri(b));
+    const sheet = await ctx.newPage();
+    await sheet.setViewportSize({ width: 1260, height: 950 });
+    await sheet.setContent(`<body style="margin:0;padding:24px 28px;font:600 14px system-ui;color:#4a4c5a;background:linear-gradient(140deg,#e7dcff,#dfe6fb)"><div style="display:flex;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px #3b1c7a40"><div><div style="background:#fff;padding:10px 16px;height:18px">Your tab</div><img src="${left}" width=820 height=860 style="display:block"></div><div style="border-left:1px solid #ddd"><div style="background:#fff;padding:10px 16px;height:18px">Side panel</div><img src="${right}" width=380 height=860 style="display:block"></div></div></body>`);
+    await sheet.screenshot({ path: process.env.PICTURE });
+  }
+  if (process.env.STORE) {
+    const sheet = await ctx.newPage();
+    const save = async (name, width, height, html) => {
+      await sheet.setViewportSize({ width, height });
+      await sheet.setContent(`<body style="margin:0;font:600 14px system-ui;color:#4a4c5a;background:linear-gradient(140deg,#e7dcff,#dfe6fb)">${html}</body>`);
+      await sheet.screenshot({ path: join(process.env.STORE, name) });
+    };
+    // No rounded corners and no edge: the stores put their own around it.
+    const pair = async (name, tab, title) => {
+      await panel.setViewportSize({ width: 400, height: 760 });
+      await tab.setViewportSize({ width: 879, height: 760 });
+      await panel.evaluate(() => { document.querySelector("main").scrollTop = 1e6; });
+      await new Promise((r) => setTimeout(r, 400));
+      const [left, right] = [await tab.screenshot(), await panel.screenshot()].map((b) => uri(b));
+      const side = (words, img, width) => `<div style="background:#fff"><div style="padding:11px 16px;height:18px;border-bottom:1px solid #ddd">${words}</div><img src="${img}" width=${width} height=760 style="display:block"></div>`;
+      await save(name, 1280, 800, `<div style="display:flex;gap:1px;background:#ddd">${side(title, left, 879)}${side("Side panel", right, 400)}</div>`);
+    };
+    await panel.evaluate(() => document.querySelector("#keepNo").click()); // the answer is the picture, not the offer
+    await until("the answer in sight", () => panel.evaluate(() => document.querySelector("#keep").hidden));
+    await pair("screenshot-1.png", you, "Your tab, while it works in its own");
+    // It asks before it sends.
+    PAGES.message = `${css}<h2>New message</h2><p>To <b>Sam</b></p><textarea style="height:150px;border:1px solid #ccc;padding:10px" aria-label=Message></textarea><p><button style="font:inherit;padding:8px 22px">Send</button></p>`;
+    await panel.evaluate(() => document.querySelector("#add").click());
+    await start([`open "${at("message")}"`, 'type #1 "Hi Sam, shall we take the boat trip on Saturday at eleven?"\npress #2', 'done "Sent"'], "Ask Sam about the boat trip on Saturday");
+    await until("a question", () => panel.evaluate(() => !document.querySelector("#ask").hidden));
+    await pair("screenshot-2.png", await page("message"), "A tab it opened");
+    const logo = uri(readFileSync(join(root, "clients/linux/packaging/fallingfast.svg")), "svg+xml");
+    await save("logo-300.png", 300, 300, `<div style="background:#fff;height:300px"><img src="${logo}" width=300 height=300></div>`);
+    await save("tile-440x280.png", 440, 280, `<div style="height:280px;display:grid;place-content:center;justify-items:center;gap:14px"><img src="${logo}" width=112 height=112><div style="font-size:30px;color:#2b1a57">Falling Fast</div><div style="font-size:16px">Works in tabs of its own</div></div>`);
+  }
   await ctx.close();
   brain.kill();
   rmSync(home, { recursive: true, force: true });

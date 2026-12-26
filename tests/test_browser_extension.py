@@ -173,7 +173,7 @@ def test_what_is_written_down_about_the_stores_is_complete():
         assert not store.link or store.link.startswith("https://"), name
         assert not store.id or (name != "Firefox" and re.fullmatch("[a-p]{32}", store.id)), name
         # A store's extension could not reach the bridge without its id here.
-        assert bool(store.link) == bool(store.id) or name == "Firefox", name
+        assert store.id or not store.link or name == "Firefox", name
         assert not store.registry or (store.id and name in stores.UPDATE_URL), name
 
 

@@ -293,6 +293,12 @@ on every pull request, every push to `main` and by hand on any branch
 keeps the MSI as a 14-day download on the run's page. Unsigned, so
 SmartScreen warns on first run (More info, Run anyway).
 
+A release can sign it: with an account set up
+([publishing](../../docs/publishing.md)), the `msi-sign` job signs our two
+programs and the MSI. `pack-msi.ps1` is the last step of the build on its own,
+for that job, and `check-signed.ps1` fails when a signature is missing. The last
+page of the installer starts Falling Fast as the user, not as administrator.
+
 ```
 pwsh clients/windows/packaging/build-msi.ps1 -HostPython python
 ```

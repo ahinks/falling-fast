@@ -16,7 +16,9 @@ class Store:
     link: str = ""
     # Chrome and Edge: the 32 letters at the end of the store's address. A store
     # may give an id of its own, so the bridge lets it in beside ours. Firefox
-    # keeps the id in the manifest: leave this empty there.
+    # keeps the id in the manifest: leave this empty there. Fill it in before the
+    # link: the store shows it with the first draft, and whoever reviews the
+    # extension needs a Falling Fast that knows it.
     id: str = ""
     # Windows, Chrome and Edge: the button also asks the browser itself to offer
     # the extension, through the registry. Try it on one computer before you

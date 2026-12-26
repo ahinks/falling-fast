@@ -49,7 +49,7 @@ Its brain started from [Freefall](https://github.com/walidboulanouar/freefall), 
 
 1. Download [`FallingFast-windows-x64.msi`](https://github.com/ahinks/falling-fast/releases/latest/download/FallingFast-windows-x64.msi).
 2. Double-click it. It is not signed yet, so Windows warns about it: choose **More info**, then **Run anyway**.
-3. Open **Falling Fast** from the Start menu.
+3. Press **Finish** on the last page and Falling Fast starts. Later, open it from the Start menu.
 
 > [!NOTE]
 > The link works once the first release is published. Until then, sign in to GitHub, open the newest [run with a green check](https://github.com/ahinks/falling-fast/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess), download `FallingFast-windows-x64-msi` at the bottom of its page and unzip it.
@@ -438,6 +438,7 @@ There are many projects like this. These are the closest ones, read in December 
 | Build and test the tray app | [clients/tray](clients/tray/README.md) |
 | Install, build and test the browser extension | [clients/browser](clients/browser/README.md) |
 | All commands, models, MCP setup, the brain | [The manual](docs/manual.md) |
+| Stores and signing, for the owner | [Publishing](docs/publishing.md) |
 | How to contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Report a security problem | [SECURITY.md](SECURITY.md) |
 
@@ -446,9 +447,9 @@ The programs are still called `fallingfast`, `fallingfast-brain` and `fallingfas
 ## Next
 
 - [ ] Finish the real desktop checklist on KDE and Windows, then unlock Drive
-- [ ] Sign the Windows installer
+- [ ] Sign the Windows installer (built, waits for an account: [publishing](docs/publishing.md))
 - [ ] Measure a real bill and real speed with a paid key, voice and text (tokens are counted, see [the numbers](BENCHMARKS.md#live-cloud-models-against-plain-screenshots))
-- [ ] Browser extension: store packages
+- [ ] Browser extension in the stores (built, waits for accounts: [publishing](docs/publishing.md))
 - [x] Measure how often a small local model needs the stronger one
 - [ ] The same with a larger local model on a graphics card
 - [x] Run a set of tasks with real models and publish how many succeed

@@ -78,7 +78,7 @@ The engine is [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with its 3.3M
 
 ## In your browser
 
-In the tray, open **Settings**, find **Browser** and press **Set up**. Without the tray app, `fallingfast browser install` does the same: it tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast, and shows the folder to add in each browser: [clients/browser](../clients/browser/README.md). `fallingfast browser remove` undoes it.
+In the tray, open **Settings**, find **Browser** and press **Set up**. Without the tray app, `fallingfast browser install` does the same: it tells Chrome, Edge, Chromium and Firefox on your account how to reach Falling Fast, and shows the folder to add in each browser: [clients/browser](../clients/browser/README.md). `fallingfast browser remove` undoes it. The first time, open the panel in Chrome or Edge and press **Agree**: before that it reads nothing and takes no tasks, from the tray either.
 
 Settings lists the browsers it found on your computer, and **Show the other browsers** lists the rest. While the steps are open it looks every few seconds and says **Connected** once the extension is there.
 

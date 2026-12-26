@@ -127,6 +127,14 @@ Known limits: Chrome and Edge show a "started debugging this browser" bar while
 it works. In Firefox the clicks and keys are made by a script, so some sites
 ignore them, and alert boxes have to be answered by hand. Extensions cannot act on browser settings pages or the web store.
 
+**From the stores.** `browser/stores.py` holds the page and the id each store
+gives the extension. With a page, the tray shows one button, and
+`fallingfast browser add NAME` opens it in that browser, not in the usual one.
+The browser asks before it adds anything. The ids are let in at both locks: the
+browser's list and the bridge's own check. The panel asks once, before anything
+is read, if what it reads may go to the AI; a task from the tray or another AI
+is refused until then. The stores want that, and Firefox asks it by itself.
+
 ## Build order
 
 1. Bridge, side panel and one task in one hidden tab, on Chromium, with tests
