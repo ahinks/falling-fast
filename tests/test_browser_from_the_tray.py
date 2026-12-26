@@ -219,6 +219,24 @@ def test_stop_in_either_place_and_a_closed_browser_end_it(tmp_path, monkeypatch)
     asyncio.run(go())
 
 
+def test_go_on_takes_up_a_job_you_stopped_in_the_tray_or_whose_browser_closed(tmp_path, monkeypatch):
+    async def go():
+        first = 'item "Order 1" done\nitem "Order 2" done\npress shift+delete'
+        async with open_hub(tmp_path, monkeypatch, first) as (hub, app, browser):
+            async with browser() as tabs:
+                await ask(app, "book the orders")
+                await app.until("confirm.request")
+                await send(app.ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                await app.ended()
+                await ask(app, "go on")
+                await app.until("confirm.request", 2)
+                assert [t["title"] for t in tabs.all("task.updated")][-1] == "book the orders"
+            over = await app.ended(2)
+            assert over["notes"][-1].endswith('2 items done. Last: Order 2. Say "go on" to do the rest.'), over
+
+    asyncio.run(go())
+
+
 def test_the_app_going_away_stops_its_browser_task(tmp_path, monkeypatch):
     async def go():
         async with open_hub(tmp_path, monkeypatch, "press shift+delete") as (hub, app, browser):

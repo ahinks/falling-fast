@@ -258,7 +258,7 @@ Copy something, open Falling Fast and say or type one of these. It happens on yo
 
 The tray keeps what you missed until you have seen it.
 
-- **A question waits for you.** It floats for the seconds set under **Safety**. If you do not answer and the task can wait, it moves to the popover with **Approve** and **Cancel**, and the tray icon gets an orange mark. Nothing runs until you approve. After at most 10 minutes the task gives up on it, and that is never a yes. When a task cannot wait, no answer in time means No, as before.
+- **A question waits for you.** It floats for the seconds set under **Safety**. If you do not answer and the task can wait, it moves to the popover with **Approve** and **Cancel**, and the tray icon gets an exclamation mark. Nothing runs until you approve. After at most 10 minutes the task gives up on it, and that is never a yes. When a task cannot wait, no answer in time means No, as before.
 - **A notification** tells you when a question waits, when a task is done and when it failed, unless the popover is open. A click on it opens the popover where your desktop supports that. A task you stopped yourself and a quick command say nothing. Turn them off with **Tell me when a task ends or needs me** in Settings.
 - **Activity keeps the result.** Each request says Done, Failed or Stopped, with the answer or the reason (up to 2,000 characters) and a **Copy** button. It stays in memory only: **Clear** and quitting discard it.
 - **An extra assistant's card stays** until you opened the popover after it ended. Then it closes after 5 seconds.

@@ -13,6 +13,7 @@ from contextlib import suppress
 
 from websockets.exceptions import ConnectionClosed
 
+from ..brain import items
 from .dispatch import MissingKey
 
 ONLY_THE_USER = (
@@ -41,7 +42,7 @@ async def run(s, t, spoken=None) -> None:
         helper = await s.lend(s, t.title)
         s.helper, helper.follower = helper, s
         s.declined = helper.declined  # a No in the app holds for the helper that would offer again
-        helper.unfinished = s.unfinished or helper.unfinished
+        before = helper.unfinished = s.unfinished or helper.unfinished
         theirs = (await helper.start(t.title, user=True, spoken=spoken))["task_id"]
         s.runs[t.id] = helper.runs[theirs]
         early, s.added = s.added.new, helper.added  # None: no model, so nothing reads more words
@@ -53,8 +54,7 @@ async def run(s, t, spoken=None) -> None:
         await asyncio.wait([helper.job])
         while helper.stopping:  # its own stop says so only at the end
             await asyncio.sleep(0.01)
-        s.unfinished = helper.unfinished
-        await finish(s, t, helper, theirs)
+        await finish(s, t, helper, theirs, before)
     except asyncio.CancelledError:
         await s._cancelled_job(t)
         raise
@@ -69,6 +69,8 @@ async def run(s, t, spoken=None) -> None:
             helper.follower = None
             if theirs is not None and helper.current == theirs:
                 await helper.stop()
+            if theirs is not None:
+                s.unfinished = helper.unfinished  # also after a stop: "go on" takes it up
     s.tasks.done(t.id)
     s.end_run(t.id)
     s.current = None
@@ -76,13 +78,15 @@ async def run(s, t, spoken=None) -> None:
     await s.label("Listening")
 
 
-async def finish(s, t, helper, theirs) -> None:
+async def finish(s, t, helper, theirs, before) -> None:
     """How the helper's task ended is how this one does."""
+    kept = helper.unfinished if helper.unfinished is not before else None  # not an older job's
+    left = f" {kept.items.told()} {items.SAY_GO_ON}" if kept else ""
     if helper.closed:
-        return await failed(s, t, "browser", CLOSED)
+        return await failed(s, t, "browser", CLOSED + left)
     notes = helper.tasks.notes(theirs)
     if theirs in helper.stopped and not notes:
-        return await failed(s, t, "browser", STOPPED)
+        return await failed(s, t, "browser", STOPPED + left)
     for note in notes[-1:]:
         s.tasks.note(note, t.id)
     for ours, those in ((s.stopped, helper.stopped), (s.asked, helper.asked)):
