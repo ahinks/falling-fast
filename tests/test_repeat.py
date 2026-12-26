@@ -409,6 +409,8 @@ def test_a_whole_job_asks_the_model_less_and_does_the_same(tmp_path, monkeypatch
         note = desk.session.tasks.notes(next(iter(desk.session.user_tasks)))[-1]
         assert f"{known} steps needed no model" in note and "12 items done" in note
         assert len(desk.asked()) == 1, "one yes for Book, as without it"
+        said = ["written for you" in str(call) for call in planner.calls]
+        assert not any(said[:8]) and said[-1], "the model knows whose the lines are that it did not write"
 
     run(tmp_path, monkeypatch, check)
 
