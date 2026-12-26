@@ -232,7 +232,7 @@ impl SettingsController {
                 "hermes_link": mcp_server::hermes_link(&self.fallingfast),
                 "skill": skill::state(skill::claude_folder().as_deref()),
             },
-            "browser": self.browser.view(),
+            "browser": self.browser.view(self.setup.browsers()),
             "setup": self.setup_view(s),
             "hidden_apps": s.hidden_apps,
             "speak_replies": s.speak_replies,
@@ -685,6 +685,15 @@ impl SettingsController {
     /// The check for the thread that runs it; None while one runs.
     pub fn setup_job(&mut self, s: &Settings, ask_model: bool) -> Option<setup_check::Job> {
         self.setup.begin(&self.fallingfast, settings::spec(s), ask_model)
+    }
+
+    /// Whether a browser is connected yet, for the thread that looks.
+    pub fn look_job(&mut self, s: &Settings) -> Option<setup_check::Job> {
+        self.setup.look(&self.fallingfast, settings::spec(s))
+    }
+
+    pub fn looked(&mut self, outcome: setup_check::Outcome) {
+        self.setup.looked(outcome);
     }
 
     pub fn setup_done(&mut self, outcome: setup_check::Outcome) {

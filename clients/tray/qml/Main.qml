@@ -385,6 +385,7 @@ Window {
                 onLinkRequested: url => Qt.openUrlExternally(url)
                 onSkillRequested: backend.addSkill()
                 onBrowserSetupRequested: backend.browserSetup()
+                onBrowserLookRequested: backend.lookForBrowser()
                 onSetupCheckRequested: backend.checkSetup()
                 onCloseRequested: settingsWindow.hide()
                 onMoveRequested: settingsWindow.startSystemMove()

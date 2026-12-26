@@ -179,6 +179,12 @@ Item {
     }
 
     SignalSpy {
+        id: browserLooked
+        target: window
+        signalName: "browserLookRequested"
+    }
+
+    SignalSpy {
         id: browserAsked
         target: window
         signalName: "browserSetupRequested"
@@ -705,6 +711,45 @@ Item {
             const before = copied.count;
             child("copyPage-Edge").clicked();
             compare(copied.signalArguments[before][0], "page:Edge");
+        }
+
+        function test_only_installed_browsers_show_and_it_says_when_one_connects() {
+            const step = (name, installed) => ({
+                        browser: name,
+                        page: "about:x",
+                        press: "press it",
+                        pick: "/data",
+                        open: "file:///data",
+                        installed: installed
+                    });
+            const view = root.sample();
+            verify(!child("browserConnected").visible, "no steps, no word");
+            verify(!child("browserLook").running);
+            const before = browserLooked.count;
+            view.browser = {
+                working: false,
+                error: "",
+                connected: 0,
+                steps: [step("Chrome", false), step("Edge", true)]
+            };
+            show(view);
+            tryVerify(() => browserLooked.count > before, 2000, "it looks at once");
+            compare(child("browserLook").interval, 4000);
+            verify(child("browserConnected").text.indexOf("Not connected yet") === 0);
+            verify(findChild(window, "browserStep-Edge") !== null);
+            verify(findChild(window, "browserStep-Chrome") === null);
+            child("otherBrowsers").clicked();
+            verify(findChild(window, "browserStep-Chrome") !== null);
+            child("otherBrowsers").clicked();
+            view.browser.connected = 1;
+            show(view);
+            compare(child("browserConnected").text, "Connected.");
+            verify(child("browserLook").interval > 4000, "nothing left to hurry for");
+            // None found: every one is offered, with nothing more to show.
+            view.browser.steps = [step("Chrome", false), step("Edge", false)];
+            show(view);
+            verify(findChild(window, "browserStep-Chrome") !== null);
+            verify(!child("otherBrowsers").visible);
         }
 
         function test_a_busy_port_shows_its_copy_with_the_switch_off() {

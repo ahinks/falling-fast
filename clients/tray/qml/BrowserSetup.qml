@@ -9,11 +9,19 @@ ColumnLayout {
     id: browser
 
     property Theme theme: Theme {}
-    // {working, steps: [{browser, page, press, pick, open}], error} from the settings view.
+    // {working, steps: [{browser, page, press, pick, open, installed}], error,
+    // connected} from the settings view.
     property var setup: ({})
-    readonly property var steps: setup.steps || []
+    // The browsers not found on this computer show too.
+    property bool others: false
+    readonly property var all: setup.steps || []
+    readonly property var found: all.filter(s => s.installed ?? true)
+    readonly property var steps: others || found.length === 0 ? all : found
+    readonly property int connected: setup.connected || 0
 
     signal setupRequested
+    // Is a browser connected by now?
+    signal lookRequested
     signal copyRequested(string kind)
     signal linkRequested(string url)
 
@@ -43,6 +51,27 @@ ColumnLayout {
         visible: (browser.setup.error || "") !== ""
         text: browser.setup.error || ""
         color: browser.theme.alert
+    }
+
+    // Adding the extension happens in the browser: look whether it is there
+    // while someone has the steps before them.
+    Timer {
+        objectName: "browserLook"
+        interval: browser.connected > 0 ? 30000 : 4000
+        repeat: true
+        triggeredOnStart: true
+        running: browser.all.length > 0 && browser.visible && browser.Window.visibility !== Window.Hidden && browser.Window.visibility !== Window.Minimized
+        onTriggered: browser.lookRequested()
+    }
+
+    Words {
+        objectName: "browserConnected"
+        visible: browser.all.length > 0
+        text: browser.connected > 1 ? "Connected: " + browser.connected + " browsers." : browser.connected === 1 ? "Connected." : "Not connected yet. This changes by itself once the extension is added."
+        color: browser.connected > 0 ? browser.theme.text : browser.theme.textSecondary
+        font.weight: browser.connected > 0 ? Font.DemiBold : Font.Normal
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
     }
 
     Repeater {
@@ -94,6 +123,14 @@ ColumnLayout {
                 }
             }
         }
+    }
+
+    GlassButton {
+        objectName: "otherBrowsers"
+        visible: browser.found.length > 0 && browser.found.length < browser.all.length
+        theme: browser.theme
+        label: browser.others ? "Hide the other browsers" : "Show the other browsers"
+        onClicked: browser.others = !browser.others
     }
 
     Words {

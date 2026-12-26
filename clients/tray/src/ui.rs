@@ -2312,6 +2312,10 @@ pub mod qobject {
         #[qinvokable]
         fn browser_setup(self: Pin<&mut AssistantsModel>);
 
+        /// The steps are open: is a browser connected by now?
+        #[qinvokable]
+        fn look_for_browser(self: Pin<&mut AssistantsModel>);
+
         /// "Check now" in Settings: is each part ready (setup_check.rs)?
         /// It asks the model for one word.
         #[qinvokable]
@@ -3294,6 +3298,22 @@ impl qobject::AssistantsModel {
             let result = browser_setup::run(&command);
             let _ = qt.queue(move |mut model| {
                 model.as_mut().rust_mut().controller.browser_done(result);
+                model.publish_settings();
+            });
+        });
+    }
+
+    fn look_for_browser(mut self: Pin<&mut Self>) {
+        let settings = self.settings.clone();
+        let Some(job) = self.as_mut().rust_mut().controller.look_job(&settings) else {
+            return;
+        };
+        let qt = self.qt_thread();
+        thread::spawn(move || {
+            // No keys: it asks no model.
+            let outcome = job.run(Ok(Vec::new()));
+            let _ = qt.queue(move |mut model| {
+                model.as_mut().rust_mut().controller.looked(outcome);
                 model.publish_settings();
             });
         });
