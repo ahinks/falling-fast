@@ -432,6 +432,18 @@ Three things help a job that long:
 - **If it stops, say "go on".** It takes the job up from that list. The list is kept until you quit Falling Fast or finish the job, and is never written to disk as a list; the task's own note says how far it got.
 - **It waits out a busy model**: up to four more tries over about a minute and a half, and a reply that breaks off is planned again from the screen as it is.
 
+### Steps every item shares
+
+In a long job in your browser, many steps are the same for every item: copy a code into a field, go back to the list, open the next one. After the model did such a step the same way three times, Falling Fast does it without asking the model. The note at the end says how many.
+
+- **It never makes a choice.** What to type after reading a message, or which of two buttons to press, stays with the model.
+- **Anything new on the page goes to the model:** a sentence it has not read, another button, a dialog, a number that never changed before, a row that looks different.
+- **If your request means only some of a list** ("only those over 100"), the model picks each one.
+- **The model does every tenth one itself.** If it does it another way, what was learned is dropped.
+- **Your questions stay.** These steps pass the same safety check, and a step that asked you something is never learned.
+
+It is kept in memory for that job only. `repeat_steps = false` in your own config file or `FALLINGFAST_REPEAT_STEPS=0` turns it off. It is another thing than [requests it can repeat](../clients/browser/README.md#requests-it-can-repeat), which you keep from one day to the next.
+
 ### Questions during a long job
 
 One yes to a **Book** or **Reserve** button counts for that button, on that site, until the task is done. It does not count for a button that names a price, a page that asks something in a box, or the same form sent twice: those ask again. Send, Pay, Delete, Order and every other risky button ask each time.
