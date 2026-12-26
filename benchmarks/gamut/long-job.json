@@ -1,0 +1,115 @@
+{
+ "date": "2026-12-26",
+ "note": "One run each. usd: alone and director are billed tokens at list price with Haiku's higher price over 100,000 tokens; inside is the app's own requests, counted (about 5% low against a bill) with the model's thinking. usd_without_start: our estimate without the start-up text of the agent program. calls and biggest_request of the directed runs: director and worker together.",
+ "runs": [
+  {
+   "way": "Haiku inside Falling Fast",
+   "orders": 5,
+   "right": 5,
+   "usd": 0.005,
+   "usd_without_start": 0.005,
+   "calls": 31,
+   "biggest_request": 1435,
+   "seconds": 112,
+   "questions_asked": 7
+  },
+  {
+   "way": "Haiku alone",
+   "orders": 5,
+   "right": 5,
+   "usd": 0.0379,
+   "usd_without_start": 0.0114,
+   "calls": 29,
+   "biggest_request": 90009,
+   "seconds": 64
+  },
+  {
+   "way": "Haiku inside Falling Fast",
+   "orders": 20,
+   "right": 20,
+   "usd": 0.0111,
+   "usd_without_start": 0.0111,
+   "calls": 68,
+   "biggest_request": 1560,
+   "seconds": 218,
+   "questions_asked": 26
+  },
+  {
+   "way": "Haiku alone",
+   "orders": 20,
+   "right": 20,
+   "usd": 0.1947,
+   "usd_without_start": 0.0298,
+   "calls": 54,
+   "biggest_request": 114810,
+   "seconds": 125
+  },
+  {
+   "way": "Opus alone",
+   "orders": 20,
+   "right": 20,
+   "usd": 0.7306,
+   "usd_without_start": 0.2724,
+   "calls": 11,
+   "biggest_request": 91028,
+   "seconds": 196
+  },
+  {
+   "way": "Opus directs, Haiku works in Falling Fast",
+   "orders": 20,
+   "right": 20,
+   "usd": 0.1925,
+   "usd_without_start": 0.0692,
+   "calls": 72,
+   "biggest_request": 74751,
+   "seconds": 222,
+   "questions_asked": 138,
+   "director_usd": 0.1782,
+   "worker_usd": 0.0143
+  },
+  {
+   "way": "Haiku inside Falling Fast",
+   "orders": 60,
+   "right": 60,
+   "usd": 0.0625,
+   "usd_without_start": 0.0625,
+   "calls": 239,
+   "biggest_request": 2934,
+   "seconds": 596,
+   "questions_asked": 79
+  },
+  {
+   "way": "Haiku alone",
+   "orders": 60,
+   "right": 60,
+   "usd": 1.1169,
+   "usd_without_start": 0.3627,
+   "calls": 149,
+   "biggest_request": 193821,
+   "seconds": 488
+  },
+  {
+   "way": "Opus alone",
+   "orders": 60,
+   "right": 59,
+   "usd": 0.5745,
+   "usd_without_start": 0.3472,
+   "calls": 11,
+   "biggest_request": 95704,
+   "seconds": 238
+  },
+  {
+   "way": "Opus directs, Haiku works in Falling Fast",
+   "orders": 60,
+   "right": 60,
+   "usd": 0.2425,
+   "usd_without_start": 0.0929,
+   "calls": 208,
+   "biggest_request": 73765,
+   "seconds": 583,
+   "questions_asked": 79,
+   "director_usd": 0.2016,
+   "worker_usd": 0.0409
+  }
+ ]
+}

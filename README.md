@@ -320,10 +320,11 @@ The busy column is the one to expect at home. The slower games include the time 
 | Jobs | Haiku inside Falling Fast | Haiku alone | A free local model inside Falling Fast |
 |---|---|---|---|
 | **21 tasks on real websites** | 20 of 21, 2 min 32 s, **$0.013** | 21 of 21, 3 min 4 s, $0.093 | 19 of 21, about 62 min, **$0** |
-| **20 tasks in Linux apps** | 20 of 20, 12 min 46 s, **$0.04** | 20 of 20, 11 min 49 s, $0.25 | 10 of 20, about 117 min, **$0** |
+| **20 tasks in Linux apps** | 20 of 20, 12 min 46 s, **$0.04** | 20 of 20, 11 min 49 s, $0.91 | 10 of 20, about 117 min, **$0** |
 
-- **Everyday tasks: yes.** As good, as fast, about a sixth of the price. Part of that gap is the start-up text of Claude Code, which ran Haiku alone: without it, we estimate $0.032 for the websites, still more than double. The one miss is a login, because it never types your passwords.
+- **Everyday tasks: yes.** As good, as fast, for a seventh of the price on websites and a twentieth in apps. Part of that gap is the start-up text of Claude Code, which ran Haiku alone: without it, we estimate $0.032 and $0.21, still two to five times as much. The one miss is a login, because it never types your passwords.
 - **The free local model: for simple things, for now.** It got half of the app tasks right, and often said that a miss was done. It scored 11 of 20 before a round of fixes and 10 after it. This was a small, squeezed model on 4 processor cores. Haiku got all 20 for 4 cents.
+- **Long jobs: that is where it pays most.** Booking 60 orders on a website cost **$0.06** with Haiku inside Falling Fast, $1.12 with Haiku alone and $0.57 with Opus alone, which got one wrong. Opus directing Haiku: $0.24. One run each, and it was not faster.
 - **Big jobs:** a strong model that hands every step to a small one got everything right, but cost 15% more than doing it alone ($3.73 against $3.25), because it waited too long. We made the waiting cheaper since and have not measured it again.
 - **Art:** the strong model should draw by itself through Falling Fast. Those pictures got the best marks, 9 out of 10.
 

@@ -12,13 +12,29 @@ Falling Fast's own numbers, 25 December 2026. The same jobs done with and withou
 | | Haiku alone | 21/21 | 3 min 4 s | $0.093 |
 |  | **Local model inside Falling Fast** | 19/21 | about 62 min | **$0** |
 | 20 tasks in Linux apps | **Haiku inside Falling Fast** | 20/20 | 12 min 46 s | **$0.04** |
-| | Haiku alone | 20/20 | 11 min 49 s | $0.25 |
+| | Haiku alone | 20/20 | 11 min 49 s | $0.91 |
 |  | Local model inside, before our fixes | 11/20 | about 141 min | **$0** |
 |  | **Local model inside Falling Fast** | 10/20 | about 117 min | **$0** |
 
 The one website task that Haiku missed inside Falling Fast is a shop login. Falling Fast never types passwords, so it asked the user.
 
 **The local model in apps: 10 of 20, and our fixes did not raise that.** After its first run (11 of 20) we mended what had stood in its way and ran all 20 again. 2 tasks went from a miss to a pass and 3 the other way. One of those was probably our doing: a new line about open dialogs made it close the Save box that it had opened itself. The misses are often said to be done, and one answer was made up. Use it for simple things, and name a stronger model to take over.
+
+**One long job in three lengths** (26 December 2026): an order desk on a website. For each order: read the customer's message, book it, take the second choice if the first is sold out, close it with a code.
+
+| Orders | Haiku inside Falling Fast | Haiku alone | Opus alone | Opus directs, Haiku works in Falling Fast |
+|---:|---:|---:|---:|---:|
+| 5 | **$0.005** | $0.038 | not run | not run |
+| 20 | **$0.011** | $0.195 | $0.731 | $0.193 |
+| 60 | **$0.062** | $1.117 | $0.575, 1 wrong | $0.242 |
+
+- **The longer the job, the more it saves against the same model alone:** 8 times at 5 orders, 18 times at 60. Alone, every step carries all that came before, up to 193,821 tokens, and Haiku costs five times as much above 100,000. Inside Falling Fast no request passed 2,934.
+- **Start-up text is a part of that.** Without the instructions of the program that ran the agents, we estimate $0.36 for Haiku alone and $0.35 for Opus alone at 60 orders.
+- **Opus alone took a shortcut.** It booked the orders in bulk with a script, in 11 model calls, so its cost did not grow. The same shortcut booked one order with another customer's details. It said so itself.
+- **A director that hands over the whole job once is cheap:** $0.24 against $0.57 for Opus alone.
+- **It was not faster:** 10 minutes for 60 orders, 8 for Haiku alone, 4 for Opus alone. Other tests ran at the same time.
+- **It asks a lot.** 79 questions in 60 orders, for pressing Book. The test said yes each time. In one run a harmless phrase in the request made it ask 138 times in 20 orders; that is fixed.
+- **One run each.** A browser task stops after 10 turns unless `max_turns` is raised, as it was here. The live agent that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.
 
 **Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book search that ends in a spreadsheet and a text. 44 checks, two runs each way.
 
@@ -33,21 +49,21 @@ The one website task that Haiku missed inside Falling Fast is a shop login. Fall
 
 What this says:
 
-- **Everyday tasks: yes.** A small model inside Falling Fast did as well as alone for about a sixth of the price, in about the same time.
+- **Everyday tasks: yes.** A small model inside Falling Fast did as well as alone for a seventh of the price on websites and a twentieth in apps, in about the same time.
 - **Big jobs handed over piece by piece: not yet.** They came out right and cost more than Opus alone. Opus waited for its helper, its prompt cache ran out after five minutes, and it paid for its whole conversation again: $2.16 of the $4.72 in the second run. Since then one call can wait up to four minutes instead of 50 seconds, and two faults that made the helper stumble are gone. We have not measured the big jobs again after that.
 - **Creative work: let the strong model lead the hand.** When Opus sent every stroke itself the pictures were the best of all, for $1.89 and $1.49 (the painting alone).
 - **A local model costs nothing and is slow here.** This was Qwen4-35B-A3B squeezed to 2 bits, on 4 processor cores without a graphics card. One full run of the big jobs would take it more than eight hours on this computer, our estimate, so it is not in that table.
 
 How to read it:
 
-- **Costs.** Alone and as director: the tokens billed to the agent, at list price. That includes the start-up instructions of Claude Code, which ran the agents. Without them Haiku alone would have cost about $0.032 on the websites, our estimate. Inside Falling Fast: counted tokens with the model's thinking, not a bill, without prompt caching.
+- **Costs.** Alone and as director: the tokens billed to the agent, at list price. That includes the start-up instructions of Claude Code, which ran the agents. Without them Haiku alone would have cost about $0.032 on the websites and $0.21 in apps, our estimate. Until 26 December 2026 this page said $0.25 for Haiku alone in apps: we had left out that Haiku costs five times as much once a request passes 100,000 tokens. Inside Falling Fast: counted tokens with the model's thinking, not a bill, without prompt caching.
 - **Few runs.** One run for each task and way, two for the big jobs. The computer was busy with other tests at the same time.
 - **Some of these tasks found our faults.** In the first ten app tasks Haiku inside Falling Fast began at 5 of 10. We fixed what stood in its way and ran them again, so those ten are not new to it. The ten harder ones came after that.
 - **It asked a lot, and no longer does.** In the 20 app tasks it asked for permission 55 times, 42 of them for the Return key, and every question got a yes. Then ordinary work in office, text, paint, calculator and file apps stopped asking. The same recorded steps sent again asked 2 times. 18 of 20 tasks passed in that replay: a recording cannot adapt when an app answers differently.
 - **The local model's two runs in apps.** One try for each task, so a few passes more or less are chance. The first run was started over after its first tasks showed a fault in how we send line breaks. Our own tests ran beside both runs, so their times are too long. 3 calculator tasks ended before the display was read and were first marked as misses. We sent the recorded steps again on the same version, the display showed the right number, 413, and they count as passed. The second run also comes after we had seen how the first one failed.
 - **One miss that the checks did not see.** In the first run with Haiku the word Rosa is not on the painting.
 
-Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), [costs](benchmarks/gamut/costs.json), [big jobs](benchmarks/gamut/big-jobs.json).
+Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), [costs](benchmarks/gamut/costs.json), [long job](benchmarks/gamut/long-job.json), [big jobs](benchmarks/gamut/big-jobs.json).
 
 ## Live cloud models, against plain screenshots
 

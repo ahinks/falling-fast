@@ -817,6 +817,50 @@ def local_misses(apps: dict) -> list[str]:
     return lines
 
 
+def long_job(folder: Path) -> list[str]:
+    """One job in three lengths (benchmarks/gamut/long-job.json)."""
+    runs = json.loads((folder / "long-job.json").read_text(encoding="utf-8"))["runs"]
+    by = {(r["way"], r["orders"]): r for r in runs}
+    inside, haiku, opus, directs = dict.fromkeys(r["way"] for r in runs)
+
+    def cell(way: str, n: int) -> str:
+        r = by.get((way, n))
+        if r is None:
+            return "not run"
+        wrong = f", {n - r['right']} wrong" if r["right"] < n else ""
+        return f"${r['usd']:.3f}{wrong}"
+
+    rows = [
+        f"| {n} | **{cell(inside, n)}** | " + " | ".join(cell(w, n) for w in (haiku, opus, directs)) + " |"
+        for n in (5, 20, 60)
+    ]
+    small, alone, big, pair = (by[w, 60] for w in (inside, haiku, opus, directs))
+    return [
+        "**One long job in three lengths** (26 December 2026): an order desk on a website. For each order: read the "
+        "customer's message, book it, take the second choice if the first is sold out, close it with a code.",
+        "",
+        "| Orders | Haiku inside Falling Fast | Haiku alone | Opus alone | Opus directs, Haiku works in Falling Fast |",
+        "|---:|---:|---:|---:|---:|",
+        *rows,
+        "",
+        f"- **The longer the job, the more it saves against the same model alone:** {by[haiku, 5]['usd'] / by[inside, 5]['usd']:.0f} "
+        f"times at 5 orders, {alone['usd'] / small['usd']:.0f} times at 60. Alone, every step carries all that came before, up to "
+        f"{alone['biggest_request']:,} tokens, and Haiku costs five times as much above 100,000. Inside Falling Fast no "
+        f"request passed {small['biggest_request']:,}.",
+        f"- **Start-up text is a part of that.** Without the instructions of the program that ran the agents, we estimate "
+        f"${alone['usd_without_start']:.2f} for Haiku alone and ${big['usd_without_start']:.2f} for Opus alone at 60 orders.",
+        f"- **Opus alone took a shortcut.** It booked the orders in bulk with a script, in {big['calls']} model calls, so its "
+        "cost did not grow. The same shortcut booked one order with another customer's details. It said so itself.",
+        f"- **A director that hands over the whole job once is cheap:** ${pair['usd']:.2f} against ${big['usd']:.2f} for Opus alone.",
+        f"- **It was not faster:** {small['seconds'] / 60:.0f} minutes for 60 orders, {alone['seconds'] / 60:.0f} for Haiku alone, "
+        f"{big['seconds'] / 60:.0f} for Opus alone. Other tests ran at the same time.",
+        f"- **It asks a lot.** {small['questions_asked']} questions in 60 orders, for pressing Book. The test said yes each time. "
+        f"In one run a harmless phrase in the request made it ask {by[directs, 20]['questions_asked']} times in 20 orders; that is fixed.",
+        "- **One run each.** A browser task stops after 10 turns unless `max_turns` is raised, as it was here. The live agent "
+        "that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.",
+    ]
+
+
 def gamut_table(runs_dir: Path) -> list[str]:
     """The same jobs with and without Falling Fast (benchmarks/gamut/)."""
     folder = runs_dir / "gamut"
@@ -882,6 +926,8 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "",
         *local_misses(apps),
         "",
+        *long_job(folder),
+        "",
         "**Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book "
         "search that ends in a spreadsheet and a text. 44 checks, two runs each way.",
         "",
@@ -897,8 +943,8 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "",
         "What this says:",
         "",
-        "- **Everyday tasks: yes.** A small model inside Falling Fast did as well as alone for about a sixth of the "
-        "price, in about the same time.",
+        "- **Everyday tasks: yes.** A small model inside Falling Fast did as well as alone for a seventh of the price on "
+        "websites and a twentieth in apps, in about the same time.",
         "- **Big jobs handed over piece by piece: not yet.** They came out right and cost more than Opus alone. Opus "
         "waited for its helper, its prompt cache ran out after five minutes, and it paid for its whole conversation "
         f"again: ${second['cache_rewrites_usd']} of the ${second['director_usd'] + second['worker_usd']:.2f} in the "
@@ -916,7 +962,10 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "",
         "- **Costs.** Alone and as director: the tokens billed to the agent, at list price. That includes the start-up "
         "instructions of Claude Code, which ran the agents. Without them Haiku alone would have cost about "
-        f"${costs['websites']['haiku_alone_without_start_usd']} on the websites, our estimate. Inside Falling Fast: "
+        f"${costs['websites']['haiku_alone_without_start_usd']} on the websites and "
+        f"${costs['apps']['haiku_alone_without_start_usd']} in apps, our estimate. Until 26 December 2026 this page said "
+        "$0.25 for Haiku alone in apps: we had left out that Haiku costs five times as much once a request passes "
+        "100,000 tokens. Inside Falling Fast: "
         "counted tokens with the model's thinking, not a bill, without prompt caching.",
         "- **Few runs.** One run for each task and way, two for the big jobs. The computer was busy with other tests at "
         "the same time.",
@@ -938,7 +987,7 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "- **One miss that the checks did not see.** In the first run with Haiku the word Rosa is not on the painting.",
         "",
         "Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), "
-        "[costs](benchmarks/gamut/costs.json), [big jobs](benchmarks/gamut/big-jobs.json).",
+        "[costs](benchmarks/gamut/costs.json), [long job](benchmarks/gamut/long-job.json), [big jobs](benchmarks/gamut/big-jobs.json).",
         "",
     ]
 
