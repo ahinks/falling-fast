@@ -824,7 +824,7 @@ def local_misses(apps: dict) -> list[str]:
 def long_job(folder: Path) -> list[str]:
     """One job in three lengths (benchmarks/gamut/long-job.json)."""
     data = json.loads((folder / "long-job.json").read_text(encoding="utf-8"))
-    runs, again = data["runs"], data["again"]
+    runs, again, learned, tabs = (data[k] for k in ("runs", "again", "learned", "tabs"))
     by = {(r["way"], r["orders"]): r for r in runs}
     inside, haiku, opus, directs = dict.fromkeys(r["way"] for r in runs)
 
@@ -865,6 +865,22 @@ def long_job(folder: Path) -> list[str]:
         f"{again['seconds'] / 60:.0f} minutes, {again['right']} of 60 right. One yes now covers a Book button until the job is "
         "done, a job goes on by itself while it gets somewhere, and the app keeps a list of finished items. This run used "
         "default settings. The rows above had `max_turns` raised by hand.",
+        f"- **Then it learned the steps the orders share, and shared the list out over three tabs.** The same 60 orders, "
+        f"{learned['right']} and {tabs['right']} right:",
+        "",
+        "| 60 orders, Haiku inside Falling Fast | Time | Cost | Model calls | Questions |",
+        "|---|---:|---:|---:|---:|",
+        *(
+            f"| {name} | {r['seconds'] // 60} min {r['seconds'] % 60:02d} s | ${r['usd']:.3f} | {r['calls']} | {r['questions_asked']} |"
+            for name, r in (
+                ("First version", small),
+                ("One yes for Book, goes on by itself", again),
+                ("And learns the shared steps", learned),
+                ("And three tabs", tabs),
+            )
+        ),
+        "",
+        f"- {tabs['note']}",
         "- **One run each,** so the change in cost and time may be partly chance. The live agent "
         "that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.",
     ]
