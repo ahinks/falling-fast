@@ -74,7 +74,7 @@ from .grammar import planner_grammar
 from .grounded import unseen
 from .items import FROM_TURN, HINT, Items, Unsaid
 from .progress import Progress
-from .prompt import build_context, system_prompt
+from .prompt import build_context, system_prompt, the_day
 from .repeat import BY_APP, RULES, SHARED
 from .repeat import Known
 from .stream_guard import StreamGuard
@@ -2130,8 +2130,7 @@ class Brain:
             find=self.cfg.find,
             blind=blind,
         )
-        today = date.today()  # without it a model booked "1 May" in a year that was over
-        prompt += f"\n\nToday is {today:%A}, {today.isoformat()}."
+        prompt += f"\n\n{the_day(date.today())}"
         if self.items.repeat.count or self.seat is not None:
             prompt += RULES + (SHARED if self.seat is not None else "")
         messages = [Message("system", prompt), Message("user", context)]

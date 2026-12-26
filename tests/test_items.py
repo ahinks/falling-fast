@@ -5,6 +5,7 @@ from datetime import date
 
 
 from fallingfast.brain.grammar import planner_grammar
+from fallingfast.brain.prompt import the_day
 from fallingfast.brain.items import HINT, MAX_ITEMS, Items, Unsaid, go_on
 from fallingfast.commands import Rejected, parse_line
 from test_long_jobs import at_the_desk, order
@@ -167,6 +168,20 @@ def test_the_model_is_told_what_day_it_is(tmp_path, monkeypatch):
     async def play(desk, planner):
         await desk.ask("Book a table for 1 May")
         told = str(planner.calls[0]["messages"][0].content)
-        assert f"Today is {date.today():%A}, {date.today().isoformat()}." in told
+        assert the_day(date.today()) in told
 
     at_the_desk(tmp_path, monkeypatch, play, 'done "ok"')
+
+
+@pytest.mark.parametrize(
+    ("today", "to_come", "over"),
+    [
+        (date(2026, 12, 26), "2027-05-01", "2026-05-01"),
+        (date(2027, 3, 1), "2027-05-01", "2026-05-01"),
+        (date(2028, 2, 29), "2028-05-01", "2027-05-01"),
+    ],
+)
+def test_a_day_without_a_year(today, to_come, over):
+    said = the_day(today)
+    assert f"Today is {today:%A}, {today.isoformat()}." in said
+    assert f'"1 May" is then {to_come}' in said and said.endswith(f"the last one: {over}.")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
 from ..platforms import PLATFORM_NAMES, local_platform, resolve_platform
@@ -436,6 +437,17 @@ def _latest(notes: list[str]) -> list[str]:
             break
         kept.append(note)
     return kept[::-1]
+
+
+def the_day(today: date) -> str:
+    """What day it is, and what a day without a year means. Told only the date, a small
+    model still booked "1 May" in the year that was ending."""
+    may = date(today.year + (today >= date(today.year, 5, 1)), 5, 1)
+    return (
+        f"Today is {today:%A}, {today.isoformat()}. A day without a year is the next one when it is still to come (a "
+        f'booking, a delivery, an appointment): "1 May" is then {may.isoformat()}, never a day before today. For '
+        f"something that already happened it is the last one: {may.replace(year=may.year - 1).isoformat()}."
+    )
 
 
 def build_context(
