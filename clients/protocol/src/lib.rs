@@ -464,6 +464,11 @@ pub struct ConfirmRequest {
     pub cmd_id: Option<String>,
     pub summary: String,
     pub countdown_s: f64,
+    /// No answer yet is no answer: the question stays open until
+    /// `countdown_s` is over or `confirm.closed` comes, and a client that
+    /// stops showing its countdown replies nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -820,6 +825,23 @@ mod tests {
         assert_eq!(platform_of("fallingfast-test/0.1"), None);
         assert_eq!(platform_of("fallingfast-windows-evil/0.1"), None);
         assert!(PLATFORMS.contains(&"windows"));
+    }
+
+    #[test]
+    fn a_question_waits_only_when_the_brain_says_so() {
+        let ask = |more: &str| {
+            let text = format!(
+                r#"{{"type":"confirm.request","id":"e","session":"s","ts":1,
+                    "data":{{"confirm_id":"k","summary":"send it","countdown_s":600{more}}}}}"#
+            );
+            match BrainEvent::parse(&text).unwrap() {
+                BrainEvent::ConfirmRequest(r) => r,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(!ask("").waits, "an older brain: running out is a No");
+        assert!(!ask(r#","waits":false"#).waits);
+        assert!(ask(r#","waits":true"#).waits);
     }
 
     #[test]

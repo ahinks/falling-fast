@@ -668,6 +668,15 @@ Item {
             }
 
             GlassToggle {
+                objectName: "tellMe"
+                Layout.fillWidth: true
+                theme: settings.theme
+                label: "Tell me when a task ends or needs me"
+                checked: settings.view.tell_me ?? true
+                onToggled: on => settings.changed("tell_me", on ? "true" : "false")
+            }
+
+            GlassToggle {
                 objectName: "shakeToOpen"
                 Layout.fillWidth: true
                 visible: settings.view.can_shake || false
@@ -706,7 +715,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "The question waits this many seconds, then answers No."
+                    text: "The question floats this many seconds. Then it waits in the popover, or answers No when the task cannot wait."
                     color: settings.theme.text
                     font.pixelSize: 14
                     wrapMode: Text.WordWrap
@@ -716,7 +725,7 @@ Item {
                     objectName: "confirmSeconds"
                     Layout.preferredWidth: 70
                     theme: settings.theme
-                    accessibleName: "Seconds before a question answers No"
+                    accessibleName: "Seconds a question floats"
                     value: String(settings.view.confirm_countdown_s || 10)
                     onCommitted: text => settings.changed("confirm_countdown_s", text)
                 }

@@ -505,6 +505,70 @@ Item {
             compare(submitted.count, 1, "Enter alone still sends");
         }
 
+        function test_a_waiting_question_shows_here_on_every_desktop() {
+            const asks = {
+                aid: 0,
+                number: 1,
+                numbered: false,
+                confirm_id: "c7",
+                summary: "Send the mail",
+                countdown_s: 600,
+                waits: true,
+                waiting: false
+            };
+            popover.pills = [asks];
+            verify(findChild(popover, "pill-0") === null, "it floats first");
+            asks.waiting = true;
+            popover.pills = [asks];
+            tryVerify(() => findChild(popover, "pill-0") !== null, 1000);
+            const pill = findChild(popover, "pill-0");
+            verify(!findChild(pill, "ring").visible, "no countdown");
+            verify(findChild(pill, "keysHint").text.indexOf("Esc cancels") > 0);
+            findChild(popover, "field").forceActiveFocus();
+            keyClick(Qt.Key_Return, Qt.ControlModifier);
+            compare(pillApproved.count, 1);
+
+            // Another view covers it: no key answers it unseen.
+            popover.activityShown = true;
+            compare(popover.lowestAskingAid, -1);
+            keyClick(Qt.Key_Escape);
+            compare(pillCancelled.count, 0);
+            verify(!popover.activityShown, "Esc went back first");
+            keyClick(Qt.Key_Escape);
+            compare(pillCancelled.count, 1);
+
+            mouseClick(findChild(pill, "cancel"));
+            compare(pillAnswered.signalArguments[0][1], "c7");
+            compare(pillAnswered.signalArguments[0][2], false);
+            popover.pills = [];
+            tryVerify(() => findChild(popover, "pill-0") === null, 1000, "closed");
+        }
+
+        function test_a_pill_shown_here_loses_its_countdown_when_it_runs_out() {
+            const asks = {
+                aid: 0,
+                number: 1,
+                numbered: false,
+                confirm_id: "c8",
+                summary: "Send the mail",
+                countdown_s: 0.3,
+                waits: true,
+                waiting: false
+            };
+            popover.companionInside = true;
+            popover.pills = [asks];
+            const pill = findChild(popover, "pill-0");
+            verify(findChild(pill, "ring").visible);
+            tryVerify(() => pill.over, 2000);
+            compare(pillAnswered.count, 0);
+            popover.pills = [Object.assign({}, asks, {
+                    waiting: true
+                })];
+            verify(!findChild(pill, "ring").visible);
+            mouseClick(findChild(pill, "approve"));
+            compare(pillAnswered.signalArguments[0][2], true);
+        }
+
         function test_unbound_global_keys_are_said_under_the_header() {
             const note = findChild(popover, "keysProblem");
             verify(!note.visible);

@@ -79,6 +79,45 @@ Item {
             compare(answered.count, 1, "answered once");
         }
 
+        function test_a_question_that_waits_is_not_answered_when_the_countdown_ends() {
+            const p = createTemporaryObject(pillComponent, root, {
+                settingSeconds: 0.3,
+                brainSeconds: 600,
+                waits: true
+            });
+            const answered = createTemporaryObject(spyComponent, root, {
+                target: p
+            });
+            const ranOut = createTemporaryObject(ranOutComponent, root, {
+                target: p
+            });
+            verify(p.Accessible.description.indexOf("waits in the popover") > 0);
+            tryCompare(ranOut, "count", 1, 2000);
+            wait(200);
+            compare(ranOut.count, 1, "said once");
+            compare(answered.count, 0, "nothing is answered");
+            // Pressed in the moment before it leaves: that still counts.
+            mouseClick(findChild(p, "approve"));
+            compare(answered.count, 1);
+        }
+
+        function test_a_waiting_question_has_no_countdown() {
+            const p = createTemporaryObject(pillComponent, root, {
+                brainSeconds: 0.2,
+                waits: true,
+                waiting: true
+            });
+            const answered = createTemporaryObject(spyComponent, root, {
+                target: p
+            });
+            verify(!findChild(p, "ring").visible);
+            verify(findChild(p, "asks").text.indexOf("Waiting for your answer") >= 0);
+            wait(500);
+            compare(answered.count, 0);
+            mouseClick(findChild(p, "cancel"));
+            compare(answered.signalArguments[0][0], false);
+        }
+
         function test_approve_and_cancel_answer_once() {
             const p = pill(10, 8);
             const answered = createTemporaryObject(spyComponent, root, {
@@ -237,6 +276,13 @@ Item {
             verify(p.Accessible.name.indexOf("Delete 12 files") >= 0);
             compare(findChild(p, "approve").Accessible.name, "Approve");
             compare(findChild(p, "cancel").Accessible.name, "Cancel");
+        }
+    }
+
+    Component {
+        id: ranOutComponent
+        SignalSpy {
+            signalName: "ranOut"
         }
     }
 

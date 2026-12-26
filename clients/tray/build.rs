@@ -64,6 +64,7 @@ fn main() {
         .qrc_resources([
             "qml/icons/tray.svg",
             "qml/icons/tray-listening.svg",
+            "qml/icons/tray-asking.svg",
             "qml/shadows/liquid.png",
             "qml/shadows/smoked.png",
         ])

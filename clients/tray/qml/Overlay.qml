@@ -62,6 +62,8 @@ Item {
 
     // A pill was answered; running out answers No.
     signal answered(int aid, string confirmId, bool approved)
+    // Its countdown ended with no answer.
+    signal pillRanOut(int aid, string confirmId)
     // kind 0: a screen's overlay, 1: a pill (OverlayHost.prepare).
     signal windowCreated(Window window, int kind)
     // A pill's place on its screen (OverlayHost.place, for Wayland).
@@ -125,13 +127,15 @@ Item {
     }
 
     function syncPills() {
-        sync(pillModel, available ? (view.pills || []).map(p => ({
+        // One that ran out and waits shows in the popover instead.
+        sync(pillModel, available ? (view.pills || []).filter(p => !p.waiting).map(p => ({
                     aid: p.aid,
                     number: p.number,
                     numbered: p.numbered,
                     confirmId: p.confirm_id,
                     summary: p.summary,
                     countdown: p.countdown_s,
+                    waits: p.waits || false,
                     screenIndex: p.screen < overlay.screens.length ? p.screen : 0,
                     placed: p.x !== null && p.x !== undefined,
                     px: p.x || 0,
@@ -264,6 +268,7 @@ Item {
         required property string confirmId
         required property string summary
         required property real countdown
+        required property bool waits
         required property int screenIndex
         required property bool placed
         required property real px
@@ -322,8 +327,10 @@ Item {
             numbered: pillWindow.numbered
             settingSeconds: overlay.confirmSeconds
             brainSeconds: pillWindow.countdown
+            waits: pillWindow.waits
             assistiveCheck: overlay.assistiveCheck
             onAnswered: approved => overlay.answered(pillWindow.aid, pillWindow.confirmId, approved)
+            onRanOut: overlay.pillRanOut(pillWindow.aid, pillWindow.confirmId)
         }
     }
 }

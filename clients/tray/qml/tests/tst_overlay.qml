@@ -29,6 +29,12 @@ Item {
     }
 
     SignalSpy {
+        id: ranOut
+        target: overlay
+        signalName: "pillRanOut"
+    }
+
+    SignalSpy {
         id: answered
         target: overlay
         signalName: "answered"
@@ -192,6 +198,31 @@ Item {
             compare(answered.signalArguments[0][0], 1);
             compare(answered.signalArguments[0][1], "k1");
             compare(answered.signalArguments[0][2], false);
+        }
+
+        function test_a_question_that_waits_leaves_the_overlay_unanswered() {
+            const show = waiting => {
+                const asks = root.pill(1, "k7");
+                asks.waits = true;
+                asks.waiting = waiting;
+                asks.countdown_s = 0.3;
+                overlay.view = {
+                    drops: [],
+                    pills: [asks],
+                    ink: [],
+                    acting: false
+                };
+            };
+            ranOut.clear();
+            show(false);
+            tryVerify(() => overlay.pillWindow("k7").visible, 1000);
+            tryCompare(ranOut, "count", 1, 2000);
+            compare(ranOut.signalArguments[0][0], 1);
+            compare(ranOut.signalArguments[0][1], "k7");
+            compare(answered.count, 0);
+            show(true);
+            verify(overlay.pillWindow("k7") === null, "nothing floats");
+            verify(!overlay.pillShowing, "a tap opens the popover");
         }
 
         function test_a_tap_hands_the_keyboard_to_the_lowest_numbered_pill() {

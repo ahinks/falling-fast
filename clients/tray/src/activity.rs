@@ -279,6 +279,14 @@ fn row(e: &Entry) -> Row {
     r
 }
 
+/// `text`, cut at `max` characters.
+pub fn shortened(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}\u{2026}", text[..at].trim_end()),
+        None => text.to_owned(),
+    }
+}
+
 fn calls_text(n: u32) -> String {
     match n {
         1 => "1 model call".into(),
@@ -634,6 +642,12 @@ mod tests {
         a.transcript_used(Source { aid: 1, session: 9 }, "t1");
         let titles: Vec<_> = a.entries().iter().map(|e| e.title.as_str()).collect();
         assert_eq!(titles, ["stop"]);
+    }
+
+    #[test]
+    fn long_text_is_cut_between_characters() {
+        assert_eq!(shortened("abc", 3), "abc");
+        assert_eq!(shortened("a\u{e4} b", 3), "a\u{e4}\u{2026}");
     }
 
     #[test]

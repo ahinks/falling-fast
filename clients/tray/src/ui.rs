@@ -214,6 +214,10 @@ pub struct PillView {
     pub summary: String,
     /// The brain's limit; the pill waits the shorter of this and Settings.
     pub countdown_s: f64,
+    /// Running out answers nothing: the question then waits in the popover.
+    pub waits: bool,
+    /// It ran out: the popover shows it, and nothing floats.
+    pub waiting: bool,
     /// Its drop's screen and place, else the primary screen and no place.
     pub screen: usize,
     pub x: Option<f64>,
@@ -235,6 +239,14 @@ pub struct InkView {
     pub y2: f64,
     pub r: f64,
 }
+
+/// An instant command over this soon was watched by the person who asked.
+const QUICK_S: f64 = 10.0;
+/// A task that ends this soon after the person said No ended by it.
+const SAID_NO: Duration = Duration::from_secs(10);
+/// The longest notification, in characters.
+const NOTICE_CHARS: usize = 200;
+const BRAIN_GONE: &str = "The brain stopped or could not be reached.";
 
 /// Ink lines kept per assistant; the oldest go first.
 const MAX_MARKS: usize = 64;
@@ -277,8 +289,19 @@ struct Slot {
     /// The last thing it said in its last task, to read, copy or save.
     answer: String,
     saved: String,
+    /// The last thing it said or that went wrong in its last task: why it
+    /// failed, when it did.
+    last: String,
+    /// When its last task was asked for.
+    started: f64,
+    /// The person said No to its question then.
+    declined: Option<Instant>,
+    /// Its question was answered No because nobody pressed anything.
+    missed: Option<String>,
     /// The question its pill asks.
     confirm: Option<ConfirmRequest>,
+    /// Its pill ran out unanswered; the question waits in the popover.
+    pill_over: bool,
     /// The brain went away while it had a task: it reconnects by itself.
     retrying: bool,
 }
@@ -298,6 +321,9 @@ impl Slot {
             AssistantEvent::Disconnected => {
                 self.connected = Some(false);
                 self.retrying |= was_busy;
+                if was_busy {
+                    self.last = BRAIN_GONE.into();
+                }
                 self.end_task();
             }
             // The brain is idle again (its word for it; no microphone is
@@ -316,18 +342,27 @@ impl Slot {
                 self.detail = text.clone();
                 self.say = text.clone();
                 self.answer = text.clone();
+                self.last = text.clone();
                 self.saved.clear();
                 self.say_id = self.say_id.wrapping_add(1);
             }
-            AssistantEvent::Error(text) => self.detail = text.clone(),
+            AssistantEvent::Error(text) => {
+                self.detail = text.clone();
+                self.last = text.clone();
+            }
             AssistantEvent::Confirm(request) => {
                 self.detail = request.summary.clone();
                 // The session answers an older one No itself.
                 self.confirm = Some(request.clone());
+                self.pill_over = false;
             }
             AssistantEvent::Answered { .. } => self.confirm = None,
             AssistantEvent::ConfirmClosed(id) => {
-                self.confirm.take_if(|r| r.confirm_id == *id);
+                if let Some(gone) = self.confirm.take_if(|r| r.confirm_id == *id)
+                    && self.detail == gone.summary
+                {
+                    self.detail.clear();
+                }
             }
             AssistantEvent::Task(task) => {
                 if !task.title.is_empty() {
@@ -435,6 +470,10 @@ pub struct Assistants {
     scheduled: Vec<Scheduled>,
     /// Notices to show as desktop notifications, oldest first.
     notices: Vec<String>,
+    /// Settings: say it when a task ends or needs an answer.
+    tell_me: bool,
+    /// The person has the popover open: they see it without being told.
+    popover_open: bool,
     /// Scheduled requests whose time came, until their assistant is free.
     due: VecDeque<(AssistantId, ScheduleDue)>,
     /// The one that starts right now.
@@ -490,6 +529,8 @@ impl Assistants {
             learned: None,
             scheduled: Vec::new(),
             notices: Vec::new(),
+            tell_me: true,
+            popover_open: false,
             due: VecDeque::new(),
             due_now: None,
             spoken: Vec::new(),
@@ -1017,8 +1058,60 @@ impl Assistants {
             && slot.confirm.as_ref().is_some_and(|r| r.confirm_id == confirm_id)
         {
             slot.confirm = None;
+            slot.declined = (!approved && slot.missed.is_none()).then(Instant::now);
             slot.handle.answer_confirm(confirm_id, approved);
         }
+    }
+
+    /// A pill's countdown ran out with no answer. A question that waits stays
+    /// open and moves to the popover. One that does not is answered No by the
+    /// pill (`answer`). Nothing here ever approves.
+    pub fn pill_ran_out(&mut self, id: AssistantId, confirm_id: &str) {
+        if let Some(slot) = self.slots.get_mut(&id)
+            && let Some(request) = slot.confirm.as_ref().filter(|r| r.confirm_id == confirm_id)
+        {
+            let summary = request.summary.clone();
+            if request.waits {
+                slot.pill_over = true;
+                self.tell(&format!("Waiting for your answer: {summary}"));
+            } else {
+                slot.missed = Some(summary);
+            }
+        }
+    }
+
+    /// A notification for a person who is not looking.
+    fn tell(&mut self, text: &str) {
+        if self.tell_me && !self.popover_open {
+            self.notices.push(activity::shortened(text, NOTICE_CHARS));
+        }
+    }
+
+    /// Settings' "tell me when a task ends or needs me" changed.
+    pub fn set_tell_me(&mut self, on: bool) {
+        self.tell_me = on;
+    }
+
+    /// The popover opened or closed.
+    pub fn set_popover_open(&mut self, on: bool) {
+        self.popover_open = on;
+    }
+
+    /// `id`'s task ended, and not by a stop: say so, unless the person ended
+    /// it with a No or it was a command over at once.
+    fn ended(&mut self, id: AssistantId, failed: bool, now: f64) {
+        let Some(slot) = self.slots.get_mut(&id) else { return };
+        let said_no = failed && slot.declined.is_some_and(|at| at.elapsed() < SAID_NO);
+        if said_no || (slot.instant && now - slot.started < QUICK_S) {
+            return;
+        }
+        let title = slot.title.trim().trim_end_matches('.');
+        let text = match (failed, slot.missed.as_deref()) {
+            (false, _) => format!("Done: {title}"),
+            (true, Some(question)) => format!("Failed: {title}. Nobody answered: {question}"),
+            (true, None) => format!("Failed: {title}. {}", slot.last),
+        };
+        self.tell(text.trim());
     }
 
     /// Qt's screens changed; `primary` is where drops without a place rest.
@@ -1081,6 +1174,10 @@ impl Assistants {
                     continue;
                 }
                 slot.show(&event.event, was_busy, now);
+                // An older question was closed; the one asked since still waits.
+                if matches!(event.event, AssistantEvent::ConfirmClosed(_)) && slot.confirm.is_some() {
+                    self.coordinator.set_state(id, AssistantState::WaitingForApproval);
+                }
                 let source = Source {
                     aid: id.0,
                     session: slot.session,
@@ -1129,8 +1226,14 @@ impl Assistants {
                             self.refuse_aloud(why, true);
                         }
                     }
-                    AssistantEvent::Finished { failed: true } => self.failed_task = true,
+                    AssistantEvent::Finished { failed } => {
+                        self.failed_task |= *failed;
+                        self.ended(id, *failed, now);
+                    }
                     AssistantEvent::Disconnected => {
+                        if was_busy {
+                            self.ended(id, true, now);
+                        }
                         let before = self.awaiting.len();
                         self.awaiting.retain(|a| *a != id);
                         if self.awaiting.len() != before {
@@ -1443,6 +1546,8 @@ impl Assistants {
                     confirm_id: request.confirm_id.clone(),
                     summary: request.summary.clone(),
                     countdown_s: request.countdown_s,
+                    waits: request.waits,
+                    waiting: slot.pill_over,
                     screen,
                     x,
                     y,
@@ -1522,7 +1627,12 @@ impl Assistants {
             say_id: 0,
             answer: String::new(),
             saved: String::new(),
+            last: String::new(),
+            started: 0.0,
+            declined: None,
+            missed: None,
             confirm: None,
+            pill_over: false,
             retrying: false,
         };
         if let Some(old) = self.slots.remove(&id) {
@@ -1566,13 +1676,13 @@ impl Assistants {
         let spec = self.spec_for(id);
         if self.needs_app(spec.mode) {
             // A request queued before Private was turned on, and no app yet.
-            self.fail(id, NO_APP_CHOSEN.into(), now);
+            self.fail(id, &request, NO_APP_CHOSEN.into(), now);
             return;
         }
         if self.slots.get(&id).is_none_or(|s| s.spec != spec)
             && let Err(e) = self.open(id, spec.clone())
         {
-            self.fail(id, e, now);
+            self.fail(id, &request, e, now);
             return;
         }
         let said = self.said(id, &request);
@@ -1582,6 +1692,9 @@ impl Assistants {
         slot.detail.clear();
         slot.answer.clear();
         slot.saved.clear();
+        slot.last.clear();
+        slot.started = now;
+        (slot.declined, slot.missed) = (None, None);
         slot.instant = false;
         slot.verdict = None;
         slot.learned = None;
@@ -1606,8 +1719,9 @@ impl Assistants {
 
     /// No session could be opened: the task and everything queued behind it
     /// fail, with the reason on the card (or as a refusal for a new one).
-    fn fail(&mut self, id: AssistantId, reason: String, now: f64) {
+    fn fail(&mut self, id: AssistantId, request: &str, reason: String, now: f64) {
         while self.coordinator.failed(id, now).is_some() {}
+        self.tell(&format!("Failed: {}. {reason}", request.trim_end_matches('.')));
         match self.slots.get_mut(&id) {
             Some(slot) => slot.detail = reason,
             None => {
@@ -1996,6 +2110,11 @@ pub mod qobject {
         #[qinvokable]
         fn hover(self: Pin<&mut AssistantsModel>, id: i32, on: bool);
 
+        /// The popover opened or closed: what ends while it is closed is
+        /// told with a notification.
+        #[qinvokable]
+        fn popover_shown(self: Pin<&mut AssistantsModel>, on: bool);
+
         /// The countdown timer fired.
         #[qinvokable]
         fn tick(self: Pin<&mut AssistantsModel>);
@@ -2003,6 +2122,11 @@ pub mod qobject {
         /// A pill's answer; its countdown running out answers No.
         #[qinvokable]
         fn answer(self: Pin<&mut AssistantsModel>, id: i32, confirm_id: &QString, approved: bool);
+
+        /// A pill's countdown ran out with no answer: a question that waits
+        /// goes to the popover.
+        #[qinvokable]
+        fn pill_ran_out(self: Pin<&mut AssistantsModel>, id: i32, confirm_id: &QString);
 
         /// The keyboard's Approve and Cancel for `id`'s pill (Task 12's
         /// hotkeys call these).
@@ -2478,6 +2602,7 @@ impl qobject::AssistantsModel {
                             Voice::qt(speak)
                         });
                         assistants.set_drive_needs_full_screen(platform::drive_needs_full_screen());
+                        assistants.set_tell_me(model.settings.tell_me);
                         let again = model.qt_thread();
                         voice::on_mic_full(move || {
                             let _ = again.queue(|model| model.mic_full());
@@ -2673,6 +2798,13 @@ impl qobject::AssistantsModel {
         self.publish();
     }
 
+    fn popover_shown(mut self: Pin<&mut Self>, on: bool) {
+        if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
+            ui.set_popover_open(on);
+        }
+        self.publish();
+    }
+
     fn tick(mut self: Pin<&mut Self>) {
         let now = self.now();
         if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
@@ -2684,6 +2816,13 @@ impl qobject::AssistantsModel {
     fn answer(mut self: Pin<&mut Self>, id: i32, confirm_id: &QString, approved: bool) {
         if let (Some(ui), Ok(id)) = (self.as_mut().rust_mut().ui.as_mut(), u8::try_from(id)) {
             ui.answer(AssistantId(id), &confirm_id.to_string(), approved);
+        }
+        self.publish();
+    }
+
+    fn pill_ran_out(mut self: Pin<&mut Self>, id: i32, confirm_id: &QString) {
+        if let (Some(ui), Ok(id)) = (self.as_mut().rust_mut().ui.as_mut(), u8::try_from(id)) {
+            ui.pill_ran_out(AssistantId(id), &confirm_id.to_string());
         }
         self.publish();
     }
@@ -2799,6 +2938,7 @@ impl qobject::AssistantsModel {
         let now = self.now();
         if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
             ui.set_speak_replies(settings.speak_replies);
+            ui.set_tell_me(settings.tell_me);
         }
         // Consent taken back: Drive's tasks end and its assistants fall back
         // to Dry run (others keep working). Where Drive is only locked on

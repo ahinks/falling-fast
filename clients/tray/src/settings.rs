@@ -97,6 +97,8 @@ pub struct Settings {
     pub wake_phrase: bool,
     /// Shaking the mouse opens the popover (Windows and X11).
     pub shake_to_open: bool,
+    /// A notification when a task ends or waits for an answer.
+    pub tell_me: bool,
     pub drive_consent: bool,
     pub local: LocalServer,
     pub pointer: PointerMode,
@@ -129,6 +131,7 @@ impl Default for Settings {
             start_at_login: false,
             wake_phrase: false,
             shake_to_open: false,
+            tell_me: true,
             look: Look::default(),
             speak_replies: true,
             drive_consent: false,

@@ -49,7 +49,8 @@ screen, so nothing below counts as working until someone has ticked it.
 Use a scratch document that has a button named Delete or Send that does no harm.
 
 - [ ] Ask for a risky step and approve it. Expect: it runs once.
-- [ ] Ask again and let the countdown end. Expect: **it does not run**. An expired pill always means no.
+- [ ] Ask again and let the countdown end. Expect: **it does not run**. The pill leaves, the tray icon gets an orange mark, and the question waits in the popover. Approve it there: it runs once. Ask again, let it end and press Cancel: it does not run.
+- [ ] Ask again, let the countdown end and leave it for 10 minutes. Expect: the question is gone everywhere and nothing ran.
 - [ ] Ctrl+Enter approves and Esc cancels from the popover.
 - [ ] Settings, Safety: turn **Ask before risky steps** off, ask for the same harmless step. Expect: no question. Turn it on again: it asks. Quitting an app asks either way. (Do not test **Block dangerous commands** on a computer you care about.)
 - [ ] Turn **Check for risk on this computer only** on, ask for a click. Expect: Activity shows no safety check.

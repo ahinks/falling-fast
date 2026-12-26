@@ -496,6 +496,14 @@ Item {
             verify(child("offlineCheckNote").text.indexOf("no screenshot") >= 0);
         }
 
+        function test_being_told_is_on_until_turned_off() {
+            show(root.sample());
+            verify(child("tellMe").checked, "on by default");
+            child("tellMe").toggled(false);
+            compare(changed.signalArguments[0][0], "tell_me");
+            compare(changed.signalArguments[0][1], "false");
+        }
+
         function test_the_daily_limit_is_empty_until_set_and_says_what_it_counts() {
             show(root.sample());
             compare(child("dailyCap").value, "");
