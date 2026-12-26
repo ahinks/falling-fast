@@ -672,9 +672,11 @@ def test_an_open_dialog_is_named_to_a_model_without_pictures():
             picture=not blind,
             blind=blind,
         )
-        return "A dialog is open and gets the keys" in shown
+        return [text in shown for text in ("A dialog is open and gets the keys", "A list of choices is open")]
 
-    assert said([front, back], True) and not said([front, back], False) and not said([back], True)
+    choice = dict(front, layer="menu")
+    assert said([front, back], True) == [True, False] and said([choice, back], True) == [False, True]
+    assert not any(said([front, back], False) + said([choice, back], False) + said([back], True))
 
 
 def test_a_secret_in_a_text_of_several_lines_stays_hidden():
