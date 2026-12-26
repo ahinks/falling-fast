@@ -286,7 +286,7 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 - **Part of the gap is start-up text** of Claude Code, the program that ran the AI alone. Without it, we estimate that the three Haiku rows save about 2.5, 5 and 6 times, and that Opus in charge still pays about a quarter of Opus alone.
 - **Most rows are one run each.** Trust the big gaps, not the cents. What the app itself sent is counted, what an AI used around it or alone is billed tokens, all at list price. The per 1,000 row is counted on both sides.
 - **The one website miss is a login.** Falling Fast never types your passwords.
-- **The long job ran under old rules.** It asked 79 times, once at nearly every Book, and we had raised the limit of 10 turns by hand. Since then one yes covers a Book button until the job is done, and a job goes on by itself while it gets somewhere. Send, Pay and Delete still ask every time.
+- **The long job ran under old rules.** It asked 79 times, once at nearly every Book, and we had raised the limit of 10 turns by hand. Now one yes covers a Book button until the job is done, and a job goes on by itself. **Run again on default settings: 1 question, $0.04, 8 minutes, all 60 right.** Send, Pay and Delete still ask every time.
 - **The stand-in could remember.** One helper played Haiku for a whole job, so it could recall earlier steps that the app does not send again. A real model cannot, and the app now keeps a list of finished items for it.
 
 **How it saves**

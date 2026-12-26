@@ -111,5 +111,16 @@
    "director_usd": 0.2016,
    "worker_usd": 0.0409
   }
- ]
+ ],
+ "again": {
+  "note": "The same 60 orders again after one yes came to cover Book and a job came to go on by itself, on default settings (no raised limit). One run.",
+  "way": "Haiku inside Falling Fast",
+  "orders": 60,
+  "right": 60,
+  "usd": 0.0371,
+  "calls": 206,
+  "biggest_request": 1937,
+  "seconds": 503,
+  "questions_asked": 1
+ }
 }

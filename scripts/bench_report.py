@@ -823,7 +823,8 @@ def local_misses(apps: dict) -> list[str]:
 
 def long_job(folder: Path) -> list[str]:
     """One job in three lengths (benchmarks/gamut/long-job.json)."""
-    runs = json.loads((folder / "long-job.json").read_text(encoding="utf-8"))["runs"]
+    data = json.loads((folder / "long-job.json").read_text(encoding="utf-8"))
+    runs, again = data["runs"], data["again"]
     by = {(r["way"], r["orders"]): r for r in runs}
     inside, haiku, opus, directs = dict.fromkeys(r["way"] for r in runs)
 
@@ -858,9 +859,13 @@ def long_job(folder: Path) -> list[str]:
         f"- **A director that hands over the whole job once is cheap:** ${pair['usd']:.2f} against ${big['usd']:.2f} for Opus alone.",
         f"- **It was not faster:** {small['seconds'] / 60:.0f} minutes for 60 orders, {alone['seconds'] / 60:.0f} for Haiku alone, "
         f"{big['seconds'] / 60:.0f} for Opus alone. Other tests ran at the same time.",
-        f"- **It asks a lot.** {small['questions_asked']} questions in 60 orders, for pressing Book. The test said yes each time. "
+        f"- **It asked a lot.** {small['questions_asked']} questions in 60 orders, for pressing Book. The test said yes each time. "
         f"In one run a harmless phrase in the request made it ask {by[directs, 20]['questions_asked']} times in 20 orders; that is fixed.",
-        "- **One run each.** A browser task stops after 10 turns unless `max_turns` is raised, as it was here. The live agent "
+        f"- **Then we changed that and ran the 60 again:** {again['questions_asked']} question, ${again['usd']:.2f}, "
+        f"{again['seconds'] / 60:.0f} minutes, {again['right']} of 60 right. One yes now covers a Book button until the job is "
+        "done, a job goes on by itself while it gets somewhere, and the app keeps a list of finished items. This run used "
+        "default settings. The rows above had `max_turns` raised by hand.",
+        "- **One run each,** so the change in cost and time may be partly chance. The live agent "
         "that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.",
     ]
 

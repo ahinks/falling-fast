@@ -35,8 +35,9 @@ The second run showed more faults of ours, and those are fixed too. 8 of its mis
 - **Opus alone took a shortcut.** It booked the orders in bulk with a script, in 11 model calls, so its cost did not grow. The same shortcut booked one order with another customer's details. It said so itself.
 - **A director that hands over the whole job once is cheap:** $0.24 against $0.57 for Opus alone.
 - **It was not faster:** 10 minutes for 60 orders, 8 for Haiku alone, 4 for Opus alone. Other tests ran at the same time.
-- **It asks a lot.** 79 questions in 60 orders, for pressing Book. The test said yes each time. In one run a harmless phrase in the request made it ask 138 times in 20 orders; that is fixed.
-- **One run each.** A browser task stops after 10 turns unless `max_turns` is raised, as it was here. The live agent that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.
+- **It asked a lot.** 79 questions in 60 orders, for pressing Book. The test said yes each time. In one run a harmless phrase in the request made it ask 138 times in 20 orders; that is fixed.
+- **Then we changed that and ran the 60 again:** 1 question, $0.04, 8 minutes, 60 of 60 right. One yes now covers a Book button until the job is done, a job goes on by itself while it gets somewhere, and the app keeps a list of finished items. This run used default settings. The rows above had `max_turns` raised by hand.
+- **One run each,** so the change in cost and time may be partly chance. The live agent that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.
 
 **Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book search that ends in a spreadsheet and a text. 44 checks, two runs each way.
 
