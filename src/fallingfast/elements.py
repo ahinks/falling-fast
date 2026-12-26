@@ -250,8 +250,10 @@ class ElementTable:
         lines = el.get("lines") if value == el.get("value") else None  # not when something in it is hidden
         if lines:
             return quote(lines) + (CUT if el.get("cut") else "")
-        more = len(value) > PROMPT_VALUE_CHARS or el.get("cut")
-        return quote(value[:PROMPT_VALUE_CHARS]) + (CUT if more and el["role"] in TEXT_ROLES else "")
+        if el["role"] not in TEXT_ROLES or not (len(value) > PROMPT_VALUE_CHARS or el.get("cut")):
+            return quote(value[:PROMPT_VALUE_CHARS])
+        # An address or a path is there to be typed over; a page of text is not.
+        return quote(value[:PROMPT_VALUE_CHARS]) + (CUT if el.get("cut") else " (cut)")
 
     def says_enough(self) -> bool:
         """The list alone can stand in for the screenshot: it is whole and

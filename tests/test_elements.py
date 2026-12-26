@@ -624,9 +624,10 @@ def test_a_field_shows_its_own_line_breaks(end):
 
 
 def test_a_text_that_does_not_end_there_says_so():
-    for value in ("word " * 40, "a line\n" * 90, ("a line\n" * 40)[:200], "x" * 61):
+    for value in ("word " * 40, "a line\n" * 90, ("a line\n" * 40)[:200]):
         assert shown(value)[0].endswith(CUT), value[:20]
     assert shown("a line\n" * 40)[0].count(r"\n") == 39 and CUT not in shown("a line\n" * 40)[0]
+    assert shown("/a/long/path" * 6)[0].endswith('" (cut)')
     assert shown("x" * 60)[0] == '#1 field = "' + "x" * 60 + '"'
     assert CUT not in shown("x" * 90, role="button")[0]
 

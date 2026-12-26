@@ -176,6 +176,13 @@ TEXT_FIRST_PROMPT = """
 Most turns come without a screenshot: the app's elements are listed instead, and you work from them. To see the app (a picture, a layout, text that is not listed), write inspect for the whole view and stop; the next turn has the screenshot. In a turn without one, write no coordinates except those listed for an element.
 """
 
+# Instead of it, for a model that takes no pictures. "done" in the reply that
+# acted is a guess: such a model said so with the old file still listed.
+BLIND_PROMPT = """
+You get no pictures, only the app's text and elements. Write no coordinates except those listed for an element. Write done only in a turn whose list shows the result: after your last action stop, and read it in the next turn. If the app lists nothing of what you need (cells, files), say so instead of guessing.
+"""
+_INSPECT_LINE = re.compile(r"^inspect X Y W H .*\n", re.M)
+
 # After POINT_PROMPT, where turns come without a screenshot: the pointer is what
 # saves it, and a model that looks first pays for the picture anyway.
 POINT_UNSEEN_PROMPT = """- The pointer sees the screen itself, so you need no screenshot for it. When what to click is not in the list but you can say what it is (a place on a map, a colour, a day, a seat, an icon, a switch), write its point line right away. Do not inspect first to find it.
@@ -338,6 +345,7 @@ def system_prompt(
     own_desktop: bool = False,
     text_first: bool = False,
     find: bool = False,
+    blind: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -361,9 +369,10 @@ def system_prompt(
     text_first: some turns have the element table and no screenshot.
     find: the client can scroll an app to words in it (BROWSER_PROMPT always
     has it).
+    blind: the model takes no pictures, so none are offered.
     """
     if browser:
-        prompt = BROWSER_PROMPT
+        prompt = _INSPECT_LINE.sub("", BROWSER_PROMPT) if blind else BROWSER_PROMPT
         if space == "norm1000":
             prompt = prompt.replace("coordinates are pixels in the attached screenshot, origin top-left", GRID_NOTE)
         return prompt + _language_hint(language)
@@ -394,7 +403,10 @@ def system_prompt(
     el = (ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
     if find:  # on every turn too, for the same reason
         el += FIND_PROMPT
-    if text_first:  # on every turn, with or without a table, so providers can cache it
+    if blind:
+        prompt = _INSPECT_LINE.sub("", prompt)
+        el += BLIND_PROMPT
+    elif text_first:  # on every turn, with or without a table, so providers can cache it
         el += TEXT_FIRST_PROMPT
     return (
         prompt

@@ -12,6 +12,7 @@ import asyncio
 import httpx
 import pytest
 
+from fallingfast.brain.grammar import planner_grammar
 from fallingfast.decide.fake import FakeDecider
 from fallingfast.providers import _http
 from fallingfast.providers.base import ProviderError, blip_delay, next_step, parse_retry_after, stream_status
@@ -245,6 +246,30 @@ def test_a_model_that_takes_no_pictures_goes_on_with_text(said, status):
     assert "you get text only" in told and "To see it" not in told
     assert "inspect failed: you get text only" in provider.calls[2]["messages"][-1].content
     assert _clicks(backend) == 1
+
+
+def test_a_model_without_pictures_is_not_offered_one():
+    said = "HTTP 500 from 127.0.0.1: image input is not supported"
+    _, provider, _, _ = run(ProviderError(said, status=500), "wait 1\n", max_turns=1)
+    with_pictures, without = (c["messages"][0].content for c in provider.calls)
+    assert "inspect X Y W H" in with_pictures and "inspect" not in without
+    assert "You get no pictures" in without
+    for browser in (False, True):
+        rules = [planner_grammar(width=100, height=80, browser=browser, blind=blind) for blind in (False, True)]
+        assert ['"inspect "' in r for r in rules] == [True, False]
+
+
+def test_done_in_the_reply_that_acted_needs_a_look_without_pictures():
+    exc = ProviderError("HTTP 500 from 127.0.0.1: image input is not supported", status=500)
+    turns = ('type "x"\ndone "Wrote it"\n', 'done "Wrote it"\n')
+    result, provider, _, _ = run(exc, *turns, max_turns=4)
+    assert (result.status, result.turns) == ("done", 2), result.error
+    assert "before you saw the result" in provider.calls[2]["messages"][-1].content
+    # With pictures, and where nothing was done, it stands.
+    result, provider, _, _ = run(*turns, max_turns=4)
+    assert (result.status, result.turns) == ("done", 1), result.error
+    result, provider, _, _ = run(exc, 'done "It is 5"\n', max_turns=4)
+    assert (result.status, result.turns) == ("done", 1), result.error
 
 
 def test_a_refused_picture_is_no_loop():

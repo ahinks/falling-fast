@@ -127,6 +127,7 @@ def planner_grammar(
     browser: bool = False,
     find: bool = False,
     own_desktop: bool = False,
+    blind: bool = False,
 ) -> str:
     """The reply grammar for one turn. `elements`: the turn's table, or None."""
     grid = space == NORM1000
@@ -159,7 +160,9 @@ def planner_grammar(
     def offer(*alts: str) -> None:
         lines.extend(alts)
 
-    offer(f'"say " {quoted("said", "char*")}', f'"note " {quoted("noted", "char*")}', '"inspect " xy " " w " " h')
+    offer(f'"say " {quoted("said", "char*")}', f'"note " {quoted("noted", "char*")}')
+    if not blind:
+        offer('"inspect " xy " " w " " h')
     if not guide:
         rules["done"] = f'"done " {quoted("summary", "char*")}'
         _acting(rules, offer, quoted, words, ids=ids, enabled=enabled, typable=typable, browser=browser, find=find)

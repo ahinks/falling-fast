@@ -595,6 +595,7 @@ class Brain:
         self._read: list[str] | None = []
         self._for_the_user: str | None = None  # the address of a page whose password or code field was open
         self._asked_again = False  # about an answer no page said; once per run
+        self._looked_again = False  # _done_unseen
         self._said_wrong = 0  # how many of `said` that question was about
         # Verbs this turn ran (refused and denied lines included): a turn of
         # only say (and note/task) lines is a question to the user.
@@ -2034,6 +2035,7 @@ class Brain:
             own_desktop=self.cfg.own_desktop,
             text_first=self.cfg.text_first,
             find=self.cfg.find,
+            blind=blind,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
@@ -2125,6 +2127,7 @@ class Brain:
                 browser=self.cfg.browser,
                 find=self.cfg.find,
                 own_desktop=self.cfg.own_desktop,
+                blind=blind,
             )
         stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens, **held)
         line_start: float | None = None
@@ -2649,6 +2652,19 @@ class Brain:
         page = table.page if table is not None and table.frame_seq >= frame.seq else None
         return [frame] if page is None or page.picture else []
 
+    def _done_unseen(self) -> bool:
+        """A model that takes no pictures wrote done in the reply that acted.
+        One that gets pictures is right about that often enough, and has the
+        checks below; this one said so with nothing changed, so it reads the
+        list once more. Once in a task."""
+        return (
+            not self._looked_again
+            and self._turn_mutated
+            and not self.cfg.dry_run
+            and not self.cfg.browser
+            and not getattr(self.provider, "supports_images", True)
+        )
+
     def _made_up(self, summary: str) -> list[str]:
         """Codes and numbers of the answer that nothing the model was given says."""
         if not self.cfg.browser or not self._read:
@@ -2957,6 +2973,16 @@ class Brain:
                     result.status, result.summary = "unverified", summary
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
                     break
+                if self._done_unseen() and turn < self._last_turn:
+                    self._looked_again = True
+                    self.print("done refused: written before the result was read")
+                    self._log("done_check", ok=False, reason="the result was not read yet")
+                    self.feedback.append(
+                        "You wrote done before you saw the result. The elements above are from after your last "
+                        "action: if they show it, write the same done again, else put it right."
+                    )
+                    self._done_summary = None
+                    continue
                 if made_up := self._made_up(summary):
                     listed = ", ".join(made_up[:5])
                     self._log("not_on_a_page", turn=turn, values=made_up[:5], asked=not self._asked_again)
