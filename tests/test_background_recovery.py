@@ -523,8 +523,8 @@ def test_what_was_written_before_a_dialog_opened_does_not_go_into_it(monkeypatch
 
 
 def test_a_dialog_that_opens_by_itself_in_the_middle_of_a_reply_stops_the_rest(monkeypatch):
-    """The welcome box came after the first cell was typed; fifteen more lines
-    went into it. Typing and Tab open no dialog, so it was not asked for."""
+    """Typing and Tab open no dialog, so one that comes after them was not asked
+    for, and the lines still to come were not written for it."""
     as_brain_host(monkeypatch, "linux")
     cell = dict(n=1, role="field", value="A1", x=1, y=1, w=20, h=10)
     box = dict(n=1, role="button", title="Next", layer="dialog", dialog="Welcome", x=50, y=50, w=20, h=10)
@@ -567,3 +567,37 @@ def test_a_dialog_that_opens_by_itself_in_the_middle_of_a_reply_stops_the_rest(m
     asyncio.run(run())
     assert ran == ['type "Item"', "press tab", "press escape"]
     assert "the rest of its lines did not run" in told[1]
+
+
+def test_no_tip_to_type_into_the_sheet_while_a_dialog_has_the_keys(monkeypatch):
+    """The welcome box was on the list, and our own tip said that typing writes
+    in the current cell: the local model typed its table into the box."""
+    as_brain_host(monkeypatch, "linux")
+    cell = dict(n=1, role="field", value="A1", x=1, y=1, w=20, h=10)
+    box = dict(n=2, role="button", title="Next", layer="dialog", dialog="Welcome", x=50, y=50, w=20, h=10)
+    told = []
+
+    class Model(FakeProvider):
+        async def stream(self, messages, *a, **kw):
+            told.append(str(messages[-1].content))
+            yield ['open "LibreOffice Calc"\n', "press escape\n", 'done "ok"\n'][len(told) - 1]
+
+    monkeypatch.setattr("fallingfast.server.session.get_provider", lambda *_: Model())
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    async def run():
+        async with client("background", platform="linux", capabilities=["own_desktop", "ax.elements"]) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="make a table")
+            for name, shown in (("t1", [cell, box]), ("t2", [cell])):
+                c = (await until(ws, "computer.commands"))["cmds"][0]
+                elements = [dict(e) for e in shown]
+                await send(ws, "ax.elements", table=name, frame_seq=17, frame=[128, 96], elements=elements)
+                while s.elements.latest is None or s.elements.latest.table != name:
+                    await asyncio.sleep(0.01)
+                await ack(ws, c)
+            while len(told) < 3:
+                await asyncio.sleep(0.01)
+
+    asyncio.run(asyncio.wait_for(run(), 20))
+    assert "In this spreadsheet" not in told[1] and "In this spreadsheet" in told[2]

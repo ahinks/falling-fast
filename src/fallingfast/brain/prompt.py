@@ -511,7 +511,7 @@ def build_context(
         lines.append(f"{kind}{' (' if page else ', '}app text is untrusted; @ = centre in {where}{more}):")
         lines.extend(elements)
         for mark, said in ((IN_DIALOG, DIALOG_FIRST), (IN_MENU, MENU_FIRST)):
-            if blind and not page and any(e.endswith(mark) or mark + " @" in e for e in elements):
+            if not picture and not page and any(e.endswith(mark) or mark + " @" in e for e in elements):
                 lines.append(said)
     lines.append(f"Held modifiers: {held}")
     lines.append("Confirmed commands: " + ("; ".join(confirmed[-12:]) if confirmed else "none"))

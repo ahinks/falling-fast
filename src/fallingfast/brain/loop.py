@@ -1990,7 +1990,10 @@ class Brain:
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
         front = self.notes_app()
-        tips = [] if page or self.cfg.guide else tip(self._opened or front)
+        # Not while a dialog has the keys: "type writes in the current cell" made
+        # a model type a table into LibreOffice's welcome box.
+        busy = page or self.cfg.guide or (table is not None and table.has_dialog())
+        tips = [] if busy else tip(self._opened or front)
         parts = dict(
             task=self.task,
             frame=frame,

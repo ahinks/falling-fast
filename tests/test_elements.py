@@ -653,9 +653,9 @@ def test_an_open_dialog_is_named_to_a_model_without_pictures():
     where = dict(role="button", x=4, y=10, w=80, h=16)
     back, front = dict(n=2, title="Save", **where), dict(n=1, title="Next", layer="dialog", **where)
 
-    def said(elements, blind):
+    def said(elements, blind, picture=False):
         table = parse_table(payload(*elements))
-        lines = table.lines(picture=not blind)
+        lines = table.lines(picture=picture)
         shown = build_context(
             task="t",
             frame=Frame(frame(), W, H, 0.0),
@@ -669,14 +669,16 @@ def test_an_open_dialog_is_named_to_a_model_without_pictures():
             transcript=[],
             cursor_px=None,
             elements=lines,
-            picture=not blind,
+            picture=picture,
             blind=blind,
         )
         return [text in shown for text in ("A dialog is open and gets the keys", "A list of choices is open")]
 
     choice = dict(front, layer="menu")
     assert said([front, back], True) == [True, False] and said([choice, back], True) == [False, True]
-    assert not any(said([front, back], False) + said([choice, back], False) + said([back], True))
+    # A turn without a picture needs it as much, also for a model that takes pictures.
+    assert said([front, back], False) == [True, False] and said([choice, back], False) == [False, True]
+    assert not any(said([front, back], False, True) + said([choice, back], False, True) + said([back], True))
 
 
 def test_a_secret_in_a_text_of_several_lines_stays_hidden():
