@@ -163,3 +163,29 @@ def test_text_only_decider_can_raise_risk_over_the_offline_check():
     gate = SafetyGate(_TextOnlyDecider([risk(4)]), platform="macos")
     v = asyncio.run(gate.check(parse_line("click 500 300"), None, "Task: open the weather app"))
     assert v.action == "confirm" and v.backend == "stub"
+
+
+def test_the_offline_check_judges_the_button_and_not_the_words_of_the_request():
+    """ "Check that the order now shows as closed" read as buying: every step of a
+    long task asked. The button still decides, and so does the request where
+    nothing says what is clicked."""
+    from fallingfast.decide.local import LocalDecider
+    from fallingfast.elements import parse_table
+
+    names = ["Order 1", "Item", "Send", "Pay now", "Delete", "Book", "Buy now"]
+    kinds = ["link", "popupbutton"] + ["button"] * 5
+    controls = [
+        dict(n=i, role=kind, title=name, x=10, y=30 * i, w=50, h=10)
+        for i, (kind, name) in enumerate(zip(kinds, names), 1)
+    ]
+    table = parse_table(dict(table="t", frame_seq=1, frame=[800, 600], elements=controls))
+    task = "Task: close every order, and check that the order now shows as closed"
+
+    def asks(line):
+        gate = SafetyGate(LocalDecider(), platform="linux")
+        cmd = parse_line(line, width=800, height=600, elements=table)
+        return asyncio.run(gate.check(cmd, None, task)).action == "confirm"
+
+    assert not asks("press #1") and not asks('type #2 "Vase"')
+    assert all(asks(f"press #{n}") for n in range(3, 8))
+    assert asks("click 400 500") and asks("press return")
