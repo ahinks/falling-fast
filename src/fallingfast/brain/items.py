@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from .repeat import Repeat, mask
 
@@ -65,32 +66,45 @@ def _names(keys: list[str], room: int) -> str:
 
 
 class Unsaid:
-    """Pages left without a line about them: the model went from order/1 straight to order/2.
-    Nothing is learned that way, nothing can be shared out, and it never saw that the
-    first one was finished. It is told so, at most `TIMES` times in a job."""
+    """Items the model left without a line about them. Then nothing is learned, nothing can
+    be shared out, and "go on" would not know them. Pages whose addresses differ only in a
+    number are taken for items; leaving the second one without a line gets it reminded."""
 
-    TIMES = 4
+    TIMES = 6  # in one job: a page that is no item is not asked for forever
 
     def __init__(self) -> None:
-        self.url, self.title, self.count, self.left, self.told = "", "", 0, "", 0
+        self.url = self.title = self.left = self.kind = self.last = ""
+        self.count = self.told = 0
+        self.straight = False
 
     def at(self, url: str, title: str, count: int) -> None:
         """A turn starts on this page, with `count` items written down."""
         if url == self.url:
+            if count != self.count:
+                self.left = ""
             return
-        next_one = bool(self.url) and re.search(r"\d", url) and mask(url) == mask(self.url)
-        self.left = self.title if next_one and count == self.count and self.told < self.TIMES else ""
+        kind = mask(url) if re.search(r"\d", urlsplit(url)._replace(netloc="").geturl()) else ""
+        if kind and kind == self.last and self.kind != kind:
+            self.kind = kind  # the second page like this one
+            from_item = self.url and mask(self.url) == kind
+        else:
+            from_item = self.url and self.kind and mask(self.url) == self.kind
+        self.left = self.title if from_item and count == self.count and self.told < self.TIMES else ""
+        self.straight = kind == self.kind
         self.told += bool(self.left)
+        self.last = kind or self.last
         self.url, self.title, self.count = url, title or url, count
 
     def for_model(self) -> str:
         if not self.left:
             return ""
-        return (
-            f'You went from the page "{self.left}" to the next one and wrote no item line for it. If that was an item of '
-            'this task and it is finished, write its line now: item "NAME" done. After this one, open the page with the '
-            "list again: there you see that it is finished, and open the next one from there."
+        said = (
+            f'You left "{self.left}" and wrote no item line for it. If it is an item of this task and it is finished, '
+            f'start your reply with that line: item "{self.left}" done "RESULT".'
         )
+        if self.straight:
+            said += " Open the next one from the page with the list: there you see that this one is finished."
+        return said
 
 
 @dataclass

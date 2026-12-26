@@ -20,6 +20,9 @@ const you = ctx.pages()[0];
 const panel = await ctx.newPage();
 await panel.goto(`chrome-extension://${new URL(worker.url()).host}/panel.html`);
 await panel.waitForFunction(() => document.querySelector("#status").textContent === "Ready", null, { timeout: 20000 });
+// A fresh profile reads nothing before somebody agreed to it.
+await panel.evaluate(() => document.querySelector("#agreed").click());
+await panel.waitForFunction(() => document.querySelector("#agree").hidden);
 await you.bringToFront();
 console.log("ready");
 process.stdin.resume().on("end", async () => { await ctx.close(); process.exit(0); });

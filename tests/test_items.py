@@ -135,20 +135,27 @@ def test_go_on_takes_the_job_up_where_it_stopped(tmp_path, monkeypatch):
     at_the_desk(tmp_path, monkeypatch, play, *turns, 'done "4 booked"', 'done "Nothing to do"')
 
 
+SITE = "https://desk2.example"
+
+
+def walk(pages, u=None):
+    """[(page, how many lines were written by then)] -> what it was asked for on each page."""
+    u, asked = u or Unsaid(), []
+    for name, count in pages:
+        u.at(f"{SITE}/{name}", name, count)
+        asked.append(u.left)
+    return asked
+
+
 def test_an_item_left_without_a_line_is_asked_for():
-    site, u = "https://desk.example", Unsaid()
-    u.at(f"{site}/", "Desk", 0)
-    u.at(f"{site}/order/1", "Order 1", 0)
-    assert not u.for_model()
-    u.at(f"{site}/order/2", "Order 2", 0)
-    assert '"Order 1"' in u.for_model()
-    u.at(f"{site}/order/2", "Order 2", 0)
-    assert u.for_model(), "until it leaves this page"
-    u.at(f"{site}/order/3", "Order 3", 1)
-    assert not u.for_model(), "it wrote one"
-    u.at(f"{site}/", "Desk", 1)
-    u.at(f"{site}/order/4", "Order 4", 2)
-    assert not u.for_model(), "it came from the list"
-    for k in range(5, 20):
-        u.at(f"{site}/order/{k}", "", 2)
-    assert not u.for_model(), "said often enough"
+    straight = [("", 0), ("order/1", 0), ("order/2", 0), ("order/2", 0), ("order/3", 1), ("order/4", 1)]
+    assert walk(straight) == ["", "", "order/1", "order/1", "", "order/3"]
+    by_the_list = [("", 0), ("order/1", 0), ("", 0), ("order/2", 0), ("", 0), ("order/3", 1), ("", 1), ("order/4", 2)]
+    assert walk(by_the_list) == ["", "", "", "", "order/2", "", "order/3", ""]
+
+
+def test_it_is_not_asked_for_forever_and_not_for_other_pages():
+    assert walk([(name, 0) for name in ("", "help", "about", "", "order/1", "", "help")]) == [""] * 7
+    u = Unsaid()
+    assert sum(map(bool, walk([(f"page/{k}", 0) for k in range(20)], u))) == Unsaid.TIMES
+    assert "item line" not in u.for_model()
