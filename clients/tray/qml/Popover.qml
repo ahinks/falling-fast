@@ -85,7 +85,8 @@ Item {
     signal settingsRequested
     signal talkPressed
     signal talkReleased
-    // A pill shown here was answered; running out answers No.
+    // A pill shown here was answered; running out answers No, or nothing
+    // when the question waits.
     signal pillAnswered(int aid, string confirmId, bool approved)
     signal pillRanOut(int aid, string confirmId)
     // The keyboard answered the lowest-numbered pill, wherever it shows: Ctrl+Enter
@@ -772,7 +773,6 @@ Item {
                             }
                         }
                     }
-
                 }
 
                 Repeater {

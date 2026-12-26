@@ -67,6 +67,9 @@ Use a scratch document that has a button named Delete or Send that does no harm.
 - [ ] Restart. Expect: the app you picked is remembered.
 - [ ] Give a request, then "meanwhile" and a second and a third. Expect: three cards, each with its own reply, and no two using the input at once.
 - [ ] Stop one card. Expect: the other two go on. Super+Esc stops all three.
+- [ ] Close the popover and let a model request end. Expect: a notification says Done with your request, a click on it opens the popover, and Activity has the answer with a Copy button. Do the same with "meanwhile ...": its card is still there when you open the popover, and goes 5 seconds later.
+- [ ] Choose Guide, quit and start. Expect: Guide. Choose Drive, quit and start. Expect: Dry run.
+- [ ] Settings, Browser, Set up (also on Windows). Expect: only the browsers you have; "Connected." within a few seconds of adding the extension.
 - [ ] Run one instant command ("scroll down") and one model request, then open Activity. Expect: the instant one has an **Instant** badge and says "Done", "Sent" or "Not checked", never more than it knows; the model one shows its tokens.
 - [ ] Save a workflow and run it. Expect: it runs, and a risky step in it still asks.
 

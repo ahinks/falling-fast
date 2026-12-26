@@ -355,6 +355,7 @@ impl Slot {
                 // The session answers an older one No itself.
                 self.confirm = Some(request.clone());
                 self.pill_over = false;
+                self.missed = None;
             }
             AssistantEvent::Answered { .. } => self.confirm = None,
             AssistantEvent::ConfirmClosed(id) => {
