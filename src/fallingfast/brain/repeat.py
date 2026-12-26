@@ -30,7 +30,7 @@ from ..commands import Command, command_element, element_dialog, element_name, e
 from ..decide.local import readings
 from ..safety.gate import SENSITIVE_FIELD
 from ..tasks.learned import FIELDS, STATES
-from .split import Seat, Trail, number
+from .split import Seat, Trail, number, page
 
 TIMES = 3  # the model did it the same way this often
 CHECK_EVERY = 10  # then it does every tenth again, to compare
@@ -389,6 +389,8 @@ class Repeat:
         self._some = True  # the request may mean some rows of a list and not others
         self.trail = Trail()  # how each item was opened, and on which pages it was done
         self._shown = False  # this turn wrote down an item that the list shows finished
+        self._left: tuple[str, str] | None = None  # `Trail.left` as this turn started
+        self._ended: dict[str, float] = defaultdict(int)  # what a row says -> times the model took it for finished
 
     def again(self, task: str) -> None:
         """A run starts, perhaps with what a stopped one learned."""
@@ -406,7 +408,8 @@ class Repeat:
         other = deepcopy(self)
         self.before.seat = seat
         other.count, other.before, other._mark, other._looking = 0, Before(), other.turn, False
-        other._ops, other._expected = [], None
+        other._ops, other._expected, other._left = [], None, None
+        other._ended = self._ended  # one for all tabs: what one learns to doubt, no tab goes by
         other.trail.lost()  # the open one is not this tab's
         return other
 
@@ -417,13 +420,17 @@ class Repeat:
     def leaves(self, view: View, cmd: Command | None) -> tuple[str, str] | None:
         """(item, what the list says about it), when `cmd` opens another one of a list that
         shows this one finished. Models forget the line for it, and nothing is learned then."""
-        if (left := self.trail.left(view)) is None or cmd is None:
-            return left
+        if (left := self.trail.left(view)) is None:
+            return None
+        # All that anyone on this page can know of the item: what the list says, and what was typed for it.
+        told = (left[0], left[1] + (f" ({', '.join(self.trail.typed.values())})" if self.trail.typed else ""))
+        if cmd is None:
+            return told
         op = Op.of(cmd, view)
         if op is None or not (op.verb == "open" or op.verb == "press" and op.role in LINKS):
             return None
         after = self._label_of_number(left[0], op.text) if op.verb == "open" else op.name
-        return left if after != left[0] and after in dict(view.rows_like(left[0])) else None
+        return told if after != left[0] and after in dict(view.rows_like(left[0])) else None
 
     def shown(self, name: str) -> None:
         """`leaves` said so and it is written down: as good as the model's own line."""
@@ -476,6 +483,7 @@ class Repeat:
         view = View(table)
         self.path += (view.shape,)
         self.trail.at(view.url)
+        self._left = self.trail.left(view)
         self._buttons[view.shape] = {(c.role, c.name) for c in view.controls if c.role not in LINKS}
         return view
 
@@ -485,16 +493,62 @@ class Repeat:
         self.why = self._unsure(view) or ""
         if self.why:
             return None
-        ops = self._plan(view, finished)
+        ops, learned = self._plan(view, finished), True
         if isinstance(ops, str):
-            self.why = ops
-            return None
+            self.why, learned = ops, False
+            if (op := self._next_item(view)) is None:
+                return None
+            self.why, ops = "", [op]
         self._runs[view.shape] += 1
         if self._runs[view.shape] % CHECK_EVERY == 0:
-            self.why, self._expected = "check", ops
+            self.why, self._expected = "check", ops if learned else None  # there are many ways to open one
             return None
         self._ops = ops
         return [op.line() for op in ops]
+
+    def _next_item(self, view: View) -> Op | None:
+        """Open this tab's next item of a shared list, or None: ask the model.
+        The list was handed out, so there is nothing to choose. What has to be sure is that
+        the open one is finished: its row says what the model took for that `TIMES` times."""
+        seat = self.before.seat
+        if seat is None or page(view.url) != seat.share.list or not (label := seat.next()):
+            return None
+        if seat.now:
+            if self._left is None or self._left[0] != seat.now or self._ended[mask(self._left[1])] < TIMES:
+                return None
+        elif self.trail.now is not None:
+            return None
+        rows = view.rows_like(label)
+        if [row for name, row in rows if name == label] != [seat.share.rows.get(label)]:
+            return None  # not in sight, or something happened to it
+        names = {mask(name) for name, _ in rows}
+        if any(self._is_news(line) for line in view.lines if not any(n in mask(line) for n in names)):
+            return None
+        links = [c for c in view.controls if c.role in LINKS and c.name == label]
+        if len(links) == 1 and not links[0].state.endswith("off"):
+            return Op("press", links[0].role, label, links[0].n)
+        url = seat.share.address(label)
+        return Op("open", text=url) if url and not links else None
+
+    def _took_for_finished(self, view: View, commands: list[Command], ops: list[Op | None], clean: bool) -> None:
+        """What the model made of a row that had changed."""
+        if self._left is None:
+            return
+        label, says = self._left[0], mask(self._left[1])
+        items = [cmd for cmd in commands if cmd.verb == "item"]
+        again = any(
+            op is not None
+            and (
+                op.name == label
+                if op.role in LINKS
+                else op.verb == "open" and self._label_of_number(label, op.text) == label
+            )
+            for op in ops
+        )
+        if again or not all(cmd.args["done"] for cmd in items):
+            self._ended[says] = float("-inf")
+        elif clean and (items or self._shown):
+            self._ended[says] += 1
 
     def _unsure(self, view: View) -> str | None:
         if self._ask:
@@ -623,6 +677,7 @@ class Repeat:
         What it says about a check that failed, or ""."""
         self._reads(view)
         ops = [Op.of(cmd, view) for cmd in commands]
+        self._took_for_finished(view, commands, ops, clean)
         good = clean and bool(ops) and None not in ops and not view.odd
         seen, before, said = Seen(self.path, shown=self._shown), self.before, ""
         if self._expected is not None and (not good or [o.line() for o in ops] != [o.line() for o in self._expected]):
@@ -689,6 +744,8 @@ class Repeat:
                 self.trail.finished()
             elif op.verb in ("type", "press") and op.role not in LINKS:
                 self.trail.acted = True
+                if op.verb == "type":
+                    self.trail.typed[op.name] = op.text
             elif op.verb == "open":
                 label = self._label_of_number(self.before.said.get("item", ""), op.text)
                 self.trail.opened(view, label, view.row(label) if label else None)

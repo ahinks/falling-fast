@@ -471,7 +471,7 @@ class Silent(Job):
 
 def test_the_list_shows_what_the_model_does_not_say():
     job = Silent().upto(4)
-    assert job.items.seen == {f"Order {k}": (True, "closed") for k in (1, 2, 3, 4)}
+    assert job.items.seen == {f"Order {k}": (True, f"closed ({NAMES[k]}, {CODES[k]})") for k in (1, 2, 3, 4)}
     code, after = job.order(5)
     assert code == [f'type #2 "{CODES[5]}"', "press #3"] and after == ["press #6"]
     assert "Order 5" in job.items.seen, "counted on a turn without the model too"

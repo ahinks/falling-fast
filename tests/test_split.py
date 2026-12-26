@@ -25,6 +25,8 @@ class Office:
         self.folder, self.total, self.most = folder, total, most
         self.booked, self.closed, self.tabs = [], [], []
         self.links = []
+        self.lists = []  # (tab, order it had done) for each time a model was asked about the list
+        self.notice, self.says = "", "closed"
         self.idle = 0  # requests to a model that had nothing left to do
 
     async def tab(self):
@@ -48,10 +50,12 @@ class Tab(Orders):
     rogue = False
     muddled = False  # now and then it means another tab's order
     silent = False  # never writes that an order is finished
+    fickle = False  # goes on to the next one in another way each time
 
     def __init__(self, office):
         super().__init__(office.folder)
         self.office, self.site.total, self.reported = office, office.total, set()
+        self.did = set()  # the orders closed in this tab
         self.asked_model, self.slow_s = 0, 0
         self.session.part = office.part
         make = self.session.brain
@@ -78,7 +82,8 @@ class Tab(Orders):
         if self.stage == "list":
             done = [n for n, _ in o.closed]
             left = f"{o.total - len(done)} of {o.total} orders are open."
-            return self.site.list(top=left, row=lambda n: "closed" if n in done else "open")
+            says = o.says if callable(o.says) else lambda n: o.says
+            return self.site.list(top=f"{left}{o.notice}", row=lambda n: says(n) if n in done else "open")
         return self.site.booked(k) if k in o.booked else self.site.form(k)
 
     def controls(self):
@@ -104,6 +109,7 @@ class Tab(Orders):
             o.booked.append(self.at)
         elif n == 3:
             o.closed.append((self.at, self.query))
+            self.did.add(self.at)
             self.stage = "list"
 
     def think(self, prompt):
@@ -114,6 +120,7 @@ class Tab(Orders):
         if self.stage != "list":
             return f'type #2 "{CODES[k] if k in self.office.booked else NAMES[k]}"\npress #3'
         done = {n for n, _ in self.office.closed}
+        self.office.lists.append((self.office.tabs.index(self), k))
         said = ""
         if self.muddled and self.asked_model % 3 == 0:
             other = next((t.at for t in self.office.tabs if t is not self and t.stage != "list"), 0)
@@ -129,6 +136,8 @@ class Tab(Orders):
             self.office.idle += self.stage == "list"
             return said or 'say "nothing left"'
         after = after or next((n for n in range(1, self.office.total + 1) if n not in done), 0)
+        if after and self.fickle and self.asked_model % 2:
+            return f'{said}open "{HOST}/order/{after}"'
         return said + (f"press #{after}" if after else 'done "All closed"')
 
 
@@ -170,7 +179,7 @@ def test_three_tabs_do_every_item_once(tmp_path, monkeypatch):
         done = await asked
         assert done["state"] == "done", notes(office)
         each_once(office)
-        assert len(office.tabs) == 3 and all(len(t.reported) for t in office.tabs[1:])
+        assert len(office.tabs) == 3 and all(len(t.did) for t in office.tabs[1:])
         assert "30 items done" in notes(office) and "steps needed no model" in notes(office)
         questions = [e for t in office.tabs for e in t.events if e["type"] == "confirm.request"]
         assert len(questions) == 1, "one yes for Book holds in every tab"
@@ -183,7 +192,7 @@ def test_three_tabs_do_every_item_once(tmp_path, monkeypatch):
 
 def test_a_tab_that_closes_gives_its_items_back(tmp_path, monkeypatch):
     async def check(office, asked):
-        await until(lambda: len(office.tabs) == 3 and office.tabs[1].stage == "form" and office.tabs[1].reported)
+        await until(lambda: len(office.tabs) == 3 and office.tabs[1].stage == "form" and office.tabs[1].did)
         await office.tabs[1].session.close()
         open_there = office.tabs[1].at
         assert (await asked)["state"] == "done", notes(office)
@@ -196,7 +205,7 @@ def test_a_tab_that_closes_gives_its_items_back(tmp_path, monkeypatch):
 @pytest.mark.parametrize("which", [0, 2])
 def test_one_stop_ends_all(tmp_path, monkeypatch, which):
     async def check(office, asked):
-        await until(lambda: len(office.tabs) == 3 and all(t.reported for t in office.tabs))
+        await until(lambda: len(office.tabs) == 3 and all(len(t.did) > 1 for t in office.tabs))
         tab = office.tabs[which]
         await client_says(tab.session, "computer.input.nack", tab.sent, scope="escape", cmd_ids=[], released=[])
         lines = [len(t.lines) for t in office.tabs]
@@ -206,7 +215,7 @@ def test_one_stop_ends_all(tmp_path, monkeypatch, which):
         asked.cancel()
         # "go on" knows what every tab finished.
         kept = office.lead.session.unfinished.items
-        assert {int(name.split()[1]) for name in kept.done} >= set.union(*(t.reported for t in office.tabs[1:]))
+        assert {int(name.split()[1]) for name in kept.done} >= set.union(*(t.did - {t.at} for t in office.tabs[1:]))
 
     play(tmp_path, monkeypatch, check)
 
@@ -249,9 +258,49 @@ def test_a_model_that_never_says_what_is_finished(tmp_path, monkeypatch):
     play(tmp_path, monkeypatch, check)
 
 
+def fickle(office):
+    office.lead.fickle = True
+    make = office.tab
+
+    async def tab():
+        t = await make()
+        t.fickle = True
+        return t
+
+    office.tab = tab
+
+
+def test_the_app_opens_a_tabs_next_item_whatever_way_the_model_does_it(tmp_path, monkeypatch):
+    async def check(office, asked):
+        fickle(office)
+        assert (await asked)["state"] == "done", notes(office)
+        each_once(office)
+        assert len(office.lists) <= 12, "the first ones, one or two a tab, every tenth, and the end"
+        assert re.search(r"Order \d+: closed \(.+, .+\)", notes(office)), "with what was typed"
+
+    play(tmp_path, monkeypatch, check)
+
+
+@pytest.mark.parametrize("why", ["a notice", "other words"])
+def test_the_model_looks_when_the_list_says_something_new(tmp_path, monkeypatch, why):
+    async def check(office, asked):
+        fickle(office)
+        await until(lambda: len(office.closed) >= 12)
+        before = len(office.lists)
+        if why == "a notice":
+            office.notice = " Orders are paused. Please wait."
+        else:
+            office.says = lambda n: "closed" if n < 6 else "sent back"
+        await until(lambda: len(office.lists) > before)
+        assert (await asked)["state"] == "done", notes(office)
+        each_once(office)
+
+    play(tmp_path, monkeypatch, check)
+
+
 def test_new_words_bring_it_back_to_one_tab(tmp_path, monkeypatch):
     async def check(office, asked):
-        await until(lambda: len(office.tabs) == 3 and all(t.reported for t in office.tabs))
+        await until(lambda: len(office.tabs) == 3 and all(t.did for t in office.tabs))
         others = office.tabs[1:]
         # Typed at another tab, it is still about the whole job.
         await client_says(others[0].session, "input.text.append", others[0].sent, text="and be quick", add=True)

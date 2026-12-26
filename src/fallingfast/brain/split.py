@@ -76,6 +76,7 @@ class Plan:
     rest: list[str]
     urls: tuple[str, str] | None  # what stands before and after an item's number in its address
     pages: frozenset[str] = frozenset()  # of the item that is open
+    rows: dict[str, tuple[str, ...]] = field(default_factory=dict)  # what the list said of each
 
 
 class Trail:
@@ -86,6 +87,7 @@ class Trail:
         self.now: Round | None = None
         self.any = False  # an item was finished: what is opened next is one
         self.acted = False  # typed or pressed something on the pages of the open one
+        self.typed: dict[str, str] = {}  # field -> what was typed there last, for the open one
 
     def at(self, url: str) -> None:
         if self.now is not None and page(url) != self.now.list:
@@ -95,12 +97,12 @@ class Trail:
     def finished(self) -> None:
         if self.now is not None and self.any:
             self.rounds = [*self.rounds, self.now][-LEARNED:]
-        self.now, self.any, self.acted = None, True, False
+        self.now, self.any, self.acted, self.typed = None, True, False, {}
 
     def opened(self, view, label: str, row: tuple | None) -> None:
         if self.any and self.now is not None and page(view.url) != self.now.list:
             return  # a link on the item's own page
-        self.acted = False
+        self.acted, self.typed = False, {}
         self.now = Round(page(view.url), label, row, view.rows_like(label)) if row else None
 
     def left(self, view) -> tuple[str, str] | None:
@@ -141,7 +143,8 @@ class Trail:
         rest = [label for label, row in self.now.rows if fits(row) and label not in done]
         if len(set(rest)) < len(rest) or rest[:1] != [self.now.label] or len(rest) <= FROM:
             return None
-        return Plan(self.now.list, rest[0], rest[1:], _around(rounds[:-1]), frozenset(self.now.urls))
+        rows = {label: row for label, row in self.now.rows if label in rest}
+        return Plan(self.now.list, rest[0], rest[1:], _around(rounds[:-1]), frozenset(self.now.urls), rows)
 
 
 def _around(rounds: list[Round]) -> tuple[str, str] | None:
@@ -162,7 +165,7 @@ class Share:
     """The rest of the list, and which tab has what."""
 
     def __init__(self, plan: Plan) -> None:
-        self.list, self.urls = plan.list, plan.urls
+        self.list, self.urls, self.rows = plan.list, plan.urls, plan.rows
         self.order = {label: i for i, label in enumerate([plan.now, *plan.rest])}
         self.numbers = {number(label): label for label in self.order}
         if len(self.numbers) < len(self.order) or "" in self.numbers:
@@ -197,6 +200,11 @@ class Share:
             text = text[len(pre) : len(text) - len(post)] if post else text[len(pre) :]
             return self.numbers.get(text, "")
         return ""
+
+    def address(self, label: str) -> str:
+        """Where an item is, for a list too long to show its link, or ""."""
+        url = number(label).join(self.urls) if self.urls else ""
+        return url if url and self.label(url) == label else ""
 
     def take(self, tab: int) -> None:
         """Its next block, before it runs out: it opens the next as it finishes one."""
