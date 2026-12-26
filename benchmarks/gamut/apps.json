@@ -654,5 +654,128 @@
    "found": null
   }
  ],
- "local_inside_retries": []
+ "local_inside_retries": [
+  {
+   "task": "two-apps",
+   "passed": true,
+   "seconds": 323.5,
+   "calls": 5,
+   "tokens_in": 10633,
+   "tokens_out": 239,
+   "pictures": 1,
+   "found": "391"
+  },
+  {
+   "task": "tweaks-two",
+   "passed": false,
+   "seconds": 251.3,
+   "calls": 5,
+   "tokens_in": 10420,
+   "tokens_out": 122,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "calc-read",
+   "passed": true,
+   "seconds": 833.5,
+   "calls": 7,
+   "tokens_in": 21972,
+   "tokens_out": 144,
+   "pictures": 1,
+   "found": "\ndone \"August had the most sales at 648.\""
+  },
+  {
+   "task": "calc-table",
+   "passed": false,
+   "seconds": 688.8,
+   "calls": 5,
+   "tokens_in": 14283,
+   "tokens_out": 235,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "kate",
+   "passed": true,
+   "seconds": 358.5,
+   "calls": 4,
+   "tokens_in": 8587,
+   "tokens_out": 214,
+   "pictures": 1,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "dolphin-move",
+   "passed": false,
+   "seconds": 520.4,
+   "calls": 10,
+   "tokens_in": 20281,
+   "tokens_out": 461,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "thunar-rename",
+   "passed": false,
+   "seconds": 528.3,
+   "calls": 10,
+   "tokens_in": 24768,
+   "tokens_out": 639,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "libreoffice-calc",
+   "passed": false,
+   "seconds": 1162.3,
+   "calls": 10,
+   "tokens_in": 30230,
+   "tokens_out": 267,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "calc-table",
+   "passed": false,
+   "seconds": 519.0,
+   "calls": 5,
+   "tokens_in": 13849,
+   "tokens_out": 203,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "calc-table",
+   "passed": true,
+   "seconds": 478.3,
+   "calls": 4,
+   "tokens_in": 10748,
+   "tokens_out": 212,
+   "pictures": 0,
+   "found": [
+    [
+     "3",
+     "12",
+     "40",
+     "55"
+    ],
+    [
+     "Item",
+     "Price",
+     "Pen",
+     "3",
+     "Book",
+     "12",
+     "Bag",
+     "40",
+     "Total",
+     "55"
+    ],
+    [
+     "of:=SUM([.B2:.B4])"
+    ]
+   ]
+  }
+ ]
 }

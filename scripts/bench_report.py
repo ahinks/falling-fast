@@ -807,12 +807,15 @@ def local_misses(apps: dict) -> list[str]:
         "one answer was made up. Use it for simple things, and name a stronger model to take over.",
     ]
     if retries:
-        passed = sum(r["passed"] for r in retries)
+        tries = Counter(r["task"] for r in retries)
+        won = {r["task"] for r in retries if r["passed"]}
+        again = [f"`{t}` took {n} tries, with a fix in between" for t, n in tries.items() if n > 1]
         lines += [
             "",
-            f"The second run showed more faults of ours, and those are fixed too. {len(retries)} of its misses, the "
-            f"ones that these fixes are about, were then tried once more: {passed} passed. That is not a score: they "
-            "were picked because they had failed, and we had seen how.",
+            f"The second run showed more faults of ours, and those are fixed too. {len(tries)} of its misses were then "
+            f"tried again: {len(won)} passed{' (' + ', '.join(again) + ')' if again else ''}. That is not a score: they "
+            "were picked because they had failed, and we had seen how. The other misses look like the model losing its "
+            "way: it did the same steps again until its 10 turns were over, or said that a list was set when it was not.",
         ]
     return lines
 

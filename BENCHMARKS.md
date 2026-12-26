@@ -20,6 +20,8 @@ The one website task that Haiku missed inside Falling Fast is a shop login. Fall
 
 **The local model in apps: 10 of 20, and our fixes did not raise that.** After its first run (11 of 20) we mended what had stood in its way and ran all 20 again. 2 tasks went from a miss to a pass and 3 the other way. One of those was probably our doing: a new line about open dialogs made it close the Save box that it had opened itself. The misses are often said to be done, and one answer was made up. Use it for simple things, and name a stronger model to take over.
 
+The second run showed more faults of ours, and those are fixed too. 8 of its misses were then tried again: 4 passed (`calc-table` took 3 tries, with a fix in between). That is not a score: they were picked because they had failed, and we had seen how. The other misses look like the model losing its way: it did the same steps again until its 10 turns were over, or said that a list was set when it was not.
+
 **One long job in three lengths** (26 December 2026): an order desk on a website. For each order: read the customer's message, book it, take the second choice if the first is sold out, close it with a code.
 
 | Orders | Haiku inside Falling Fast | Haiku alone | Opus alone | Opus directs, Haiku works in Falling Fast |
