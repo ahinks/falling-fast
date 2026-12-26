@@ -191,6 +191,12 @@ Item {
     }
 
     SignalSpy {
+        id: storeAsked
+        target: window
+        signalName: "browserStoreRequested"
+    }
+
+    SignalSpy {
         id: checkAsked
         target: window
         signalName: "setupCheckRequested"
@@ -711,6 +717,38 @@ Item {
             const before = copied.count;
             child("copyPage-Edge").clicked();
             compare(copied.signalArguments[before][0], "page:Edge");
+        }
+
+        function test_a_browser_with_a_store_page_gets_one_button() {
+            const step = (name, store) => ({
+                        browser: name,
+                        page: "about:x",
+                        press: "press it",
+                        pick: "/data",
+                        open: "file:///data",
+                        installed: true,
+                        store: store
+                    });
+            const view = root.sample();
+            view.browser = {
+                working: false,
+                error: "",
+                steps: [step("Edge", "https://store.example/edge"), step("Firefox", "")]
+            };
+            show(view);
+            const edge = findChild(window, "browserStep-Edge");
+            const firefox = findChild(window, "browserStep-Firefox");
+            verify(!findChild(edge, "browserHow").visible);
+            verify(!findChild(edge, "copyPage-Edge").visible);
+            verify(findChild(firefox, "browserHow").visible);
+            verify(!findChild(firefox, "addTo-Firefox").visible);
+            verify(child("browserUpdate").text.indexOf("Firefox forgets") === 0);
+            compare(child("addTo-Edge").label, "Add to Edge");
+            child("addTo-Edge").clicked();
+            compare(storeAsked.signalArguments[0][0], "Edge");
+            view.browser.steps = [step("Edge", "https://store.example/edge")];
+            show(view);
+            verify(!child("browserUpdate").visible, "a store updates it by itself");
         }
 
         function test_only_installed_browsers_show_and_it_says_when_one_connects() {

@@ -89,6 +89,8 @@ HAND_OVER_S = 20  # for the browser to open a tab and show it
 NOT_TAKEN = {
     "off": "the user has not let other AIs use their browser. They can turn on 'Let other AIs hand it tasks' in the "
     "Falling Fast side panel. Ask them; do not look for another way in",
+    "agree": "the user has not agreed yet that what the browser shows goes to the AI model. They can press Agree in the "
+    "Falling Fast side panel. Ask them; do not look for another way in",
     "busy": "all its helpers in the browser are busy: wait for one of your tasks to end",
     "failed": "the browser could not open a tab for this task",
 }
@@ -104,6 +106,7 @@ NO_BROWSER = (
 )
 NOT_TAKEN_FROM_YOU = {
     "off": "Your browser does not take tasks from the tray. Turn that on in its Falling Fast panel, under Tray and other AIs.",
+    "agree": "One thing first: open the Falling Fast panel in your browser, read what goes to the AI model and press Agree.",
     "busy": "All three helpers in your browser are working. Wait for one to finish, or stop one.",
     "failed": "Your browser could not open a tab for this.",
 }

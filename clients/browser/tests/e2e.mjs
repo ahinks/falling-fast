@@ -132,6 +132,20 @@ const logged = () => {
   }
   return [...lines];
 };
+// Before you agree nothing is read and nothing starts, whatever asks.
+await until("ready to agree", () => panel.evaluate(() => document.querySelector("#go").textContent === "Agree and start" && !document.querySelector("#go").disabled && !document.querySelector("#agree").hidden));
+if (process.env.SHOTS) await panel.screenshot({ path: join(process.env.SHOTS, "agree.png") });
+await panel.evaluate(async () => {
+  const port = chrome.runtime.connect({ name: "panel" }); // past the buttons
+  const tab = (await chrome.tabs.query({})).find((t) => t.url.startsWith("http://127.0.0.1"));
+  port.postMessage({ do: "use", tab: tab.id });
+  port.postMessage({ do: "ask", text: "too early" });
+  await new Promise((r) => setTimeout(r, 400));
+  port.disconnect();
+});
+assert.deepEqual(await panel.evaluate(() => [document.querySelectorAll("#tabs li").length, document.querySelectorAll("#log p").length]), [0, 0]);
+await panel.evaluate(() => document.querySelector("#agreed").click());
+await until("agreed", () => worker.evaluate(async () => (await chrome.storage.local.get("agreed")).agreed === true));
 async function start(turns, text = "do it") {
   writeFileSync(scriptFile, turns.join("\n---\n") + "\n");
   replies.splice(0, Infinity, ...turns);

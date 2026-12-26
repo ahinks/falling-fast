@@ -6,8 +6,9 @@ and decides nothing: `{"t": text}` and `{"b": base64}` from the extension go
 to the brain as text and binary frames, and the other way round. A text too
 long for one message to the browser goes as {"part": ...} pieces first. When no brain
 runs it tells the extension `{"state": "offline"}` and waits for one, which costs
-less than starting this program again and again. It ends when either side does. Only the extension ids in install.EXTENSIONS are let in: the browser
-checks that too, this is the second lock.
+less than starting this program again and again. It ends when either side does. Only our
+own extension ids are let in (install.origins): the browser checks that too,
+this is the second lock.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import threading
 from ..mcp import Bridge
 from ..server import socket_path
 from .channel import BROWSER_OP, MAX_FRAME, pack, read
-from .install import EXTENSIONS
+from .install import FIREFOX_ID, origins
 
 LENGTH = struct.Struct("@I")
 # A browser takes at most 1 MB from a bridge in one message, and drops it past that.
@@ -36,7 +37,8 @@ MAX_MESSAGE = MAX_FRAME * 4 // 3 + 1024  # one binary frame as base64
 
 def allowed(args: list[str]) -> bool:
     """Chrome and Edge name the caller's origin, Firefox its extension id."""
-    return any(a in EXTENSIONS for a in args)
+    ours = (*origins(), FIREFOX_ID)
+    return any(a in ours for a in args)
 
 
 def read_message(stream) -> dict | None:

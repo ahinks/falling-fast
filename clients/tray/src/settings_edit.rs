@@ -115,6 +115,8 @@ pub struct SettingsController {
     timings: Timings,
     choice: Option<Choice>,
     browser: BrowserSetup,
+    /// Why the last store button did not open its page.
+    browser_trouble: String,
     setup: SetupCheck,
 }
 
@@ -137,6 +139,7 @@ impl SettingsController {
             timings: Timings::default(),
             choice: None,
             browser: BrowserSetup::default(),
+            browser_trouble: String::new(),
             setup: SetupCheck::default(),
         }
     }
@@ -232,7 +235,7 @@ impl SettingsController {
                 "hermes_link": mcp_server::hermes_link(&self.fallingfast),
                 "skill": skill::state(skill::claude_folder().as_deref()),
             },
-            "browser": self.browser.view(self.setup.browsers()),
+            "browser": self.browser.view(self.setup.browsers(), &self.browser_trouble),
             "setup": self.setup_view(s),
             "hidden_apps": s.hidden_apps,
             "speak_replies": s.speak_replies,
@@ -650,7 +653,18 @@ impl SettingsController {
             return None;
         }
         self.browser = BrowserSetup::Working;
+        self.browser_trouble.clear();
         Some(self.fallingfast.clone())
+    }
+
+    /// The same command, for a store button.
+    pub fn brain_command(&self) -> Vec<String> {
+        self.fallingfast.clone()
+    }
+
+    /// A store button worked (nothing to say) or did not.
+    pub fn store_opened(&mut self, trouble: String) {
+        self.browser_trouble = trouble;
     }
 
     pub fn browser_done(&mut self, result: Result<Vec<browser_setup::Step>, String>) {

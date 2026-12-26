@@ -1073,7 +1073,7 @@ class Session:
                 await self.change_schedule(d)
             case "handover.reply":
                 key, why = d.get("request_id"), d.get("reason")
-                if not self.browser or not isinstance(key, str) or why not in (None, "off", "busy", "failed"):
+                if not self.browser or not isinstance(key, str) or why not in (None, "off", "agree", "busy", "failed"):
                     raise ValueError("invalid handover.reply")
                 self.on_hand_over(self, key, why)
             case "memory.set":

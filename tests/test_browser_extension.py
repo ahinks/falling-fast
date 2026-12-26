@@ -5,17 +5,21 @@ import asyncio
 import base64
 import hashlib
 import io
+import importlib.util
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
+import zipfile
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from fallingfast.browser import channel, host, install
+from fallingfast.browser import channel, host, install, stores
 from fallingfast.brain.prompt import build_context, system_prompt
 from fallingfast.types import Frame
 from fallingfast.elements import MAX_PAGE_TEXT, parse_page, parse_table
@@ -106,7 +110,7 @@ def test_install_writes_only_for_browsers_in_use_and_remove_undoes_it(tmp_path, 
     assert os.access(program, os.X_OK) and program.stat().st_mode & 0o077 == 0
     # The real program, started as a browser starts it, with no brain running.
     env = {**os.environ, "FALLINGFAST_PORT": "1"}
-    run = subprocess.run([program, install.EXTENSIONS[0]], input=b"", capture_output=True, env=env, timeout=30)
+    run = subprocess.run([program, install.origins()[0]], input=b"", capture_output=True, env=env, timeout=30)
     assert host.read_message(io.BytesIO(run.stdout)) == {"state": "offline"}
     assert install.remove() == ["Chrome", "Firefox"]
     assert not program.exists() and not list(tmp_path.rglob("*.fallingfast.json"))
@@ -153,6 +157,102 @@ def test_windows_says_which_browsers_are_installed(tmp_path, monkeypatch, capsys
     assert install.installed() == []
     install.main("install")
     assert "ready for Chrome, Edge, Chromium, Firefox." in capsys.readouterr().out
+
+
+STORE = stores.Store(link="https://store.example/edge", id="a" * 32)
+
+
+@pytest.fixture
+def edge_store(monkeypatch):
+    monkeypatch.setitem(stores.STORES, "Edge", STORE)
+
+
+def test_what_is_written_down_about_the_stores_is_complete():
+    assert set(stores.STORES) == {"Chrome", "Edge", "Firefox"}
+    for name, store in stores.STORES.items():
+        assert not store.link or store.link.startswith("https://"), name
+        assert not store.id or (name != "Firefox" and re.fullmatch("[a-p]{32}", store.id)), name
+        # A store's extension could not reach the bridge without its id here.
+        assert bool(store.link) == bool(store.id) or name == "Firefox", name
+        assert not store.registry or (store.id and name in stores.UPDATE_URL), name
+
+
+def test_the_bridge_lets_the_stores_own_id_in(edge_store):
+    theirs = f"chrome-extension://{'a' * 32}/"
+    assert host.allowed([theirs]) and host.allowed([install.origins()[0]])
+    assert not host.allowed([f"chrome-extension://{'b' * 32}/"])
+    for browser in install.BROWSERS[:3]:
+        assert install.manifest(browser, Path("x"))["allowed_origins"] == install.origins()
+    assert install.manifest(install.BROWSERS[3], Path("x"))["allowed_extensions"] == [install.FIREFOX_ID]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux profile folders")
+def test_with_a_store_page_there_is_one_command_and_it_opens_in_that_browser(tmp_path, monkeypatch, capsys, edge_store):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    for profile in (".config/microsoft-edge", ".config/google-chrome"):
+        (tmp_path / profile).mkdir(parents=True)
+    assert install.main("install", as_json=True) == 0
+    chrome, edge = json.loads(capsys.readouterr().out)
+    assert (chrome["store"], edge["store"]) == ("", STORE.link)
+    install.main("install")
+    said = capsys.readouterr().out
+    assert "Edge: fallingfast browser add Edge" in said and "edge://extensions" not in said
+    assert "chrome://extensions" in said and "press Reload" in said
+
+    opened = []
+    monkeypatch.setattr(install.subprocess, "Popen", lambda argv, **kw: opened.append(argv))
+    monkeypatch.setattr(install.shutil, "which", lambda name: f"/bin/{name}" if name == "microsoft-edge" else None)
+    assert install.main("add", name="edge") == 0
+    assert opened == [["/bin/microsoft-edge", STORE.link]]
+    assert install.main("add", name="Chrome") == 1  # no page yet
+    assert install.main("add", name="Netscape") == 1
+    monkeypatch.setattr(install.shutil, "which", lambda name: None)
+    assert install.main("add", name="Edge") == 1
+    assert STORE.link in capsys.readouterr().err  # so that they can open it themselves
+    assert len(opened) == 1
+
+
+def test_the_registry_offers_it_only_after_the_button_and_only_when_turned_on(monkeypatch):
+    keys, opened = {}, []
+
+    class Key:
+        def __init__(self, path):
+            self.path = path
+
+        def __enter__(self):
+            return self.path
+
+        def __exit__(self, *exc):
+            pass
+
+    def delete(root, path):
+        if path not in keys:
+            raise FileNotFoundError(path)
+        del keys[path]
+
+    registry = SimpleNamespace(
+        HKEY_CURRENT_USER="user",
+        HKEY_LOCAL_MACHINE="machine",
+        REG_SZ=1,
+        CreateKey=lambda root, path: Key(path),
+        SetValueEx=lambda key, name, _, kind, value: keys.update({key: (name, value)}),
+        DeleteKey=delete,
+        QueryValue=lambda root, path: '"C:\\Edge\\msedge.exe"' if root == "machine" and "msedge.exe" in path else "",
+    )
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    monkeypatch.setattr(install, "sys", SimpleNamespace(platform="win32", executable=sys.executable))
+    monkeypatch.setattr(install.subprocess, "Popen", lambda argv, **kw: opened.append(argv))
+    monkeypatch.setitem(stores.STORES, "Edge", STORE)
+    assert install.add("Edge") == "" and not keys
+    monkeypatch.setitem(stores.STORES, "Edge", replace(STORE, registry=True))
+    assert install.add("Edge") == ""
+    assert keys == {rf"Software\Microsoft\Edge\Extensions\{'a' * 32}": ("update_url", stores.UPDATE_URL["Edge"])}
+    assert opened == [["C:\\Edge\\msedge.exe", STORE.link]] * 2
+    install._forget_offer(install.BROWSERS[1])
+    assert not keys
+    install._forget_offer(install.BROWSERS[1])  # nothing left to take away
 
 
 def test_the_bridge_waits_for_a_brain_and_ends_with_the_browser(monkeypatch):
@@ -272,3 +372,24 @@ def test_install_finds_a_new_firefox_and_lays_out_the_extension(tmp_path, monkey
     assert firefox["pick"] == str(folders[1]) and firefox["open"] == folders[1].parent.as_uri()
     assert install.main("remove") == 0
     assert not folders[0].exists()
+
+
+def test_the_store_files_hold_the_extension_as_the_stores_take_it(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("pack_extension", root / "clients/browser/build.py")
+    pack = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pack)
+
+    def manifests(*args):
+        made = pack.build(tmp_path, *args)
+        return [json.loads(zipfile.ZipFile(z).read("manifest.json")) for z in made]
+
+    chrome, firefox = manifests()
+    ours = json.loads((tmp_path / "chrome/manifest.json").read_text(encoding="utf-8"))
+    # The folder loaded by hand keeps its fixed id; the store refuses the field.
+    assert "key" in ours and chrome == {k: v for k, v in ours.items() if k != "key"}
+    assert firefox == json.loads((tmp_path / "firefox/manifest.json").read_text(encoding="utf-8"))
+    _, handed_out = manifests("https://example.com/updates.json", "7")
+    assert handed_out["version"] == firefox["version"] + ".7"
+    assert handed_out["browser_specific_settings"]["gecko"]["update_url"] == "https://example.com/updates.json"
+    assert "update_url" not in json.dumps(firefox)

@@ -11,16 +11,24 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+from .stores import STORES, UPDATE_URL, Store
 
 HOST_NAME = "io.github.ahinks.fallingfast"
 # The ids the bridge talks to. The Chrome id follows from the public `key` in
 # extension/manifest.json (tests check that they match).
 CHROME_ID = "kmcmjoodjnkidbpgdehpelapdgfkgmff"
 FIREFOX_ID = "{c0b88fe3-0dc1-4ce8-81df-15c9c6d3f976}"
-EXTENSIONS = (f"chrome-extension://{CHROME_ID}/", FIREFOX_ID)
+
+
+def origins() -> list[str]:
+    """What Chrome and Edge call our extension: loaded by hand first, then from a store."""
+    ids = [CHROME_ID, *(s.id for name, s in STORES.items() if s.id and name != "Firefox")]
+    return [f"chrome-extension://{i}/" for i in dict.fromkeys(ids)]
 
 
 @dataclass(frozen=True)
@@ -29,14 +37,41 @@ class Browser:
     linux: str  # its profile folder, under the home folder
     windows: str  # its registry key, under HKEY_CURRENT_USER
     menu: str  # how its entry in Windows' list of browsers starts
+    exe: str  # its program on Windows
+    commands: tuple[str, ...]  # its program on Linux
     firefox: bool = False
+
+    @property
+    def store(self) -> Store:
+        return STORES["Chrome" if self.name == "Chromium" else self.name]
 
 
 BROWSERS = (
-    Browser("Chrome", ".config/google-chrome", r"Software\Google\Chrome", "Google Chrome"),
-    Browser("Edge", ".config/microsoft-edge", r"Software\Microsoft\Edge", "Microsoft Edge"),
-    Browser("Chromium", ".config/chromium", r"Software\Chromium", "Chromium"),
-    Browser("Firefox", ".mozilla", r"Software\Mozilla", "Firefox", firefox=True),
+    Browser(
+        "Chrome",
+        ".config/google-chrome",
+        r"Software\Google\Chrome",
+        "Google Chrome",
+        "chrome.exe",
+        ("google-chrome-stable", "google-chrome"),
+    ),
+    Browser(
+        "Edge",
+        ".config/microsoft-edge",
+        r"Software\Microsoft\Edge",
+        "Microsoft Edge",
+        "msedge.exe",
+        ("microsoft-edge-stable", "microsoft-edge"),
+    ),
+    Browser(
+        "Chromium",
+        ".config/chromium",
+        r"Software\Chromium",
+        "Chromium",
+        "chromium.exe",
+        ("chromium", "chromium-browser"),
+    ),
+    Browser("Firefox", ".mozilla", r"Software\Mozilla", "Firefox", "firefox.exe", ("firefox",), firefox=True),
 )
 
 
@@ -107,7 +142,7 @@ def launcher() -> tuple[str, str]:
 
 
 def manifest(browser: Browser, program: Path) -> dict:
-    who = {"allowed_extensions": [FIREFOX_ID]} if browser.firefox else {"allowed_origins": [EXTENSIONS[0]]}
+    who = {"allowed_extensions": [FIREFOX_ID]} if browser.firefox else {"allowed_origins": origins()}
     return {
         "name": HOST_NAME,
         "description": "Connects the Falling Fast extension to Falling Fast on this computer",
@@ -164,6 +199,7 @@ def remove() -> list[str]:
         if sys.platform == "win32":
             import winreg
 
+            _forget_offer(b)
             try:
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _registry_key(b))
             except FileNotFoundError:
@@ -180,8 +216,71 @@ def remove() -> list[str]:
     return done
 
 
+def _offer_key(browser: Browser) -> str:
+    return rf"{browser.windows}\Extensions\{browser.store.id}"
+
+
+def _offer(browser: Browser) -> None:
+    """Name the store's extension in the registry (Windows). The browser gets it
+    from its store and keeps it off until the person says yes there."""
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _offer_key(browser)) as key:
+        winreg.SetValueEx(key, "update_url", 0, winreg.REG_SZ, UPDATE_URL[browser.name])
+
+
+def _forget_offer(browser: Browser) -> None:
+    import winreg
+
+    if browser.name in UPDATE_URL and browser.store.id:
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _offer_key(browser))
+        except FileNotFoundError:
+            pass  # never offered that way
+
+
+def _program(browser: Browser) -> str | None:
+    """The browser itself: its store's page has to open there, not in the usual one."""
+    if sys.platform != "win32":
+        return next(filter(None, map(shutil.which, browser.commands)), None)
+    import winreg
+
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            path = rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{browser.exe}"
+            found = winreg.QueryValue(root, path).strip('"')
+        except OSError:
+            continue  # not listed there
+        if found:
+            return found
+    return None
+
+
+def add(name: str) -> str:
+    """The person pressed "Add to <browser>": open its store's page there. The
+    browser asks them before it adds anything. Returns what went wrong, or ""."""
+    browser = next((b for b in BROWSERS if b.name.lower() == name.lower()), None)
+    if browser is None:
+        return f"Falling Fast does not know the browser {name}."
+    link = browser.store.link
+    if not link:
+        return f"The extension is not in the store for {browser.name} yet. Run: fallingfast browser install"
+    if sys.platform == "win32" and browser.store.registry and browser.name in UPDATE_URL:
+        _offer(browser)
+    program = _program(browser)
+    try:
+        if not program:
+            raise OSError
+        quiet = subprocess.DEVNULL
+        subprocess.Popen([program, link], stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+    except OSError:
+        return f"{browser.name} did not open. Open this page in it: {link}"
+    return ""
+
+
 def steps(names: list[str]) -> list[dict]:
-    """The step only the person can do in each browser, with the folder it needs."""
+    """The step only the person can do in each browser, with the folder it needs.
+    `store`: the page that adds it in one click, once the extension is there."""
     made, found = unpack(folder() / "extension"), installed()
     out = []
     for b in BROWSERS:
@@ -196,21 +295,28 @@ def steps(names: list[str]) -> list[dict]:
         # `open`: the folder to look at, for a file manager.
         shown = (pick.parent if pick.is_file() else pick).as_uri()
         step = {"browser": b.name, "page": page, "press": press, "pick": str(pick), "open": shown}
-        out.append({**step, "installed": b.name in found})
+        out.append({**step, "installed": b.name in found, "store": b.store.link})
     return out
 
 
 def how_to_add(names: list[str]) -> list[str]:
     lines = []
     for s in steps(names):
+        if s["store"]:
+            lines.append(f"  {s['browser']}: fallingfast browser add {s['browser']}")
+            continue
         lines += [f"  {s['browser']}: open {s['page']}, {s['press']} and pick", f"    {s['pick']}"]
     return lines
 
 
-def main(action: str, as_json: bool = False) -> int:
+def main(action: str, as_json: bool = False, name: str = "") -> int:
     if sys.platform not in ("win32", "linux"):
         print("the browser extension works on Linux and Windows", file=sys.stderr)
         return 1
+    if action == "add":
+        if trouble := add(name):
+            print(trouble, file=sys.stderr)
+        return 1 if trouble else 0
     names = install() if action == "install" else remove()
     if action == "remove":
         print(f"removed from {', '.join(names)}" if names else "nothing to remove")
@@ -224,5 +330,6 @@ def main(action: str, as_json: bool = False) -> int:
     names = [n for n in names if n in installed()] or names
     print(f"ready for {', '.join(names)}. Now add the extension, once in each browser you want:")
     print("\n".join(how_to_add(names)))
-    print("After an update of Falling Fast: run this again, then press Reload on that page.")
+    if any(not b.store.link for b in BROWSERS if b.name in names):
+        print("After an update of Falling Fast: run this again, then press Reload on that page.")
     return 0

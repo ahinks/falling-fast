@@ -386,6 +386,7 @@ Window {
                 onSkillRequested: backend.addSkill()
                 onBrowserSetupRequested: backend.browserSetup()
                 onBrowserLookRequested: backend.lookForBrowser()
+                onBrowserStoreRequested: name => backend.addToBrowser(name)
                 onSetupCheckRequested: backend.checkSetup()
                 onCloseRequested: settingsWindow.hide()
                 onMoveRequested: settingsWindow.startSystemMove()

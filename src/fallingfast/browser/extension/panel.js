@@ -8,7 +8,7 @@ let state = null, mineOpen = false;
 const draw = (list, of, make) => { const key = JSON.stringify(of); if (list.dataset.key !== key) { list.dataset.key = key; list.replaceChildren(...make()); } };
 
 const HELP = {
-  missing: () => [el("h2", { textContent: "One step to connect" }), el("p", { textContent: "Run this once in a terminal, then try again:" }), el("code", { textContent: "fallingfast browser install" }), retry()],
+  missing: () => [el("h2", { textContent: "One step to connect" }), el("p", { textContent: "In Falling Fast, open Settings, find Browser and press Set up. Then try again here." }), el("p", {}, el("a", { textContent: "I do not have Falling Fast yet", href: "https://github.com/ahinks/falling-fast#install", target: "_blank", rel: "noreferrer" })), retry()],
   offline: () => [el("h2", { textContent: "Falling Fast is not running" }), el("p", { textContent: "Open Falling Fast on this computer and this connects by itself. It uses the model and settings you chose there." })],
 };
 const retry = () => el("button", { textContent: "Try again", onclick: () => tell("retry") });
@@ -55,6 +55,8 @@ port.onMessage.addListener((s) => {
     log.replaceChildren(...s.log.map((l) => el("p", { className: l.kind, textContent: l.text })));
     down();
   }
+  $("#agree").hidden = s.agreed;
+  for (const q of ["#mine", "#this"]) $(q).hidden = !s.agreed;
   $("#ask").hidden = !s.ask;
   if (s.ask && (other || was?.ask?.id !== s.ask.id)) {
     $("#ask p").textContent = s.ask.text;
@@ -133,6 +135,7 @@ for (const what of ["onUpdated", "onRemoved", "onCreated"]) chrome.tabs[what].ad
 // While it works the button stops it, or with words in the box adds them to the task.
 function button() {
   $("#go").textContent = !state?.busy ? "Start" : $("#text").value.trim() ? "Add" : "Stop";
+  if (state && !state.agreed) $("#go").textContent = "Agree and start";
   $("#go").disabled = state?.link !== "ready";
   $("#text").placeholder = state?.busy ? "Change or add something" : idle;
 }
@@ -142,6 +145,7 @@ $("#composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("#text").value.trim();
   if (!text) return state?.busy && tell("stop");
+  if (!state?.agreed) tell("agree"); // the button says so
   tell("ask", { text });
   $("#text").value = "";
   button();
@@ -153,6 +157,7 @@ $("#this").onclick = async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab) tell("use", { tab: tab.id });
 };
+$("#agreed").onclick = () => tell("agree");
 $("#yes").onclick = () => tell("answer", { id: state.ask.id, yes: true });
 $("#no").onclick = () => tell("answer", { id: state.ask.id, yes: false });
 $("#keepYes").onclick = () => tell("keep", { yes: true });

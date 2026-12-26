@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Falling Fast",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Falling Fast works in browser tabs of its own while you keep working in yours.",
   "browser_specific_settings": {
     "gecko": {

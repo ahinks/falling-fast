@@ -9,8 +9,8 @@ ColumnLayout {
     id: browser
 
     property Theme theme: Theme {}
-    // {working, steps: [{browser, page, press, pick, open, installed}], error,
-    // connected} from the settings view.
+    // {working, steps: [{browser, page, press, pick, open, installed, store}],
+    // error, connected} from the settings view.
     property var setup: ({})
     // The browsers not found on this computer show too.
     property bool others: false
@@ -18,12 +18,15 @@ ColumnLayout {
     readonly property var found: all.filter(s => s.installed ?? true)
     readonly property var steps: others || found.length === 0 ? all : found
     readonly property int connected: setup.connected || 0
+    // Those with no store page yet: the user adds the extension by hand.
+    readonly property var byHand: steps.filter(s => !s.store)
 
     signal setupRequested
     // Is a browser connected by now?
     signal lookRequested
     signal copyRequested(string kind)
     signal linkRequested(string url)
+    signal storeRequested(string name)
 
     spacing: 10
 
@@ -92,14 +95,24 @@ ColumnLayout {
                 font.weight: Font.Medium
             }
 
+            GlassButton {
+                objectName: "addTo-" + step.modelData.browser
+                visible: (step.modelData.store || "") !== ""
+                theme: browser.theme
+                label: "Add to " + step.modelData.browser
+                onClicked: browser.storeRequested(step.modelData.browser)
+            }
+
             Words {
                 objectName: "browserHow"
+                visible: !step.modelData.store
                 textFormat: Text.PlainText
                 text: "1. Copy the page address, paste it into " + step.modelData.browser + " and open it.\n2. There, " + step.modelData.press + ".\n3. Pick this: " + step.modelData.pick
                 wrapMode: Text.Wrap
             }
 
             Flow {
+                visible: !step.modelData.store
                 Layout.fillWidth: true
                 spacing: 8
 
@@ -135,7 +148,7 @@ ColumnLayout {
 
     Words {
         objectName: "browserUpdate"
-        visible: browser.steps.length > 0
-        text: "Firefox forgets the extension when it closes. After an update of Falling Fast, press Set up again, then Reload on the browser's page."
+        visible: browser.byHand.length > 0
+        text: (browser.byHand.some(s => s.browser === "Firefox") || browser.byHand.length === browser.steps.length ? "Firefox forgets the extension when it closes. " : "") + "After an update of Falling Fast, press Set up again, then Reload on the browser's page."
     }
 }

@@ -4,6 +4,7 @@ reports the wrong version (fallingfast --version, the MSI)."""
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -31,6 +32,12 @@ def test_the_client_crates_and_their_lock_entries_carry_it():
     }
     assert ours, "no workspace crates in Cargo.lock"
     assert {name: VERSION for name in ours} == ours
+
+
+def test_the_browser_extension_carries_it():
+    folder = ROOT / "src" / "fallingfast" / "browser" / "extension"
+    for name in ("manifest.json", "manifest.firefox.json"):
+        assert json.loads((folder / name).read_text(encoding="utf-8"))["version"] == VERSION
 
 
 def test_the_msi_build_defaults_to_it():

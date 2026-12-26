@@ -33,6 +33,7 @@ Item {
     signal skillRequested
     signal browserSetupRequested
     signal browserLookRequested
+    signal browserStoreRequested(string name)
     signal setupCheckRequested
     // What it learned: `what` is "on", "auto", "name" or "remove"; `id` is
     // empty for all of it.
@@ -568,6 +569,7 @@ Item {
                 setup: settings.view.browser || ({})
                 onSetupRequested: settings.browserSetupRequested()
                 onLookRequested: settings.browserLookRequested()
+                onStoreRequested: name => settings.browserStoreRequested(name)
                 onCopyRequested: kind => settings.copyRequested(kind)
                 onLinkRequested: url => settings.linkRequested(url)
             }

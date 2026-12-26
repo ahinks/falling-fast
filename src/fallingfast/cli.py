@@ -1678,7 +1678,8 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
     browser = sub.add_parser("browser", help="connect the browser extension: install or remove its bridge")
-    browser.add_argument("action", choices=["install", "remove"])
+    browser.add_argument("action", choices=["install", "remove", "add"], help="add: open its store page in a browser")
+    browser.add_argument("name", nargs="?", default="", help="add: Chrome, Edge, Chromium or Firefox")
     browser.add_argument("--json", action="store_true", help="install: print the steps left as JSON")
     browser.set_defaults(func=cmd_browser)
     # Started by the browser itself, which adds arguments of its own.
@@ -2128,7 +2129,7 @@ def cmd_check(args) -> int:
 def cmd_browser(args) -> int:
     from .browser.install import main as browser
 
-    return browser(args.action, args.json)
+    return browser(args.action, args.json, args.name)
 
 
 def cmd_browser_host(args) -> int:

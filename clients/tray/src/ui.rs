@@ -2313,6 +2313,10 @@ pub mod qobject {
         #[qinvokable]
         fn browser_setup(self: Pin<&mut AssistantsModel>);
 
+        /// "Add to Edge": opens the extension's store page in that browser.
+        #[qinvokable]
+        fn add_to_browser(self: Pin<&mut AssistantsModel>, browser: &QString);
+
         /// The steps are open: is a browser connected by now?
         #[qinvokable]
         fn look_for_browser(self: Pin<&mut AssistantsModel>);
@@ -3299,6 +3303,19 @@ impl qobject::AssistantsModel {
             let result = browser_setup::run(&command);
             let _ = qt.queue(move |mut model| {
                 model.as_mut().rust_mut().controller.browser_done(result);
+                model.publish_settings();
+            });
+        });
+    }
+
+    fn add_to_browser(self: Pin<&mut Self>, browser: &QString) {
+        let command = self.controller.brain_command();
+        let browser = browser.to_string();
+        let qt = self.qt_thread();
+        thread::spawn(move || {
+            let trouble = browser_setup::add(&command, &browser).err().unwrap_or_default();
+            let _ = qt.queue(move |mut model| {
+                model.as_mut().rust_mut().controller.store_opened(trouble);
                 model.publish_settings();
             });
         });

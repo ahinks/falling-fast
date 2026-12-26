@@ -16,7 +16,8 @@ const now = () => performance.now() / 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const web = (url) => /^https?:/i.test(url || "");
 
-const settings = { follow: false, blocked: [], guests: false, tray: true }; // guests: other AIs may hand it tasks; tray: you may, from the tray
+const settings = { follow: false, blocked: [], guests: false, tray: true, agreed: FIREFOX }; // guests: other AIs may hand it tasks; tray: you may, from the tray
+// agreed: that what it reads goes to the model. Nothing is read before. Firefox asks this itself when it adds the extension.
 
 // ------------------------------------------------------------------- shared
 const helpers = [];
@@ -82,7 +83,7 @@ function show() {
   const state = {
     n, link: s.link, label: s.label, model: s.model, busy: busy(), ask: s.ask, offer: s.offer, learned, log: s.log.slice(-60),
     tabs: [...s.tabs].map(([id, t]) => ({ id, ...t, current: id === s.current })),
-    follow: settings.follow, guests: settings.guests, tray: settings.tray, blocked: settings.blocked, preview: s.preview, firefox: FIREFOX,
+    follow: settings.follow, guests: settings.guests, tray: settings.tray, blocked: settings.blocked, agreed: settings.agreed, preview: s.preview, firefox: FIREFOX,
     helpers: helpers.map((h) => ({ n: h.n, title: h.s.title, busy: h.busy(), ask: !!h.s.ask })), more: helpers.length < MOST,
     taken: helpers.filter((h) => h !== chosen).flatMap((h) => [...h.s.tabs.keys()]),
   };
@@ -198,6 +199,7 @@ async function takeOver(asked, { request_id, text, sender, again }) {
   const no = (reason) => asked.send("handover.reply", { request_id, reason });
   const yours = sender === "user", from = yours ? "tray" : "ai";
   if (!(yours ? settings.tray : settings.guests)) return no("off");
+  if (!settings.agreed) return no("agree");
   // A tab you handed over is for your own requests: another AI gets no helper that holds one.
   const free = helpers.filter((h) => !h.busy() && !h.s.promised && (yours || [...h.s.tabs.values()].every((t) => t.mine)));
   const h = (again && free.includes(asked) && asked) || free.find((h) => h.s.guest === from) || free.find((h) => !h.s.log.length && !h.s.tabs.size)
@@ -780,8 +782,12 @@ function helper(n) {
 // ----------------------------------------------------------------- the panel
 // Each message names the helper the panel showed when it was sent (`n`).
 const actions = {
-  ask: (m, h) => h.ask(m.text), stop: (_, h) => h.stop(), closeMine: (_, h) => h.closeMine(),
-  use: (m, h) => h.use(m.tab), release: (m, h) => h.release(m.tab), show: (m) => bring(m.tab),
+  async agree() {
+    settings.agreed = true;
+    await chrome.storage.local.set({ agreed: true });
+  },
+  ask: (m, h) => settings.agreed && h.ask(m.text), stop: (_, h) => h.stop(), closeMine: (_, h) => h.closeMine(),
+  use: (m, h) => settings.agreed && h.use(m.tab), release: (m, h) => h.release(m.tab), show: (m) => bring(m.tab),
   answer(m, { s, send }) { if (s.ask?.id === m.id) { send("confirm.reply", { confirm_id: m.id, approved: m.yes === true }); s.ask = null; } },
   keep(m, { s, send }) { if (s.offer) send("learned.set", { task_id: s.offer.task, keep: m.yes === true }); s.offer = null; },
   learned(m, h) { h.send("learned.set", m.set); },
