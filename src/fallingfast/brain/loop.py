@@ -591,6 +591,8 @@ class Brain:
         self.point_too_slow = False  # it ran out of time in this task
         self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
         self.items = Items()  # what is finished of a long job; a session may hand one on
+        self.seat = None  # its place at a list that several tabs do (split.py)
+        self.share_out = None  # the session's: takes a split.Plan and starts the other tabs
         self.progress = Progress(self)
         # Seconds the answers of the user took so far (server/session.py counts them).
         self.waited_for_user: Callable[[], float] = lambda: 0.0
@@ -1475,6 +1477,19 @@ class Brain:
             self._inspected = self._inspected or self.cfg.guide  # guide: it waited to look again
             await until.wait(self, cmd, timing)
             return
+        if self.seat is not None and (why := self.seat.refuses(cmd, self._page_url())):
+            if not self._refused_turn:
+                self.feedback.append(why)
+                self._log("not_mine", line=cmd.as_written)
+            self._refused_turn = True
+            self._not_run(cmd)
+            self.confirmed.append(f"{cmd.as_written} (refused: another tab's)")
+            if assessment is not None:
+                assessment.cancel()
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "deny"
+            self._finish_timing(timing)
+            return
         if cmd.verb == "item":  # kept here, never sent
             if assessment is not None:
                 assessment.cancel()
@@ -1484,6 +1499,8 @@ class Brain:
                 self.feedback.append(again)
             self.print(f"  {self.items.count()}")
             self._log("item", done=cmd.args["done"], count=len(self.items.seen))
+            if self.seat is not None:
+                self.seat.ran(cmd)
             self._finish_timing(timing)
             return
         if "draw_checked" not in timing.extra and self.refuses_draw(cmd, timing, assessment):
@@ -1985,7 +2002,12 @@ class Brain:
             if was is not None and was == self._for_the_user and self._prev_actions:
                 self.feedback.append(STILL_FOR_THE_USER)
         steps = self.items.repeat
-        view = steps.look(table) if page is not None and self.cfg.repeat_steps and not self.cfg.dry_run else None
+        start = self.seat is not None and not self.seat.leads and turn == 1  # another tab opens the list first
+        view = (
+            steps.look(table)
+            if page is not None and not start and self.cfg.repeat_steps and not self.cfg.dry_run
+            else None
+        )
         told = bool(self.feedback)  # the model has to read something before it goes on
         if told:
             steps.failed()
@@ -2084,6 +2106,9 @@ class Brain:
         )
         messages = [Message("system", prompt), Message("user", context)]
         planner, known = self.provider, None
+        if start:
+            known = [f"open {quote(self.seat.share.list)}"]
+            planner = Known(known)
         if view is not None:
             known = steps.lines(view, self.items.seen) if self.items and not told and not images else None
             if known is not None:
@@ -2750,7 +2775,8 @@ class Brain:
         """The list of a long job, and how to keep one, once a task gets long."""
         if not self.progress.long or (turn < FROM_TURN and not self.items):
             return []
-        return [said for said in (self.items.for_model(), HINT) if said]
+        shared = self.seat.hint() if self.seat is not None else ""
+        return [said for said in (self.items.for_model(), HINT, shared) if said]
 
     def _items_said(self) -> str:
         if not self.items:
@@ -2912,6 +2938,52 @@ class Brain:
         self.progress.after(turn, self._worked(start))
         return turn < self.progress.last_turn
 
+    def _page_url(self) -> str:
+        table = self.elements.latest if self.elements is not None else None
+        return table.page.url if table is not None and table.page is not None else ""
+
+    async def _at_the_list(self) -> bool:
+        """Before a turn of a job that is a list. False: no turn now."""
+        if self.seat is None:
+            plan = self.items.repeat.shares(self.task, self.items.seen) if self.items else None
+            if plan is not None:
+                self._done_early = False
+                self.seat = self.share_out(plan)
+                self.items.repeat.before.seat = self.seat
+                self._log("shared_out", items=len(plan.rest))
+            return True
+        limit, loop = until.TIME_LIMIT.get(), asyncio.get_running_loop()
+        due, began = None if limit is None or limit.expired() else limit.when(), loop.time()
+        if due is not None and self.seat.waits:
+            limit.reschedule(None)  # the other tabs have limits of their own
+        try:
+            said = await self.seat.turn(lambda: self._stopping() or bool(self.added.new))
+        finally:
+            took = loop.time() - began
+            self.until.waited += took
+            if due is not None and not limit.expired():
+                limit.reschedule(due + took)
+        if said.startswith("end"):
+            if not self.seat.leads:
+                return False
+            self._back_alone()
+            said = said.removeprefix("end")
+        if said:
+            self.feedback.append(said)
+        return not (self._stopping() or self.added.new)
+
+    def _back_alone(self) -> None:
+        self.seat = self.items.repeat.before.seat = None
+
+    async def _alone_again(self) -> None:
+        """The other tabs stop now, and this one does the rest."""
+        half = await self.seat.disband() if self.seat.leads else []
+        self._back_alone()
+        if half:
+            self.feedback.append(
+                f"Other tabs stopped while they had {', '.join(half)} open: look before you go on there."
+            )
+
     async def _turns(self, result: RunResult, turn: int, start: float) -> int:
         """Plan and act until `result` says how it ended; returns the last turn's number."""
         self.progress.begin(turn)
@@ -2944,15 +3016,23 @@ class Brain:
                 self._waited_for = self.takeovers
                 self.interrupted.clear()
             if self.added.new:
+                if self.seat is not None:
+                    await self._alone_again()
                 self._read_added()
             if (why := await self._wait_frames()) is not None:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
                 break
+            if (self.seat is not None or self.share_out is not None) and not await self._at_the_list():
+                if self.seat is not None and not self.seat.leads:
+                    result.status, result.summary = "done", self.items.count()
+                    break
+                continue
             turn += 1
             early = self._early_answer = None
             if (
                 self._turn_mutated
+                and self.seat is None
                 # A long job is not over because the page in front looks finished: the model says when.
                 and turn <= self.progress.turns
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
@@ -3090,6 +3170,13 @@ class Brain:
                 result.status, result.summary = "asked", self.said[-1]
                 self._log("asked", turn=turn, said=self.said[-1])
                 break
+            if self._done_summary is not None and self.seat is not None and self.seat.leads:
+                if not self._done_early:
+                    self._done_early = True
+                    self._done_summary = None
+                    self.feedback.append(f"You wrote done, but the list is not finished. {self.seat.hint()}")
+                    continue
+                await self._alone_again()
             if self._done_summary is not None:
                 summary = self._done_summary
                 acted = self._last_mutating_cmd is not None

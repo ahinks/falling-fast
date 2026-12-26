@@ -17,6 +17,7 @@ from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
+from websockets.exceptions import ConnectionClosed
 
 from .. import draw, instant, schedule, spend, undo, veil, verdict, workflows
 from ..open_links import is_web_address
@@ -42,7 +43,7 @@ from ..providers import backup_provider, get_provider
 from ..providers.base import ProviderError
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
-from ..safety import egress
+from ..safety import egress, one_yes
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
 from ..tasks.learned import OWN_DESKTOP, LearnedError, Recorder, Replay, Store, site
@@ -51,7 +52,7 @@ from ..usage import TaskRun, UsageSink
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
-from . import in_browser, routines
+from . import in_browser, routines, tabs
 
 HEADER = struct.Struct(">BdI")
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
@@ -203,6 +204,14 @@ def log(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
+def runs_here(provider, cfg) -> bool:
+    """Is this model on this computer? Three tabs would only wait for each other."""
+    try:
+        return egress.is_local("provider", provider, cfg)
+    except Exception:
+        return True
+
+
 def slow_local_hint(cfg, platform, browser=False) -> str:
     """What helps when a model on this computer timed out (public #1225): it is
     usually slow on a large screenshot. "" for a hosted model."""
@@ -315,6 +324,9 @@ class Session:
     lend = None  # the Hub's: a helper in the user's browser for what they asked in the app
     helper = None  # the browser session that did this app session's last browser task
     follower = None  # the app session whose task this browser session does now
+    part = None  # the Hub's: another helper in the same browser, for a share of the same job
+    part_of = None  # the session whose list this one does a share of
+    tabs = None  # tabs.Tabs: the other tabs of the job that runs here
     scheduler = None  # the Hub's, only for the app that started the brain (scheduler.py)
     closed = False
 
@@ -502,7 +514,7 @@ class Session:
     async def label(self, value):
         if value in ("Paused", "Listening"):
             self.held.clear()
-        if self.follower is not None and value not in ("Paused", "Listening"):
+        if self.follower is not None and self.part_of is None and value not in ("Paused", "Listening"):
             await self.follower.label(value)
         if value != self.status:
             self.status = value
@@ -510,13 +522,21 @@ class Session:
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
+        asks = kind == "confirm.request"
+        one = (self.part_of or self).tabs if asks else None
         try:
-            await self.emit(kind, **data)
-            with self.off_the_clock(timeout) if kind == "confirm.request" else nullcontext():
-                async with asyncio.timeout(timeout):
-                    answer = await future
+            async with one.asking if one is not None else nullcontext():  # tabs of one job ask in turn
+                await self.emit(kind, **data)
+                with self.off_the_clock(timeout) if asks else nullcontext():
+                    async with asyncio.timeout(timeout):
+                        answer = await future
         except TimeoutError:
             answer = None
+        except asyncio.CancelledError:
+            if asks and self.part_of is not None:  # the job goes on without this tab
+                with suppress(ConnectionClosed):
+                    await self.emit("confirm.closed", confirm_id=key)
+            raise
         finally:
             self.pending.pop(key, None)
         if kind == "confirm.request" and (self.follower is not None or answer is None):
@@ -543,6 +563,9 @@ class Session:
         future = self.pending.get(key)
         if future and not future.done():
             future.set_result(value)
+        elif future is None and self.tabs is not None:
+            for tab in self.tabs.parts:
+                tab.resolve(key, value)
 
     def validate_mode(self, mode):
         if mode not in MODES or mode not in self.modes:
@@ -1058,6 +1081,8 @@ class Session:
                     if self.helper is not None and self.helper.follower is self:
                         self.helper.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
+                if self.part_of is not None:  # one Stop ends the whole job
+                    await self.part_of.stop()
                 await self.stop()
                 if self.scheduler is not None and d.get("scope") == "escape":
                     await self.scheduler.stopped(self)
@@ -1513,6 +1538,8 @@ class Session:
             raise
         if rest is not None:
             b.items = rest.items
+        if self.part is not None and self.cfg.share_lists and not runs_here(provider or self.cfg.provider, self.cfg):
+            b.share_out = lambda plan: tabs.begin(self, b, plan, provider, decider, user)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         self.drop_undo()
         if user and self.mode in ("background", "drive"):
@@ -1548,8 +1575,29 @@ class Session:
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
 
+    def start_part(self, lead, title, share, b_lead, provider, decider, user):
+        """Another tab for a share of `lead`'s list (tabs.py)."""
+        self.idle()
+        self.mode = lead.mode
+        b = self.brain(provider, decider, planning=True, from_app=user)
+        seat = b.seat = share.seat()
+        self.part_of = self.follower = lead
+        b.items = items.Items(b_lead.items.seen, b_lead.items.repeat.for_tab())
+        b.items.repeat.before.seat = seat
+        seat.count = lambda: b.items.repeat.count
+        b.usage, b.before_turn = b_lead.usage, self.over_budget
+        b.gate.yeses = one_yes.OneYes(b_lead.gate.yeses.given, b_lead.gate.yeses.booked)
+        b.added.count = b_lead.added.count  # so a yes given after more words counts here too
+        t = self.tasks.add(title, activate=True)
+        self.begin_run(t, instant=False)
+        self.added, self.current = b.added, t.id
+        self.job = asyncio.create_task(self.plan(b, t))
+        return seat
+
     async def add_words(self, text, spoken=None):
         """The user adds to the task that is running: it reads the words before its next step."""
+        if self.part_of is not None:
+            return await self.part_of.add_words(text, spoken)
         if self.stopping or self.job is None or self.job.done() or self.added is None:
             raise CannotAdd("No task is running that could take this. Ask again as a new request.")
         self.added.put(text)
@@ -1755,7 +1803,8 @@ class Session:
                         if outcome != result.status
                         else f"not finished ({result.status})"
                     )
-                self.remember(t, outcome, getattr(b, "task", None))
+                if self.part_of is None:
+                    self.remember(t, outcome, getattr(b, "task", None))
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
             finished = result.status == "done"
@@ -1801,7 +1850,9 @@ class Session:
             await self.task_crashed(t, exc)
         finally:
             self.expire_undo()  # also after Esc: that is when it is wanted most
-            if finished or kept:
+            if self.tabs is not None:
+                await self.tabs.end()
+            if (finished or kept) and self.part_of is None:
                 user = t.id in self.user_tasks
                 self.unfinished = None if finished else items.Unfinished(b.task or t.title, kept, user)
         self.tasks.done(t.id)

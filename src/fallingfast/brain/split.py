@@ -1,0 +1,329 @@
+"""One long list, shared out over tabs of the user's browser.
+
+The first tab does a few items and learns how. Then the rest of the list is
+handed out in blocks, and two more tabs take blocks too. This file is the list
+and its rules, in plain code; server/tabs.py starts and stops the other tabs.
+
+No item is done twice, because code holds the list: a tab opens only items it
+was given, and presses or types only on a page no other tab works on.
+
+It stays in one tab when the job does not look like many separate items: a page
+that every item went through (a cart), an order that matters, a choice to make
+in the list, fewer than `FROM` items left.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections import deque
+from dataclasses import dataclass, field
+from urllib.parse import urldefrag
+
+from ..commands import MUTATING, Command, command_element, element_name, element_role
+
+FROM = 12  # items left: fewer are done before the other tabs have found their way
+BLOCK = 5  # handed out at a time
+MOST = 3  # tabs, as in the browser's own panel
+LEARNED = 3  # items opened the same way
+FAILS = 2  # items a tab could not do, one after the other: it stops, the first tab takes them
+_LAST_NUMBER = re.compile(r"\d+(?=\D*$)")
+_LOOKS = {"open", "scroll", "copy", "find", "el_focus", "el_scroll"}  # change nothing on a page
+# One item may depend on the ones before.
+_TOGETHER = re.compile(
+    r"\b(until|budget|limit|at most|no more than|up to|(first|last) (\d+|two|three|four|five|ten|few)|half|next free|one (by|after) |"
+    r"in (this |that |the |their )?(right |same |given )?(order|sequence)|same (order|cart|basket|form)|cart|basket|"
+    r"bis|höchstens|die ersten|die letzten|reihenfolge|nacheinander|warenkorb|"
+    r"jusqu\w*|au plus|les premiers|dans l.ordre|panier|hasta|como máximo|los primeros|en orden|carrito|"
+    r"fino a|al massimo|i primi|in ordine|carrello|até|no máximo|os primeiros|em ordem|carrinho)\b",
+    re.I,
+)
+
+
+def depends(task: str) -> bool:
+    # "until 5 pm" and "in total" alike: one tab is never wrong, only slower.
+    return bool(_TOGETHER.search(task))
+
+
+def number(text: str) -> str:
+    m = _LAST_NUMBER.search(text)
+    return m[0] if m else ""
+
+
+def page(url: str) -> str:
+    return urldefrag(url)[0]
+
+
+# --------------------------------------------------- how the first tab did it
+
+
+@dataclass
+class Round:
+    """One item: opened from a row of a list, done on pages of its own."""
+
+    list: str  # address of the list
+    label: str
+    row: tuple
+    rows: list[tuple[str, tuple]]  # every row there, in order
+    urls: set[str] = field(default_factory=set)
+    first: str = ""  # the page it opened
+
+
+@dataclass
+class Plan:
+    list: str
+    now: str  # the item that is open
+    rest: list[str]
+    urls: tuple[str, str] | None  # what stands before and after an item's number in its address
+    pages: frozenset[str] = frozenset()  # of the item that is open
+
+
+class Trail:
+    """What `Repeat` saw, item by item."""
+
+    def __init__(self) -> None:
+        self.rounds: list[Round] = []
+        self.now: Round | None = None
+        self.any = False  # an item was finished: what is opened next is one
+
+    def at(self, url: str) -> None:
+        if self.now is not None and page(url) != self.now.list:
+            self.now.first = self.now.first or page(url)
+            self.now.urls.add(page(url))
+
+    def finished(self) -> None:
+        if self.now is not None:
+            self.rounds = [*self.rounds, self.now][-LEARNED:]
+        self.now, self.any = None, True
+
+    def opened(self, view, label: str, row: tuple | None) -> None:
+        if not self.any or (self.now is not None and page(view.url) != self.now.list):
+            return  # a link on the item's own page
+        self.now = Round(page(view.url), label, row, view.rows_like(label)) if row else None
+
+    def lost(self) -> None:
+        """Something else happened: these say nothing about the next ones."""
+        self.rounds, self.now = [], None
+
+    def plan(self, task: str, some: bool, done) -> Plan | None:
+        """How to share out the rest, or None: one tab."""
+        rounds = [*self.rounds[-(LEARNED - 1) :], self.now]
+        if self.now is None or len(rounds) < LEARNED or depends(task):
+            return None
+        if len({r.list for r in rounds}) > 1 or len({len(r.row) for r in rounds}) > 1:
+            return None
+        pages = [r.urls for r in rounds[:-1]]
+        if not all(pages) or len(set.union(*pages)) < sum(map(len, pages)):
+            return None  # nothing of its own, or a page that every item went through
+        same = [len(set(cells)) == 1 for cells in zip(*(r.row for r in rounds), strict=True)]
+        if some and not all(same):
+            return None  # the row says more, and the request may turn on it
+
+        def fits(row: tuple) -> bool:
+            return len(row) == len(same) and all(not s or a == b for s, a, b in zip(same, row, self.now.row))
+
+        for r in rounds:
+            if next((label for label, row in r.rows if fits(row)), None) != r.label:
+                return None  # it picked one further down
+        rest = [label for label, row in self.now.rows if fits(row) and label not in done]
+        if len(set(rest)) < len(rest) or rest[:1] != [self.now.label] or len(rest) <= FROM:
+            return None
+        return Plan(self.now.list, rest[0], rest[1:], _around(rounds[:-1]), frozenset(self.now.urls))
+
+
+def _around(rounds: list[Round]) -> tuple[str, str] | None:
+    found = set()
+    for r in rounds:
+        n = number(r.label)
+        at = [m for m in re.finditer(r"\d+", r.first) if m[0] == n]
+        if not n or len(at) != 1:
+            return None
+        found.add((r.first[: at[0].start()], r.first[at[0].end() :]))
+    return found.pop() if len(found) == 1 else None
+
+
+# ------------------------------------------------------------------- the list
+
+
+class Share:
+    """The rest of the list, and which tab has what."""
+
+    def __init__(self, plan: Plan) -> None:
+        self.list, self.urls = plan.list, plan.urls
+        self.order = {label: i for i, label in enumerate([plan.now, *plan.rest])}
+        self.numbers = {number(label): label for label in self.order}
+        if len(self.numbers) < len(self.order) or "" in self.numbers:
+            self.numbers = {}  # names tell them apart, numbers do not
+        self.free = deque(plan.rest)
+        self.mine: dict[int, list[str]] = {}  # tab -> its items, the open one first
+        self.open: dict[int, str] = {1: plan.now}
+        self.pages = dict.fromkeys(plan.pages, 1)  # address -> the only tab that works there
+        self.by_others: list[str] = []
+        self.half: list[str] = []  # open in a tab that stopped
+        self.changed = asyncio.Event()
+        self.asking = asyncio.Lock()  # one question to the user at a time
+        self.mine[1] = [plan.now]
+        self.lead = Seat(self, 1)
+
+    def seat(self) -> Seat:
+        tab = max(self.mine) + 1
+        self.mine[tab] = []
+        return Seat(self, tab)
+
+    def label(self, text: str) -> str:
+        """The item that a link, an address or the model means, or ""."""
+        if text in self.order:
+            return text
+        if "://" in text:
+            if self.urls is None:
+                return ""
+            pre, post = self.urls
+            text = page(text)
+            if not (text.startswith(pre) and text.endswith(post)):
+                return ""
+            text = text[len(pre) : len(text) - len(post)] if post else text[len(pre) :]
+            return self.numbers.get(text, "")
+        return ""
+
+    def take(self, tab: int) -> None:
+        """Its next block, before it runs out: it opens the next as it finishes one."""
+        has = self.mine.get(tab)
+        if has is not None and len(has) < 2 and self.free:
+            size = max(1, min(BLOCK, -(-len(self.free) // len(self.mine))))
+            has += [self.free.popleft() for _ in range(size)]
+
+    def finished(self, tab: int, label: str) -> None:
+        if label in self.mine.get(tab, ()):
+            self.mine[tab].remove(label)
+            if tab != 1:
+                self.by_others.append(label)
+        if self.open.get(tab) == label:
+            del self.open[tab]
+        self.changed.set()
+
+    def leave(self, tab: int) -> None:
+        """This tab does no more. What it had goes to the others; what it had open, to the first."""
+        left, half = self.mine.pop(tab, []), self.open.pop(tab, None)
+        if half in left:
+            left.remove(half)
+            self.half.append(half)
+            self.mine[1].append(half)
+        self.free.extendleft(reversed(left))
+        self.pages = {url: 1 if t == tab else t for url, t in self.pages.items()}
+        self.changed.set()
+
+    @property
+    def alone(self) -> bool:
+        return list(self.mine) == [1]
+
+
+class Seat:
+    """One tab's place at the list, for its brain."""
+
+    def __init__(self, share: Share, tab: int) -> None:
+        self.share, self.tab, self.leads = share, tab, tab == 1
+        self.fails = 0
+        self.count = None  # the session's: how many steps of this tab needed no model
+        self.disband = None  # the session's: stops the other tabs, returns what they had open
+
+    @property
+    def now(self) -> str:
+        return self.share.open.get(self.tab, "")
+
+    @property
+    def waits(self) -> bool:
+        return self.leads and self.over and not self.share.alone
+
+    @property
+    def items(self) -> list[str]:
+        self.share.take(self.tab)
+        return self.share.mine.get(self.tab, [])
+
+    def next(self) -> str:
+        return next((label for label in self.items if label != self.now), "")
+
+    @property
+    def over(self) -> bool:
+        return not self.items
+
+    def hint(self) -> str:
+        if self.share.alone and not self.share.free and self.over:
+            return ""
+        now, after = self.now, [x for x in self.items if x != self.now]
+        said = f"The list is shared with other tabs that work at the same time. Yours: {', '.join(after) or 'no more'}"
+        said += f" (open now: {now})" if now else f". The list is at {self.share.list}"
+        return said + (
+            ". Open only these."
+            if after
+            else ". When this one is finished, write its item line and nothing else: do not open another, do not write done."
+        )
+
+    def refuses(self, cmd: Command, url: str) -> str:
+        """Why this line may not run, or "". It also makes a page this tab's own."""
+        share = self.share
+        if target := self._opens(cmd):
+            if target not in self.items:
+                return f"{target} is not yours: another tab does it, or it is done. {self.hint()}"
+            return ""
+        if cmd.verb not in MUTATING or cmd.verb in _LOOKS:
+            return ""
+        here = page(url)
+        if not here or here == share.list:
+            return ""
+        label = share.label(here)
+        if label and label not in self.items:
+            return f"This page is {label}, which is not yours. {self.hint()}"
+        if share.pages.setdefault(here, self.tab) != self.tab:
+            return f"Another tab works on this page. {self.hint()}"
+        return ""
+
+    def _opens(self, cmd: Command) -> str:
+        if cmd.verb == "open":
+            return self.share.label(cmd.args.get("text", ""))
+        el = command_element(cmd)
+        if cmd.verb == "el_press" and el is not None and element_role(el) == "link":
+            return self.share.label(element_name(el))
+        return ""
+
+    def ran(self, cmd: Command) -> None:
+        """This line ran."""
+        if target := self._opens(cmd):
+            self.share.open[self.tab] = target
+        elif cmd.verb == "item":
+            named = self.share.label(cmd.args["name"])
+            label = named if named in self.items else self.now
+            self.fails = 0 if cmd.args["done"] else self.fails + 1
+            if label:
+                self.share.finished(self.tab, label)
+
+    @property
+    def gives_up(self) -> bool:
+        return not self.leads and self.fails >= FAILS
+
+    async def turn(self, stopping) -> str:
+        """Before a turn. "": go on. "end": this tab has nothing left.
+        For the first tab, which waits for the others: what the model has to know."""
+        if not self.leads:
+            return "end" if self.over or self.gives_up else ""
+        while self.waits and not stopping():
+            self.share.changed.clear()
+            try:
+                async with asyncio.timeout(0.5):  # a stop comes from elsewhere
+                    await self.share.changed.wait()
+            except TimeoutError:
+                pass
+        if self.share.half and self.items:
+            half, self.share.half = self.share.half, []
+            return (
+                f"Another tab stopped while it had {', '.join(half)} open. It may be half done: look at it before you "
+                "do anything there. It is yours now."
+            )
+        if self.over and self.share.alone:
+            n = len(self.share.by_others)
+            return "end" + (
+                f"All {len(self.share.order)} items that were shared out are finished, {n} of them in other tabs. "
+                f"This page may be from before that: open {self.share.list} again, then do what is left of the task."
+                if n
+                else ""
+            )
+        return ""

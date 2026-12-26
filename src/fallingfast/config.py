@@ -101,6 +101,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "daily_spend_cap_usd",
         "long_job_minutes",
         "repeat_steps",
+        "share_lists",
         "drive_allowed",
         "pointer",
         "dexter_url",
@@ -227,6 +228,8 @@ class Config:
     long_job_minutes: float = LONG_JOB_MINUTES
     # In a long browser job, do the steps every item shares without asking the model (brain/repeat.py).
     repeat_steps: bool = True
+    # Do a long list in three tabs at once, with a cloud model (brain/split.py).
+    share_lists: bool = True
     max_tokens: int = 600
     frames_per_turn: int = 1
     # App sessions: leave the screenshot out of a turn whose list of controls

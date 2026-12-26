@@ -28,6 +28,8 @@ OWN_ERRORS = {"bad_event", "learned"}  # about the browser panel itself, not the
 
 async def follow(helper, kind, data) -> None:
     """Pass on what `helper` sends its browser, to the app that asked for the task."""
+    if helper.part_of is not None and not kind.startswith("confirm."):
+        return  # another tab of the same job: only its questions are news
     if kind in FOLLOWED and not (kind == "error" and data.get("code") in OWN_ERRORS):
         with suppress(ConnectionClosed):  # the app is going: its session stops the task
             await helper.follower.emit(kind, **data)
