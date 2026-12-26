@@ -100,6 +100,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "hide_secrets",
         "daily_spend_cap_usd",
         "long_job_minutes",
+        "repeat_steps",
         "drive_allowed",
         "pointer",
         "dexter_url",
@@ -224,6 +225,8 @@ class Config:
     # The longest a job may take while it makes progress. 0: never longer than
     # the two above. A max_turns or max_seconds of the user's own is final.
     long_job_minutes: float = LONG_JOB_MINUTES
+    # In a long browser job, do the steps every item shares without asking the model (brain/repeat.py).
+    repeat_steps: bool = True
     max_tokens: int = 600
     frames_per_turn: int = 1
     # App sessions: leave the screenshot out of a turn whose list of controls

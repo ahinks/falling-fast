@@ -1315,6 +1315,7 @@ class Session:
                 max_seconds=cfg.seconds_for_a_task(),
                 job_turns=cfg.job_turns_for(self.mode),
                 job_seconds=cfg.job_seconds_for(self.mode),
+                repeat_steps=cfg.repeat_steps,
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
                 app_response_timeout_s=cfg.app_response_timeout_s,
@@ -1759,7 +1760,8 @@ class Session:
             # line); the user answers with a new request. Not a failure.
             finished = result.status == "done"
             if result.status in ("done", "asked"):
-                said = [result.summary or result.status, kept.told(), kept.results()]
+                far = " ".join(s for s in (kept.told(), kept.repeat.told()) if s)
+                said = [result.summary or result.status, far, kept.results()]
                 self.tasks.note("\n".join(s for s in said if s), t.id)
                 if result.status == "asked":
                     self.asked.add(t.id)

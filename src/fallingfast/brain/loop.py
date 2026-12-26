@@ -74,6 +74,7 @@ from .grounded import unseen
 from .items import FROM_TURN, HINT, Items
 from .progress import Progress
 from .prompt import build_context, system_prompt
+from .repeat import Known
 from .stream_guard import StreamGuard
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
@@ -291,6 +292,8 @@ class BrainConfig:
     browser: bool = False
     # The client answers `find "words"`: a page, or an app that lists its elements.
     find: bool = False
+    # Do the steps every item of a long job shares without asking the model (repeat.py).
+    repeat_steps: bool = True
     # An app's own list of controls in place of the screenshot, on turns where
     # it says enough (ElementTable.says_enough). The planner can ask for the
     # screenshot, and gets it after something it did had no effect.
@@ -1577,6 +1580,8 @@ class Brain:
         else:
             verdict = await self._finalize(cmd, await assessment)
         timing.extra["verdict"] = verdict.action
+        if verdict.asked:
+            timing.extra["asked"] = True
         if verdict.fast:
             timing.extra["risk_backend"] = verdict.backend
         if verdict.risk is not None:
@@ -1979,6 +1984,11 @@ class Brain:
             was, self._for_the_user = self._for_the_user, page.url if ONLY_THE_USER in page.text else None
             if was is not None and was == self._for_the_user and self._prev_actions:
                 self.feedback.append(STILL_FOR_THE_USER)
+        steps = self.items.repeat
+        view = steps.look(table) if page is not None and self.cfg.repeat_steps and not self.cfg.dry_run else None
+        told = bool(self.feedback)  # the model has to read something before it goes on
+        if told:
+            steps.failed()
         wanted = self._look or bool(self.extra_images) or self._look_after(self.feedback)
         if page is not None:
             picture = wanted or page.picture
@@ -2073,10 +2083,17 @@ class Brain:
             blind=blind,
         )
         messages = [Message("system", prompt), Message("user", context)]
+        planner, known = self.provider, None
+        if view is not None:
+            known = steps.lines(view, self.items.seen) if self.items and not told and not images else None
+            if known is not None:
+                planner = Known(known)
+            if known is not None or steps.why == "check":
+                self._log("repeat", turn=turn, lines=len(known or ()), why=steps.why)
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
             f"{frame.width}x{frame.height}, "
-            f"{f'{len(frame.jpeg) // 1024} KB' if picture else 'text only'} -> {self.provider.name}"
+            f"{f'{len(frame.jpeg) // 1024} KB' if picture else 'text only'} -> {planner.name}"
         )
         self._log(
             "turn",
@@ -2147,7 +2164,7 @@ class Brain:
         if replan and not self.cfg.guide:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
         held = {}
-        if getattr(self.provider, "takes_grammar", False):
+        if getattr(planner, "takes_grammar", False):
             # A model server here may hold the reply to what this prompt offers.
             held["grammar"] = lambda: planner_grammar(
                 width=frame.width,
@@ -2165,7 +2182,7 @@ class Brain:
                 blind=blind,
                 items=bool(self._item_hints(turn)),
             )
-        stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens, **held)
+        stream = planner.stream(messages, images=images, max_tokens=self.cfg.max_tokens, **held)
         line_start: float | None = None
         stopped = False
         text_parts: list[str] = []
@@ -2179,10 +2196,11 @@ class Brain:
         rejected = False
         skipped: list[str] = []
         before: Command | None = None
+        planned: list[Command] = []
 
         def handle(parsed: list, now: float, ls: float | None) -> None:
             nonlocal n_cmds, done_queued, rejected, before
-            pt = getattr(self.provider, "timing", None)
+            pt = getattr(planner, "timing", None)
             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
             for p in parsed:
                 if done_queued:
@@ -2204,6 +2222,7 @@ class Brain:
                     rejected = True
                     continue
                 before = p
+                planned.append(p)
                 n_cmds += 1
                 self._turn_commands = n_cmds  # a line went to the dispatcher: this turn is never planned again
                 t = ActionTiming(
@@ -2291,8 +2310,8 @@ class Brain:
                 elif not guard.text.strip() and not self._stopping():
                     # A stream of role or usage events can end normally. Sending
                     # the screen again with command feedback would waste a turn.
-                    raise no_text(getattr(getattr(self.provider, "timing", None), "finish", None))
-                elif getattr(getattr(self.provider, "timing", None), "truncated", False) and parser.buffer.strip():
+                    raise no_text(getattr(getattr(planner, "timing", None), "finish", None))
+                elif getattr(getattr(planner, "timing", None), "truncated", False) and parser.buffer.strip():
                     # The reply stopped at the token limit in the middle of a
                     # line: `click 640 300` cut to `click 640 3` is a valid
                     # command the model never meant. The finished lines ran.
@@ -2325,7 +2344,8 @@ class Brain:
             raise
         finally:
             # Counted even when the stream failed or was cancelled: the call was made.
-            self.usage.add_call(getattr(self.provider, "timing", None), images)
+            if known is None:
+                self.usage.add_call(getattr(planner, "timing", None), images)
             if replan_task:
                 replan_task.cancel()
             aclose = getattr(stream, "aclose", None)
@@ -2334,7 +2354,7 @@ class Brain:
                     await aclose()
                 except Exception:
                     pass
-        pt = getattr(self.provider, "timing", None)
+        pt = getattr(planner, "timing", None)
         ttft = None
         if pt is not None and pt.first_token_at is not None:
             ttft = (pt.first_token_at - pt.request_start) * 1000
@@ -2359,6 +2379,17 @@ class Brain:
             reordered_chunks=guard.reordered,
             restarts=guard.restarts,
         )
+        if view is not None:
+            ran = [t for t in self.timings if t.turn == turn]
+            clean = (
+                not (rejected or skipped or cut or broke or stopped or images or self._stopping())
+                and len(ran) == n_cmds
+                and all(t.extra.get("verdict") == "allow" and not self._was_odd(t) for t in ran)
+            )
+            if known is not None:
+                steps.did(view, planned, clean)
+            elif why := steps.model_did(view, planned, clean):
+                self._log("repeat_forgot", turn=turn, why=why)
         if skipped:
             shown = "; ".join(repr(raw[:80]) for raw in skipped[:5]) + ("; ..." if len(skipped) > 5 else "")
             self.feedback.append(
@@ -2373,6 +2404,10 @@ class Brain:
         # fill in clocks, and the loop waits for the screen to react itself.
         # The dispatcher may have stopped after the provider's last chunk.
         return n_cmds, stopped or self.killswitch.stopped
+
+    @staticmethod
+    def _was_odd(t: ActionTiming) -> bool:
+        return any(t.extra.get(k) for k in ("asked", "error", "skipped"))
 
     def _asked(self) -> bool:
         """This turn said something and did nothing else: no action, no wait,
@@ -2798,6 +2833,7 @@ class Brain:
         self.point_too_slow = False
         self.until = until.Until()
         self.progress = Progress(self)
+        self.items.repeat.again(task)
         with self.acting():
             try:
                 return await self._run(task)
@@ -3160,6 +3196,7 @@ class Brain:
         """The task from here on is what was asked and what the user added."""
         self.task = self.added.join(self.task)
         self.recording = None  # these steps are not how the first request alone is done
+        self.items.repeat.forget(self.task)
         self._done_summary = None
         self.feedback.append(
             "The user just added to the task, see its last line. Lines of your last reply that had not run "

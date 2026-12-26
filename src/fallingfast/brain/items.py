@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .repeat import Repeat
+
 FROM_TURN = 6  # a task that ends before needs no list
 MAX_ITEMS = 2000
 SHOWN_CHARS = 1500
@@ -67,6 +69,7 @@ class Items:
     """What is finished: name -> (done, result), in the order it was."""
 
     seen: dict[str, tuple[bool, str]] = field(default_factory=dict)
+    repeat: Repeat = field(default_factory=Repeat, repr=False, compare=False)  # the steps they share
 
     def __bool__(self) -> bool:
         return bool(self.seen)

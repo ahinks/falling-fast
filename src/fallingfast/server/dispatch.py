@@ -293,7 +293,7 @@ class WireGate(SafetyGate):
         key = self.one_yes_key(cmd, v) if v.action == "confirm" else None
         form = self.booking() if key else None
         if key and self.yeses.covers(key, form):
-            v = replace(v, action="allow", reason=f"your yes for {key[1]!r} counts until the task is done")
+            v = replace(v, action="allow", asked=True, reason=f"your yes for {key[1]!r} counts until the task is done")
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
