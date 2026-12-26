@@ -34,9 +34,20 @@ The second run showed more faults of ours, and those are fixed too. 8 of its mis
 - **Start-up text is a part of that.** Without the instructions of the program that ran the agents, we estimate $0.36 for Haiku alone and $0.35 for Opus alone at 60 orders.
 - **Opus alone took a shortcut.** It booked the orders in bulk with a script, in 11 model calls, so its cost did not grow. The same shortcut booked one order with another customer's details. It said so itself.
 - **A director that hands over the whole job once is cheap:** $0.24 against $0.57 for Opus alone.
-- **It was not faster:** 10 minutes for 60 orders, 8 for Haiku alone, 4 for Opus alone. Other tests ran at the same time.
+- **That version was not faster:** 10 minutes for 60 orders, 8 for Haiku alone, 4 for Opus alone. Other tests ran at the same time.
 - **It asked a lot.** 79 questions in 60 orders, for pressing Book. The test said yes each time. In one run a harmless phrase in the request made it ask 138 times in 20 orders; that is fixed.
 - **Then we changed that and ran the 60 again:** 1 question, $0.04, 8 minutes, 60 of 60 right. One yes now covers a Book button until the job is done, a job goes on by itself while it gets somewhere, and the app keeps a list of finished items. This run used default settings. The rows above had `max_turns` raised by hand.
+- **Then it learned the steps the orders share, and shared the list out over three tabs.** The same 60 orders, 60 and 60 right:
+
+| 60 orders, Haiku inside Falling Fast | Time after the first answer | Cost | Model calls | Questions |
+|---|---:|---:|---:|---:|
+| First version | 9 min 49 s | $0.062 | 239 | 79 |
+| One yes for Book, goes on by itself | 7 min 50 s | $0.037 | 206 | 1 |
+| And learns the shared steps | 6 min 14 s | $0.022 | 111 | 1 |
+| And three tabs | 2 min 18 s | $0.029 | 112 | 1 |
+
+- Three tabs at the same time, the default with a cloud model. One complete run of the final version. Ten tries before it, each followed by a fix, are not counted: most ended early, one booked every order right in about 4 minutes for $0.048, in two of them the model booked orders for a year that was over, and in one it took the second choice for one order without need. The app now says what day it is, and what a day without a year means.
+- **Against the same model alone** that last run cost about 39 times less, by our estimate 13 times without the start-up text.
 - **One run each,** so the change in cost and time may be partly chance. The live agent that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.
 
 **Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book search that ends in a spreadsheet and a text. 44 checks, two runs each way.

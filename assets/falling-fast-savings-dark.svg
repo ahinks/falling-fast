@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 342" width="860" height="342" role="img" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
-<title>Cost of booking 60 orders on a website: Haiku inside Falling Fast $0.06; Opus directs, Haiku works in Falling Fast $0.24; Opus alone $0.57; Haiku alone $1.12</title>
+<title>Cost of booking 60 orders on a website: Haiku inside Falling Fast $0.03; Opus directs, Haiku works in Falling Fast $0.24; Opus alone $0.57; Haiku alone $1.12</title>
 <rect width="860" height="342" rx="8" fill="#0d1117"/>
 <text x="24" y="36" font-size="19" font-weight="600" fill="#f0f6fc">One long job: 60 orders booked on a website</text>
 <text x="24" y="60" font-size="14" fill="#9198a1">Cloud cost in dollars at list price, one run each. Purple: with Falling Fast. Grey: without.</text>
@@ -16,8 +16,8 @@
 <path d="M770.0 88V280" stroke="#3d444d" stroke-width="1"/>
 <text x="770.0" y="300" font-size="13" text-anchor="middle" fill="#9198a1">$1.25</text>
 <text x="286" y="120" font-size="14" text-anchor="end" fill="#f0f6fc">Haiku inside Falling Fast</text>
-<path d="M300.0 104h19.5q4 0 4 4v14q0 4 -4 4h-19.5z" fill="#8b5cf6" fill-opacity="1"/>
-<text x="333.5" y="120" font-size="15" font-weight="600" fill="#f0f6fc">$0.06</text>
+<path d="M300.0 104h6.9q4 0 4 4v14q0 4 -4 4h-6.9z" fill="#8b5cf6" fill-opacity="1"/>
+<text x="320.9" y="120" font-size="15" font-weight="600" fill="#f0f6fc">$0.03</text>
 <text x="286" y="166" font-size="14" text-anchor="end" fill="#f0f6fc">Opus directs Haiku in Falling Fast</text>
 <path d="M300.0 150h34.9q0 0 0 0v22q0 0 -0 0h-34.9z" fill="#8b5cf6" fill-opacity="1"/>
 <path d="M336.9 150h50.2q4 0 4 4v14q0 4 -4 4h-50.2z" fill="#0d1117" fill-opacity="1"/>

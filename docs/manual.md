@@ -448,7 +448,7 @@ It is kept in memory for that job only. `repeat_steps = false` in your own confi
 
 ### A long list in three tabs
 
-A long list in your browser is shared out over three tabs. The first tab does three items by itself and learns the steps. When more than 12 are left, two more tabs open, start with what it learned, and each takes about five items at a time. Falling Fast hands the items out itself, so no two tabs do the same one.
+A long list in your browser is shared out over three tabs. The first tab does three items by itself and learns the steps. When more than 12 are left, two more tabs open, start with what it learned, and each takes about five items at a time. Falling Fast hands the items out itself, so no two tabs do the same one. Once the AI has taken the same words in the list ("closed") for finished three times, the app opens the next item itself. It asks the AI again when something new stands on the page, when the next row has changed, and every tenth time.
 
 - **One Stop ends all of them,** from any tab. "Go on" later knows what each tab finished.
 - **One yes for a Book button holds in all three.** Send, Pay, Delete and every other risky button still ask each time. Questions come one at a time, in the first tab's card.

@@ -27,7 +27,7 @@ Hold **Ctrl+Space**, say what you want, let go. Falling Fast looks at your scree
 
 It runs up to three assistants at once, works with the AI you pick, and shows what every request used.
 
-**It makes AI computer use cheaper.** A job of 60 orders on a website cost **$0.06** with a small model inside Falling Fast, and $0.57 with a big one alone. The same small model alone paid about 6 times as much by our estimate, and 18 times ($1.12) with the start-up text of the program it ran in. It does not save in every case: [what it saves, and when it does not](#what-it-saves).
+**It makes AI computer use cheaper.** A job of 60 orders on a website cost **$0.03** with a small model inside Falling Fast, and $0.57 with a big one alone. The same small model alone paid about 13 times as much by our estimate, and 39 times ($1.12) with the start-up text of the program it ran in. It does not save in every case: [what it saves, and when it does not](#what-it-saves).
 
 Its brain started from [Freefall](https://github.com/walidboulanouar/freefall), an open source agent for the Mac. [Credits](#credits)
 
@@ -176,6 +176,8 @@ It works in the browser, and in the tray when **Private** is on. A request that 
 **Does long jobs in one go**
 - **It keeps going while it gets somewhere,** up to 30 minutes, or what you set. If it goes round in circles it stops after ten turns.
 - **It keeps a list of what is finished,** so nothing is done twice, and tells you the count and the results at the end.
+- **It learns the steps.** After three items it does what they share by itself, and asks the AI only where something has to be read or chosen.
+- **A long list goes to three tabs.** In your browser with a cloud AI, from about 16 items. Each item is done once, and one Stop ends all. [When it stays in one](docs/manual.md#a-long-list-in-three-tabs)
 - **It says why it stopped.** Say "go on" and it does the rest.
 
 **Works in your browser while you do something else**
@@ -195,6 +197,8 @@ It works in the browser, and in the tray when **Private** is on. A request that 
     <img src="assets/falling-fast-browser-light.png" alt="The Falling Fast popover with Browser chosen. One request found the cheapest train and offers to copy or save the answer, while a second one waits for a yes before it presses Send." width="600">
   </picture>
 </p>
+
+**Once, before the first task,** press the Falling Fast button in the browser and then **Agree and start**. In Chrome and Edge it says there what goes to the AI, and reads nothing until you agree. Firefox asks when you add it.
 
 The picture below shows the real panel with example pages and a scripted model. It is an early version that you [load by hand](clients/browser/README.md). In Firefox some sites ignore its clicks, because Firefox gives extensions no real mouse or keyboard input.
 
@@ -262,13 +266,13 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 
 ## What it saves
 
-**In short:** it saves money when a small, fast model gets a whole job in one go. It does not when an expensive model keeps checking in, or waits for a slow helper. Quality stayed about the same. It is not faster.
+**In short:** it saves money when a small, fast model gets a whole job in one go. It does not when an expensive model keeps checking in, or waits for a slow helper. Quality stayed about the same. On a long list it is also faster.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-savings-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-savings-light.svg">
-    <img src="assets/falling-fast-savings-light.svg" alt="What 60 orders booked on a website cost: Haiku inside Falling Fast $0.06, Opus directing Haiku in Falling Fast $0.24, Opus alone $0.57 with one order wrong, Haiku alone $1.12." width="760">
+    <img src="assets/falling-fast-savings-light.svg" alt="What 60 orders booked on a website cost: Haiku inside Falling Fast $0.03, Opus directing Haiku in Falling Fast $0.24, Opus alone $0.57 with one order wrong, Haiku alone $1.12." width="760">
   </picture>
 </p>
 
@@ -276,7 +280,7 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 |---|---|---|---|
 | **21 tasks on real websites**, Haiku | **$0.013**, 20 of 21 right | $0.093, 21 of 21 right | **Yes**, about 7 times |
 | **20 tasks in Linux apps**, Haiku | **$0.04**, 20 of 20 right | $0.91, 20 of 20 right | **Yes**, about 20 times |
-| **A long job, 60 orders**, Haiku | **$0.06**, all right | $1.12, all right | **Yes**, about 18 times |
+| **A long job, 60 orders**, Haiku | **$0.03**, all right | $1.12, all right | **Yes**, about 39 times |
 | **The same long job, Opus in charge** | **$0.24**, all right (Opus hands it to Haiku once) | $0.57, one order wrong (Opus alone) | **Yes**, less than half |
 | **Browser tasks, Opus does the clicking**, per 1,000 | **$18.68** | $42.80, from plain screenshots | **Yes**, less than half |
 | **Four big creative jobs**, Opus hands over many small steps | $2.73 and $4.72 in two runs, all checks passed | $3.25 on average, all checks passed | **No**, about 15% more |
@@ -284,10 +288,10 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 
 **Read this before you quote a number:**
 
-- **Part of the gap is start-up text** of Claude Code, the program that ran the AI alone. Without it, we estimate that the three Haiku rows save about 2.5, 5 and 6 times, and that Opus in charge still pays about a quarter of Opus alone.
+- **Part of the gap is start-up text** of Claude Code, the program that ran the AI alone. Without it, we estimate that the three Haiku rows save about 2.5, 5 and 13 times, and that Opus in charge still pays about a quarter of Opus alone.
 - **Most rows are one run each.** Trust the big gaps, not the cents. What the app itself sent is counted, what an AI used around it or alone is billed tokens, all at list price. The per 1,000 row is counted on both sides.
 - **The one website miss is a login.** Falling Fast never types your passwords.
-- **The long job ran under old rules.** It asked 79 times, once at nearly every Book, and we had raised the limit of 10 turns by hand. Now one yes covers a Book button until the job is done, and a job goes on by itself. **Run again on default settings: 1 question, $0.04, 8 minutes, all 60 right.** Send, Pay and Delete still ask every time.
+- **The long job is the newest version, and one run.** Ten tries before it led to fixes and are not counted. In three of them the small model booked something wrong: orders for a year that was over, and once the second choice without need. So check what matters. The first version cost $0.06, took 10 minutes and asked 79 times. [All versions side by side](BENCHMARKS.md#is-it-worth-it-real-websites-real-apps-and-four-big-jobs). The run with Opus in charge still used that first version.
 - **The stand-in could remember.** One helper played Haiku for a whole job, so it could recall earlier steps that the app does not send again. A real model cannot, and the app now keeps a list of finished items for it.
 
 **How it saves**
@@ -305,13 +309,13 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 | Paintings and other art | The strong model draws by itself through Falling Fast. Those pictures got the best marks, 9 out of 10 |
 | Free, and simple | A local model. Check its work |
 
-**Is it faster?** No. About the same as the small model alone, and slower than a big one on the long job. What you gain is that it works behind your own window:
+**Is it faster?** On a long list, yes: it learns the steps, and works in three tabs. On short tasks it is about the same as the small model alone. What you always gain is that it works behind your own window:
 
 | Job | Haiku inside Falling Fast | Haiku alone | Opus alone |
 |---|---|---|---|
 | 21 website tasks | 2 min 32 s | 3 min 4 s | |
 | 20 app tasks | 12 min 46 s | 11 min 49 s | |
-| 60 orders | about 10 min | about 8 min | **about 4 min**, one order wrong |
+| 60 orders | **about 2½ min** | about 8 min | about 4 min, one order wrong |
 
 **A free local model is not there yet.** On 4 processor cores without a graphics card it got 19 of 21 website tasks with a strong model giving it one clear step at a time (about 62 minutes), but 12 of 21 of our browser tasks by itself. In apps it got 10 of 20 (about 117 minutes). It often said that a miss was done. A bigger one on a better computer may do more. We have not measured that.
 

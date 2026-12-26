@@ -839,6 +839,10 @@ def long_job(folder: Path) -> list[str]:
         f"| {n} | **{cell(inside, n)}** | " + " | ".join(cell(w, n) for w in (haiku, opus, directs)) + " |"
         for n in (5, 20, 60)
     ]
+
+    def clock(seconds: int) -> str:
+        return f"{seconds // 60} min {seconds % 60:02d} s"
+
     small, alone, big, pair = (by[w, 60] for w in (inside, haiku, opus, directs))
     return [
         "**One long job in three lengths** (26 December 2026): an order desk on a website. For each order: read the "
@@ -857,7 +861,7 @@ def long_job(folder: Path) -> list[str]:
         f"- **Opus alone took a shortcut.** It booked the orders in bulk with a script, in {big['calls']} model calls, so its "
         "cost did not grow. The same shortcut booked one order with another customer's details. It said so itself.",
         f"- **A director that hands over the whole job once is cheap:** ${pair['usd']:.2f} against ${big['usd']:.2f} for Opus alone.",
-        f"- **It was not faster:** {small['seconds'] / 60:.0f} minutes for 60 orders, {alone['seconds'] / 60:.0f} for Haiku alone, "
+        f"- **That version was not faster:** {small['seconds'] / 60:.0f} minutes for 60 orders, {alone['seconds'] / 60:.0f} for Haiku alone, "
         f"{big['seconds'] / 60:.0f} for Opus alone. Other tests ran at the same time.",
         f"- **It asked a lot.** {small['questions_asked']} questions in 60 orders, for pressing Book. The test said yes each time. "
         f"In one run a harmless phrase in the request made it ask {by[directs, 20]['questions_asked']} times in 20 orders; that is fixed.",
@@ -868,10 +872,10 @@ def long_job(folder: Path) -> list[str]:
         f"- **Then it learned the steps the orders share, and shared the list out over three tabs.** The same 60 orders, "
         f"{learned['right']} and {tabs['right']} right:",
         "",
-        "| 60 orders, Haiku inside Falling Fast | Time | Cost | Model calls | Questions |",
+        "| 60 orders, Haiku inside Falling Fast | Time after the first answer | Cost | Model calls | Questions |",
         "|---|---:|---:|---:|---:|",
         *(
-            f"| {name} | {r['seconds'] // 60} min {r['seconds'] % 60:02d} s | ${r['usd']:.3f} | {r['calls']} | {r['questions_asked']} |"
+            f"| {name} | {clock(r['seconds'] - r['first_wait'])} | ${r['usd']:.3f} | {r['calls']} | {r['questions_asked']} |"
             for name, r in (
                 ("First version", small),
                 ("One yes for Book, goes on by itself", again),
@@ -881,6 +885,8 @@ def long_job(folder: Path) -> list[str]:
         ),
         "",
         f"- {tabs['note']}",
+        f"- **Against the same model alone** that last run cost about {alone['usd'] / tabs['usd']:.0f} times less, by our "
+        f"estimate {alone['usd_without_start'] / tabs['usd']:.0f} times without the start-up text.",
         "- **One run each,** so the change in cost and time may be partly chance. The live agent "
         "that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.",
     ]
@@ -1113,7 +1119,9 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="exit 1 if either output differs from the raw runs")
     args = ap.parse_args()
     outputs = {OUT: render(), PICKS: json.dumps(model_picks(RUNS), indent=2) + "\n"}
-    long_runs = json.loads((RUNS / "gamut" / "long-job.json").read_text(encoding="utf-8"))["runs"]
+    long = json.loads((RUNS / "gamut" / "long-job.json").read_text(encoding="utf-8"))
+    now = long["tabs"]  # the same job with what the app does today
+    long_runs = [now if (r["way"], r["orders"]) == (now["way"], now["orders"]) else r for r in long["runs"]]
     for look in LOOKS:
         outputs[ROOT / "assets" / f"falling-fast-savings-{look}.svg"] = savings_chart(long_runs, look)
     for path, text in outputs.items():

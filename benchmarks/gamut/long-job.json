@@ -76,7 +76,8 @@
    "calls": 239,
    "biggest_request": 2934,
    "seconds": 596,
-   "questions_asked": 79
+   "questions_asked": 79,
+   "first_wait": 7
   },
   {
    "way": "Haiku alone",
@@ -121,6 +122,31 @@
   "calls": 206,
   "biggest_request": 1937,
   "seconds": 503,
+  "questions_asked": 1,
+  "first_wait": 33
+ },
+ "learned": {
+  "note": "The same 60 orders after the app came to do the steps that orders share by itself. One tab, one run. 95 steps needed no model.",
+  "way": "Haiku inside Falling Fast",
+  "orders": 60,
+  "right": 60,
+  "usd": 0.022,
+  "calls": 111,
+  "seconds": 393,
+  "first_wait": 19,
+  "questions_asked": 1
+ },
+ "tabs": {
+  "note": "Three tabs at the same time, the default with a cloud model. One complete run of the final version. Ten tries before it, each followed by a fix, are not counted: most ended early, one booked every order right in about 4 minutes for $0.048, in two of them the model booked orders for a year that was over, and in one it took the second choice for one order without need. The app now says what day it is, and what a day without a year means.",
+  "way": "Haiku inside Falling Fast",
+  "orders": 60,
+  "right": 60,
+  "usd": 0.0289,
+  "usd_without_start": 0.0289,
+  "calls": 112,
+  "biggest_request": 2482,
+  "seconds": 143,
+  "first_wait": 5,
   "questions_asked": 1
  }
 }
