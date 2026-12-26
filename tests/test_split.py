@@ -46,6 +46,7 @@ class Tab(Orders):
     pays = None  # an order whose Close button pays
     rogue = False
     muddled = False  # now and then it means another tab's order
+    silent = False  # never writes that an order is finished
 
     def __init__(self, office):
         super().__init__(office.folder)
@@ -119,7 +120,7 @@ class Tab(Orders):
                 return [f'item "Order {other}" done "x"', f"press #{other}"][self.asked_model // 3 % 2]
         if k in done and k not in self.reported:
             self.reported.add(k)
-            said = f'item "Order {k}" done "code {CODES[k]}"\n'
+            said = "" if self.silent else f'item "Order {k}" done "code {CODES[k]}"\n'
         yours = re.search(r"Yours: (.*?)(?: \(open now|\. The list)", prompt)
         if yours and yours[1] == "no more" and not self.rogue:
             return said or 'say "nothing left"'
@@ -227,6 +228,19 @@ def test_a_model_that_mixes_up_the_tabs_does_no_harm(tmp_path, monkeypatch):
         assert done["state"] == "done", notes(office)
         each_once(office)
         assert "30 items done" in notes(office)
+
+    play(tmp_path, monkeypatch, check)
+
+
+def test_a_model_that_never_says_what_is_finished(tmp_path, monkeypatch):
+    monkeypatch.setattr(Tab, "silent", True)
+
+    async def check(office, asked):
+        done = await asked
+        assert done["state"] == "done", notes(office)
+        each_once(office)
+        assert len(office.tabs) == 3 and "30 items done" in notes(office)
+        assert "steps needed no model" in notes(office) and "Order 7: closed" in notes(office)
 
     play(tmp_path, monkeypatch, check)
 

@@ -85,6 +85,7 @@ class Trail:
         self.rounds: list[Round] = []
         self.now: Round | None = None
         self.any = False  # an item was finished: what is opened next is one
+        self.acted = False  # typed or pressed something on the pages of the open one
 
     def at(self, url: str) -> None:
         if self.now is not None and page(url) != self.now.list:
@@ -92,14 +93,26 @@ class Trail:
             self.now.urls.add(page(url))
 
     def finished(self) -> None:
-        if self.now is not None:
+        if self.now is not None and self.any:
             self.rounds = [*self.rounds, self.now][-LEARNED:]
-        self.now, self.any = None, True
+        self.now, self.any, self.acted = None, True, False
 
     def opened(self, view, label: str, row: tuple | None) -> None:
-        if not self.any or (self.now is not None and page(view.url) != self.now.list):
+        if self.any and self.now is not None and page(view.url) != self.now.list:
             return  # a link on the item's own page
+        self.acted = False
         self.now = Round(page(view.url), label, row, view.rows_like(label)) if row else None
+
+    def left(self, view) -> tuple[str, str] | None:
+        """(the item that was opened from this list, what its row says now), if something
+        was done on its pages and the row has changed since: the site says that it is done."""
+        if self.now is None or not self.acted or page(view.url) != self.now.list:
+            return None
+        rows = [row for label, row in view.rows_like(self.now.label) if label == self.now.label]
+        if len(rows) != 1 or len(rows[0]) != len(self.now.row):
+            return None
+        changed = [new for old, new in zip(self.now.row, rows[0], strict=True) if new != old]
+        return (self.now.label, " ".join(changed).strip()) if any(changed) else None
 
     def lost(self) -> None:
         """Something else happened: these say nothing about the next ones."""
@@ -108,7 +121,7 @@ class Trail:
     def plan(self, task: str, some: bool, done) -> Plan | None:
         """How to share out the rest, or None: one tab."""
         rounds = [*self.rounds[-(LEARNED - 1) :], self.now]
-        if self.now is None or len(rounds) < LEARNED or depends(task):
+        if self.now is None or not self.any or len(rounds) < LEARNED or depends(task):
             return None
         if len({r.list for r in rounds}) > 1 or len({len(r.row) for r in rounds}) > 1:
             return None

@@ -442,7 +442,7 @@ In a long job in your browser, many steps are the same for every item: copy a co
 - **The model does every tenth one itself.** If it does it another way, what was learned is dropped.
 - **Your questions stay.** These steps pass the same safety check, and a step that asked you something is never learned.
 
-When the model goes from one item straight to the next without writing that the first one is finished, it is reminded, and asked to open the next from the list, where it sees that the last one is closed.
+Falling Fast needs to know when an item is finished. The model writes that down. If it forgets, the list on the page can show it: something was typed or pressed on the item's page, its row has changed since (from "open" to "closed", say), and the model opens the next one. Then Falling Fast writes the item down itself, with the new words of the row. When the model goes straight from one item to the next, it is reminded, and asked to open the next from the list.
 
 It is kept in memory for that job only. `repeat_steps = false` in your own config file or `FALLINGFAST_REPEAT_STEPS=0` turns it off. It is another thing than [requests it can repeat](../clients/browser/README.md#requests-it-can-repeat), which you keep from one day to the next.
 

@@ -445,3 +445,66 @@ def test_the_setting(monkeypatch):
     assert load_config().repeat_steps
     monkeypatch.setenv("FALLINGFAST_REPEAT_STEPS", "0")
     assert not load_config().repeat_steps
+
+
+class Silent(Job):
+    """A model that never writes that an order is finished: the list shows it."""
+
+    def __init__(self):
+        super().__init__()
+        self.items = Items()
+        self.finished = self.items.seen
+
+    def page(self, table, reply, clean=True):
+        view = self.repeat.look(table)
+        known = self.repeat.lines(view, self.finished)
+        cmds = [parse_line(x, width=1280, height=800, elements=table) for x in known or reply.splitlines()]
+        for c in cmds:
+            if (left := self.repeat.leaves(view, c)) and self.items.saw(*left):
+                self.repeat.shown(left[0])
+        (self.repeat.did if known else self.repeat.model_did)(view, cmds, clean)
+        return known
+
+    def list_reply(self, k):
+        return f"press #{k + 1}"
+
+
+def test_the_list_shows_what_the_model_does_not_say():
+    job = Silent().upto(4)
+    assert job.items.seen == {f"Order {k}": (True, "closed") for k in (1, 2, 3, 4)}
+    code, after = job.order(5)
+    assert code == [f'type #2 "{CODES[5]}"', "press #3"] and after == ["press #6"]
+    assert "Order 5" in job.items.seen, "counted on a turn without the model too"
+
+
+def test_a_row_that_did_not_change_is_no_finished_item():
+    job = Silent().upto(5)
+    job.at_booked(6)
+    job.page(job.site.booked(6), f'type #2 "{CODES[6]}"\npress #3')  # Close did nothing: closed stays 5
+    assert job.page(job.site.list(), "press #6") is None and job.repeat.why == "the list does not show it finished"
+    assert "Order 6" not in job.items.seen
+
+
+def test_looking_at_an_item_does_not_finish_it():
+    job = Silent()
+    job.page(job.site.list(), "press #1")
+    job.page(job.site.form(1), "press #1")  # back, by the link
+    job.site.closed = 1  # its row says "read" now, or somebody else closed it
+    job.page(job.site.list(), "press #2")
+    assert not job.items.seen
+
+
+def test_opening_the_same_one_again_does_not_finish_it():
+    job = Silent()
+    job.page(job.site.list(), "press #1")
+    job.page(job.site.form(1), f'type #2 "{NAMES[1]}"\npress #3')
+    job.site.closed = 1
+    job.page(job.site.list(), "press #1")
+    assert not job.items.seen
+
+
+def test_its_own_line_counts_when_it_comes_late():
+    items = Items()
+    assert items.saw("Order 1", "closed") and not items.saw("Order 1", "closed")
+    assert items.add("Order 1", True, "K7QXA") == "" and items.seen["Order 1"] == (True, "K7QXA")
+    assert "finished before" in items.add("Order 1", True, "K7QXA")

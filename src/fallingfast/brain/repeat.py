@@ -356,10 +356,11 @@ class Seen:
     ops: list[Op] | None = None  # None: not a turn to learn from
     ways: list[tuple[dict, dict]] = field(default_factory=list)  # for each op: its name's, its text's
     rows: list[tuple | None] = field(default_factory=list)
+    shown: bool = False  # the list showed the last item finished, and it was written down for the model
 
     @property
     def finishes(self) -> bool:
-        return bool(self.ops) and any(op.verb == "item" for op in self.ops)
+        return bool(self.ops) and (self.shown or any(op.verb == "item" for op in self.ops))
 
 
 class Repeat:
@@ -387,6 +388,7 @@ class Repeat:
         self._ask = False  # the job was taken up again: the model looks first
         self._some = True  # the request may mean some rows of a list and not others
         self.trail = Trail()  # how each item was opened, and on which pages it was done
+        self._shown = False  # this turn wrote down an item that the list shows finished
 
     def again(self, task: str) -> None:
         """A run starts, perhaps with what a stopped one learned."""
@@ -405,11 +407,29 @@ class Repeat:
         self.before.seat = seat
         other.count, other.before, other._mark, other._looking = 0, Before(), other.turn, False
         other._ops, other._expected = [], None
+        other.trail.lost()  # the open one is not this tab's
         return other
 
     def shares(self, task: str, done):
         """How to share out the rest of the list, or None."""
         return self.trail.plan(task, self._some, done)
+
+    def leaves(self, view: View, cmd: Command | None) -> tuple[str, str] | None:
+        """(item, what the list says about it), when `cmd` opens another one of a list that
+        shows this one finished. Models forget the line for it, and nothing is learned then."""
+        if (left := self.trail.left(view)) is None or cmd is None:
+            return left
+        op = Op.of(cmd, view)
+        if op is None or not (op.verb == "open" or op.verb == "press" and op.role in LINKS):
+            return None
+        after = self._label_of_number(left[0], op.text) if op.verb == "open" else op.name
+        return left if after != left[0] and after in dict(view.rows_like(left[0])) else None
+
+    def shown(self, name: str) -> None:
+        """`leaves` said so and it is written down: as good as the model's own line."""
+        self.trail.finished()
+        self.before.said["item"] = name
+        self._shown = True
 
     def failed(self) -> None:
         """Something about the last turn has to be told to the model."""
@@ -492,10 +512,16 @@ class Repeat:
         seen = seen[-TIMES:]
         if len(seen) < TIMES or not all(s.ops for s in seen):
             return "not learned"
+        if len({s.shown for s in seen}) > 1:
+            return "done in different ways"
         steps = [[(op.verb, op.role) for op in s.ops] for s in seen]
         if steps[0] != steps[1] or steps[0] != steps[2]:
             return "done in different ways"
         before, ops, sources, fixed = self.before.copy(), [], [], set()
+        if seen[0].shown:
+            if (left := self.trail.left(view)) is None:
+                return "the list does not show it finished"
+            before.said["item"] = left[0]
         for i, (verb, role) in enumerate(steps[0]):
             was = [s.ops[i] for s in seen]
             names, texts = ([s.ways[i][k] for s in seen] for k in (0, 1))
@@ -594,7 +620,7 @@ class Repeat:
         self._reads(view)
         ops = [Op.of(cmd, view) for cmd in commands]
         good = clean and bool(ops) and None not in ops and not view.odd
-        seen, before, said = Seen(self.path), self.before, ""
+        seen, before, said = Seen(self.path, shown=self._shown), self.before, ""
         if self._expected is not None and (not good or [o.line() for o in ops] != [o.line() for o in self._expected]):
             said = "the model did a learned step in another way: forgotten"
             self._history.pop(view.shape, None)
@@ -657,6 +683,8 @@ class Repeat:
                 continue
             if op.verb == "item":
                 self.trail.finished()
+            elif op.verb in ("type", "press") and op.role not in LINKS:
+                self.trail.acted = True
             elif op.verb == "open":
                 label = self._label_of_number(self.before.said.get("item", ""), op.text)
                 self.trail.opened(view, label, view.row(label) if label else None)
@@ -667,8 +695,9 @@ class Repeat:
         self._looking = False
         if self._last is not None and not self._last[2]:
             self._follows[self._last[0]].add(view.shape)
-        if item:
+        if item or self._shown:
             self.path, self._mark = (), self.turn
+        self._shown = False
         self._last = (view.shape, view.signature, repeated)
 
     def told(self) -> str:

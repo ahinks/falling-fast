@@ -593,6 +593,7 @@ class Brain:
         self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
         self._by_app = False  # this turn's lines come from `Repeat`, not from the model
         self.unsaid = Unsaid()  # items it left without a line
+        self._view = None  # this turn's page, as `Repeat` reads it
         self.items = Items()  # what is finished of a long job; a session may hand one on
         self.seat = None  # its place at a list that several tabs do (split.py)
         self._reload = ""  # the list, when other tabs changed it since this page was read
@@ -1481,6 +1482,7 @@ class Brain:
             self._inspected = self._inspected or self.cfg.guide  # guide: it waited to look again
             await until.wait(self, cmd, timing)
             return
+        self._item_shown(cmd)
         if self.seat is not None and (why := self.seat.refuses(cmd, self._page_url())):
             if not self._refused_turn:
                 self.feedback.append(why)
@@ -2023,6 +2025,9 @@ class Brain:
             if page is not None and not start and self.cfg.repeat_steps and not self.cfg.dry_run
             else None
         )
+        self._view = view
+        if self.seat is not None and not self.seat.next():
+            self._item_shown(None)  # its last one: there is no next that it could open
         told = bool(self.feedback)  # the model has to read something before it goes on
         if told:
             steps.failed()
@@ -2801,6 +2806,17 @@ class Brain:
         shared = self.seat.hint() if self.seat is not None else ""
         return [said for said in (self.items.for_model(), HINT, shared, left) if said]
 
+    def _item_shown(self, cmd: Command | None) -> None:
+        """Write down the item that the page's own list shows finished, if `cmd` goes on to the next."""
+        steps = self.items.repeat
+        if self._view is None or (left := steps.leaves(self._view, cmd)) is None or not self.items.saw(*left):
+            return
+        steps.shown(left[0])
+        if self.seat is not None:
+            self.seat.ran(Command("item", {"name": left[0], "done": True, "result": left[1]}, "", 0))
+        self.print(f"  {self.items.count()} (the list shows it)")
+        self._log("item", done=True, count=len(self.items.seen), shown=True)
+
     def _items_said(self) -> str:
         if not self.items:
             return ""
@@ -3189,6 +3205,8 @@ class Brain:
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
+            if self.seat is not None and self.seat.over and self._done_summary is None:
+                continue  # "nothing left" is no question: other tabs are still at the list
             if self._done_summary is None and self._asked():
                 # The model needs the user (the prompt says: use say). Another
                 # turn would only ask again on the same screen; the user

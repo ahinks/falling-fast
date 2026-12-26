@@ -114,8 +114,18 @@ class Items:
     seen: dict[str, tuple[bool, str]] = field(default_factory=dict)
     repeat: Repeat = field(default_factory=Repeat, repr=False, compare=False)  # the steps they share
 
+    by_app: set[str] = field(default_factory=set, repr=False, compare=False)  # the list showed it, no line did
+
     def __bool__(self) -> bool:
         return bool(self.seen)
+
+    def saw(self, name: str, says: str) -> bool:
+        """The site's own list shows it finished. False: it is written down already."""
+        if name in self.seen or len(self.seen) >= MAX_ITEMS:
+            return False
+        self.seen[name] = (True, says)
+        self.by_app.add(name)
+        return True
 
     def add(self, name: str, done: bool, result: str) -> str:
         """Why the model should look again, or ""."""
@@ -123,6 +133,9 @@ class Items:
         if before is None and len(self.seen) >= MAX_ITEMS:
             return f"the list is full ({MAX_ITEMS} items)"
         self.seen[name] = (done, result)
+        if name in self.by_app:  # its own line comes late, and may say more
+            self.by_app.discard(name)
+            return ""
         if before and before[0] and done:
             return f'item "{name}" was finished before. Make sure that it was not done twice, and go on with one that is not in the list'
         return ""
