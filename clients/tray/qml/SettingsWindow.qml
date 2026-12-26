@@ -795,6 +795,33 @@ Item {
                 text: settings.view.daily_cap_usd ? "At the limit, a task pauses and asks before it spends more. Only costs the provider reports count: OpenRouter reports them, and calls without a price are named in the question." : "No limit. With one, a task pauses and asks before it spends more."
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Longest a job may run, in minutes"
+                    color: settings.theme.text
+                    font.pixelSize: 14
+                    wrapMode: Text.WordWrap
+                }
+
+                GlassField {
+                    objectName: "longJob"
+                    Layout.preferredWidth: 90
+                    theme: settings.theme
+                    accessibleName: "Longest a job may run, in minutes"
+                    value: String(settings.view.long_job_minutes ?? 30)
+                    onCommitted: text => settings.changed("long_job_minutes", text)
+                }
+            }
+
+            Note {
+                objectName: "longJobNote"
+                text: (settings.view.long_job_minutes ?? 30) > 0 ? "A job goes on past 2 minutes only while it gets somewhere." : "Every job ends after 2 minutes or 10 turns."
+            }
+
             // ---------------------------------------------------------- Learned
             Heading {
                 objectName: "learnedHeading"

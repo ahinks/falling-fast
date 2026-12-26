@@ -496,6 +496,21 @@ Item {
             verify(child("offlineCheckNote").text.indexOf("no screenshot") >= 0);
         }
 
+        function test_the_longest_job_is_set_in_minutes() {
+            const view = root.sample();
+            view.long_job_minutes = 30;
+            show(view);
+            compare(child("longJob").value, "30");
+            verify(child("longJobNote").text.indexOf("only while it gets somewhere") > 0);
+            child("longJob").committed("0");
+            compare(changed.signalArguments[0][0], "long_job_minutes");
+            compare(changed.signalArguments[0][1], "0");
+            view.long_job_minutes = 0;
+            show(view);
+            compare(child("longJob").value, "0");
+            verify(child("longJobNote").text.indexOf("10 turns") > 0);
+        }
+
         function test_being_told_is_on_until_turned_off() {
             show(root.sample());
             verify(child("tellMe").checked, "on by default");

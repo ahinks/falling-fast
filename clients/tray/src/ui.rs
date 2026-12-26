@@ -2784,10 +2784,25 @@ impl qobject::AssistantsModel {
             return;
         };
         let allowed = self.drive_consent && self.drive_platform;
-        if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
-            ui.set_mode(mode, allowed);
+        let chosen = match self.as_mut().rust_mut().ui.as_mut() {
+            Some(ui) => ui.set_mode(mode, allowed),
+            None => false,
+        };
+        if chosen {
+            self.as_mut().remember_mode(mode);
         }
         self.publish();
+    }
+
+    /// Keep the choice for the next start. The benchmark never writes the
+    /// person's file; one that cannot be written only means Dry run then.
+    fn remember_mode(mut self: Pin<&mut Self>, mode: Mode) {
+        if crate::bench::on() {
+            return;
+        }
+        if let Some(Ok(kept)) = settings::settings_path().map(|path| Settings::remember_mode(&path, mode)) {
+            self.as_mut().rust_mut().settings.last_mode = kept;
+        }
     }
 
     pub(crate) fn set_private(mut self: Pin<&mut Self>, on: bool) {
@@ -3811,8 +3826,12 @@ impl qobject::AssistantsModel {
         // the brain and the mode switch all learn it.
         self.as_mut().refresh_settings();
         let allowed = self.drive_consent && self.drive_platform;
-        if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
-            ui.set_mode(Mode::Drive, allowed);
+        let chosen = match self.as_mut().rust_mut().ui.as_mut() {
+            Some(ui) => ui.set_mode(Mode::Drive, allowed),
+            None => false,
+        };
+        if chosen {
+            self.as_mut().remember_mode(Mode::Drive);
         }
         self.publish();
     }
