@@ -1247,13 +1247,21 @@ impl<T: Transport> Client<T> {
         m: &Mapping,
         tree: &[privacy::AxNode],
     ) -> Result<Option<&'static str>, String> {
-        let [x, y] = [el.x + el.w / 2, el.y + el.h / 2];
-        let (gx, gy) = m.to_global(x, y)?;
+        let at = [el.x + el.w / 2, el.y + el.h / 2];
+        let (gx, gy) = m.to_global(at[0], at[1])?;
         let Some(top) = self.b.ax.window_at(gx, gy).filter(|t| t.pid == target.pid) else {
             return Ok(None);
         };
-        if !privacy::takes_click(tree, el, [x, y], &top, m.to_frame(top.rect)) {
+        let Some(to) = privacy::takes_click(tree, el, at, &top, m.to_frame(top.rect)) else {
             return Ok(None);
+        };
+        let [x, y] = to;
+        if to != at {
+            let (gx, gy) = m.to_global(x, y)?;
+            let there = self.b.ax.window_at(gx, gy);
+            if there.is_none_or(|t| (t.pid, t.rect, t.popup) != (top.pid, top.rect, top.popup)) {
+                return Ok(None);
+            }
         }
         let click = Line::Click {
             x,

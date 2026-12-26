@@ -466,7 +466,7 @@ pub fn element_table_with_windows(
     binding: TargetBinding,
     frame: [u32; 2],
 ) -> (Vec<AxElement>, Vec<Option<String>>, bool) {
-    type Found<'a> = Vec<(u8, &'a AxNode, Option<String>, Option<&'a str>)>;
+    type Found<'a> = Vec<(u8, &'a AxNode, Option<String>, Option<&'a str>, bool)>;
     let mut found: Found = Vec::new();
     /// `dialog`: the text of the innermost dialog `n` sits in. A dialog with
     /// no text keeps the one around it: the field is never dropped.
@@ -476,6 +476,7 @@ pub fn element_table_with_windows(
         frame: [u32; 2],
         dialog: Option<&str>,
         window: Option<&'a str>,
+        combo: Option<[i64; 4]>,
         out: &mut Found<'a>,
     ) {
         if n.secure || n.owner != Some(binding) {
@@ -493,21 +494,24 @@ pub fn element_table_with_windows(
             None
         };
         if let (Some(g), true) = (group, inside) {
-            out.push((g, n, dialog.map(str::to_string), window));
+            // The choices of an open combo box. Its present one is in the box.
+            let choice = matches!(n.role.as_str(), "row" | "menuitem") && combo.is_some_and(|c| !holds(c, [cx, cy]));
+            out.push((g, n, dialog.map(str::to_string), window, choice));
         }
         let own = n.dialog.then(|| dialog_text(n, binding)).filter(|t| !t.is_empty());
         let inner = own.as_deref().or(dialog);
         let window = if n.role == "window" { n.title.as_deref() } else { window };
+        let combo = if n.role == "combobox" { Some(n.rect) } else { combo };
         for c in &n.children {
-            walk(c, binding, frame, inner, window, out);
+            walk(c, binding, frame, inner, window, combo, out);
         }
     }
     for r in roots {
-        walk(r, binding, frame, None, r.title.as_deref(), &mut found);
+        walk(r, binding, frame, None, r.title.as_deref(), None, &mut found);
     }
     // An app that is one dialog has nothing behind it.
     let over = found.iter().any(|f| f.2.is_none());
-    found.sort_by_key(|(g, n, dialog, _)| (*g, dialog.is_none(), n.rect[1], n.rect[0]));
+    found.sort_by_key(|(g, n, dialog, _, choice)| (*g, !choice, dialog.is_none(), n.rect[1], n.rect[0]));
     let truncated = found.len() > MAX_ELEMENTS;
     let windows = found
         .iter()
@@ -518,7 +522,7 @@ pub fn element_table_with_windows(
         .into_iter()
         .take(MAX_ELEMENTS)
         .enumerate()
-        .map(|(i, (_, n, dialog, _))| AxElement {
+        .map(|(i, (_, n, dialog, _, choice))| AxElement {
             n: Some(i as u32 + 1),
             role: n.role.clone(),
             title: n.title.clone(),
@@ -527,7 +531,10 @@ pub fn element_table_with_windows(
             id: n.id.clone(),
             value: n.value.clone(),
             enabled: (!n.enabled).then_some(false),
-            layer: (over && dialog.is_some()).then(|| "dialog".into()),
+            layer: match choice {
+                true => Some("menu".into()),
+                false => (over && dialog.is_some()).then(|| "dialog".into()),
+            },
             dialog,
             single_line: n.single_line.then_some(true),
             x: n.rect[0],
@@ -556,12 +563,22 @@ pub fn typed_in(table: &[AxElement], el: AxElement) -> AxElement {
 /// have it: borders and shadows, which one of them counts in.
 const WINDOW_SLACK: i64 = 12;
 
-/// Whether a click at `at` presses `el` and nothing else. A line is approved by
+/// How far from its window the app may have what is in a popup: GTK 4 counts
+/// from inside the shadow.
+const POPUP_SHADOW: i64 = 40;
+
+/// Where a click for `at` presses `el` and nothing else. A line is approved by
 /// the element's name, so whatever else could take the click there is a no:
 /// another window on top, a dialog or control over it, another control inside
 /// it, a scrolled list that cuts it off, or an element that is there twice.
 /// `top`: the window on top at that point, its place in frame pixels.
-pub fn takes_click(roots: &[AxNode], el: &AxElement, at: [i64; 2], top: &TopWindow, place: [i64; 4]) -> bool {
+pub fn takes_click(
+    roots: &[AxNode],
+    el: &AxElement,
+    at: [i64; 2],
+    top: &TopWindow,
+    place: [i64; 4],
+) -> Option<[i64; 2]> {
     fn find<'a>(nodes: &'a [AxNode], el: &AxElement, path: &mut Vec<&'a AxNode>, out: &mut Vec<Vec<&'a AxNode>>) {
         for n in nodes {
             path.push(n);
@@ -575,19 +592,31 @@ pub fn takes_click(roots: &[AxNode], el: &AxElement, at: [i64; 2], top: &TopWind
     }
     let mut paths = Vec::new();
     find(roots, el, &mut Vec::new(), &mut paths);
-    let [path] = &paths[..] else { return false };
+    let [path] = &paths[..] else { return None };
     let around = &path[..path.len() - 1];
-    let Some(outer) = around.iter().position(|n| n.role == "window" || n.dialog) else {
-        return false;
-    };
+    let outer = around.iter().position(|n| n.role == "window" || n.dialog)?;
     let (window, around) = (around[outer], &around[outer..]);
+    let cut = |n: &&AxNode| n.rect[2] > 0 && n.rect[3] > 0 && !holds(n.rect, at);
+    // The choices of a GTK 4 combo box are rows in a popup. Something around
+    // the element is that very popup: it has its size, and is next to it.
+    let popup = |n: &&&AxNode| {
+        (0..2).all(|i| (n.rect[i + 2] - place[i + 2]).abs() <= 1 && (n.rect[i] - place[i]).abs() <= POPUP_SHADOW)
+    };
+    if let Some(i) = around.iter().rposition(|n| top.popup && popup(&n)) {
+        let to = [
+            at[0] + place[0] - around[i].rect[0],
+            at[1] + place[1] - around[i].rect[1],
+        ];
+        let sure = holds(place, to) && !around[i..].iter().any(cut) && !in_the_way(around[i], path, false, at);
+        return sure.then_some(to);
+    }
     // What a menu or a combo box opens is a window of its own, though the app
     // has it inside what opened it.
     let opened = |n: &&AxNode| matches!(n.role.as_str(), "menuitem" | "combobox");
     let from = if el.role == "menuitem" && around.iter().any(opened) {
         let ends = [el.x - place[0], place[0] + place[2] - el.x - el.w];
         if !top.popup || !holds(place, at) || ends.iter().any(|d| !(0..=WINDOW_SLACK).contains(d)) {
-            return false;
+            return None;
         }
         around[around.len() - 1]
     } else {
@@ -596,13 +625,12 @@ pub fn takes_click(roots: &[AxNode], el: &AxElement, at: [i64; 2], top: &TopWind
         let named = window.title.as_deref().unwrap_or("").trim();
         let same = (named == top.title.trim() || (named.is_empty() && top.alone))
             && (0..2).all(|i| (own[i] - there[i]).abs() <= WINDOW_SLACK);
-        let cut = |n: &&AxNode| n.rect[2] > 0 && n.rect[3] > 0 && !holds(n.rect, at);
         if !same || around.iter().any(cut) {
-            return false;
+            return None;
         }
         window
     };
-    !in_the_way(from, path, false, at)
+    (!in_the_way(from, path, false, at)).then_some(at)
 }
 
 fn names(n: &AxNode) -> (&Option<String>, &Option<String>) {
@@ -813,7 +841,7 @@ mod tests {
             [0; 4],
             vec![part("window", "Files", FILES, nodes)],
         )];
-        takes_click(&roots, &el, [x + w / 2, y + h / 2], &window, top.1)
+        takes_click(&roots, &el, [x + w / 2, y + h / 2], &window, top.1).is_some()
     }
 
     #[test]
@@ -851,6 +879,88 @@ mod tests {
         assert!(takes(list(140), "Report", ON_TOP) && !takes(list(110), "Report", ON_TOP));
     }
 
+    /// As GNOME Tweaks has it: the popup's content counts from inside its shadow.
+    #[test]
+    fn a_choice_of_an_open_gtk_4_combo_box_is_clicked_where_it_is() {
+        let row = |name: &str, y: i64| {
+            part(
+                "row",
+                name,
+                [473, y, 184, 37],
+                vec![part("text", name, [473, y, 160, 19], vec![])],
+            )
+        };
+        let page = |size: i64, over: Vec<AxNode>| {
+            let list = part(
+                "group",
+                "",
+                [467, 226, 196, 308],
+                vec![row("Lower", 337), row("Minimize", 374)],
+            );
+            let popup = part("group", "", [467, 214, 198, size], [vec![list], over].concat());
+            let now = part("row", "None", [510, 190, 38, 23], vec![]);
+            vec![
+                part("combobox", "Middle-Click", [58, 177, 528, 55], vec![now, popup]),
+                part("row", "Minimize", [58, 360, 528, 55], vec![]),
+            ]
+        };
+        let (at, place) = ([565, 392], [455, 202, 198, 322]);
+        let pressed = |nodes: Vec<AxNode>, place: [i64; 4], popup: bool| {
+            let el = AxElement {
+                role: "row".into(),
+                title: Some("Minimize".into()),
+                x: 473,
+                y: 374,
+                w: 184,
+                h: 37,
+                ..Default::default()
+            };
+            let top = TopWindow {
+                popup,
+                ..Default::default()
+            };
+            takes_click(&[part("window", "Files", FILES, nodes)], &el, at, &top, place)
+        };
+        assert_eq!(pressed(page(322, vec![]), place, true), Some([553, 380]));
+        assert_eq!(pressed(page(300, vec![]), place, true), None, "another popup");
+        assert_eq!(
+            pressed(page(322, vec![]), [380, 202, 198, 322], true),
+            None,
+            "too far off"
+        );
+        assert_eq!(pressed(page(322, vec![]), place, false), None, "another window");
+        let over = part("button", "Delete", [500, 380, 80, 30], vec![]);
+        assert_eq!(pressed(page(322, vec![over]), place, true), None);
+
+        let own = |mut n: AxNode| {
+            fn mark(n: &mut AxNode) {
+                (n.owner, n.enabled) = (Some(APP), true);
+                n.children.iter_mut().for_each(mark);
+            }
+            mark(&mut n);
+            n
+        };
+        let (table, _) = element_table(
+            &page(322, vec![]).into_iter().map(own).collect::<Vec<_>>(),
+            APP,
+            [800, 600],
+        );
+        let rows: Vec<_> = table
+            .iter()
+            .filter(|e| e.role == "row")
+            .map(|e| (e.title.as_deref().unwrap(), e.layer.as_deref()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Lower", Some("menu")),
+                ("Minimize", Some("menu")),
+                ("None", None),
+                ("Minimize", None)
+            ]
+        );
+    }
+
     #[test]
     fn a_window_without_a_name_is_known_when_the_app_has_no_other_there() {
         let row = part("row", "Report", [0, 100, 400, 40], vec![]);
@@ -869,7 +979,7 @@ mod tests {
                 alone,
                 ..Default::default()
             };
-            assert_eq!(takes_click(&roots, &el, [200, 120], &top, FILES), alone);
+            assert_eq!(takes_click(&roots, &el, [200, 120], &top, FILES).is_some(), alone);
         }
     }
 
