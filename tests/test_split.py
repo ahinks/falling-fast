@@ -25,6 +25,7 @@ class Office:
         self.folder, self.total, self.most = folder, total, most
         self.booked, self.closed, self.tabs = [], [], []
         self.links = []
+        self.idle = 0  # requests to a model that had nothing left to do
 
     async def tab(self):
         tab = Tab(self)
@@ -125,6 +126,7 @@ class Tab(Orders):
         if shared and (m := re.search(r"(?:Now|Then) open Order (\d+)", prompt)):
             after = int(m[1])
         elif shared:
+            self.office.idle += self.stage == "list"
             return said or 'say "nothing left"'
         after = after or next((n for n in range(1, self.office.total + 1) if n not in done), 0)
         return said + (f"press #{after}" if after else 'done "All closed"')
@@ -242,6 +244,7 @@ def test_a_model_that_never_says_what_is_finished(tmp_path, monkeypatch):
         each_once(office)
         assert len(office.tabs) == 3 and "30 items done" in notes(office)
         assert "steps needed no model" in notes(office) and "Order 7: closed" in notes(office)
+        assert not office.idle, "a tab with nothing left asks no model"
 
     play(tmp_path, monkeypatch, check)
 

@@ -431,6 +431,10 @@ class Repeat:
         self.before.said["item"] = name
         self._shown = True
 
+    def passed(self, view: View) -> None:
+        """Nothing was left to do on this page."""
+        self._ends(view, False, False)
+
     def failed(self) -> None:
         """Something about the last turn has to be told to the model."""
         if self._last is None:

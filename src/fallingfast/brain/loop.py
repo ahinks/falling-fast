@@ -2029,6 +2029,9 @@ class Brain:
         self._view = view
         if self.seat is not None and not self.seat.next():
             self._item_shown(None)  # its last one: there is no next that it could open
+            if self.seat.over and view is not None:
+                steps.passed(view)
+                return 0, False  # nothing to ask a model about
         told = bool(self.feedback)  # the model has to read something before it goes on
         if told:
             steps.failed()
