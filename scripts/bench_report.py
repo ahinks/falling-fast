@@ -911,6 +911,8 @@ def gamut_table(runs_dir: Path) -> list[str]:
         each = ", ".join(f"${c:.2f}" for c in cost)
         big_rows.append(f"| {way} | {passed} | {each} | ${statistics.mean(cost):.2f} |")
     second = ways["Opus directs, Haiku works in Falling Fast"][1]
+    books = big["local_books_only"]
+    alone_usd = statistics.mean(r["director_usd"] for r in ways["Opus alone"])
     asked = costs["apps"]
     again = asked["replayed_with_everyday_apps"]
     return [
@@ -937,6 +939,14 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "| Way | Checks passed | Cost of each run | Average |",
         "|---|---:|---:|---:|",
         *big_rows,
+        "",
+        f"**The book search with a free local model as the helper** (26 December 2026, one run): "
+        f"{books['checks_passed']} of {books['checks']} checks, ${books['director_usd']:.2f}, {books['minutes']} minutes. "
+        f"That is about what Opus alone paid for all four jobs (${alone_usd:.2f}). The local model cost nothing, but Opus "
+        f"did most of the work. Both website tasks came back without an answer, because that site draws its stars with a "
+        "style sheet and this model gets only the text. Of two app tasks one was right; the other had the total in the "
+        f"wrong cell and said it was right. ${books['cache_rewrites_usd']:.2f} went to a prompt cache that ran out while "
+        "Opus waited. Do not pair an expensive director with a slow helper.",
         "",
         "**The painting**, marked by a judge that was not told who made which:",
         "",

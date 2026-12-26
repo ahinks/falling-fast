@@ -101,5 +101,24 @@
    "run": 2,
    "blind_mark": 4
   }
- ]
+ ],
+ "local_books_only": {
+  "date": "2026-12-26",
+  "way": "Opus directs, a local model works in Falling Fast",
+  "job": "books",
+  "checks_passed": 9,
+  "checks": 9,
+  "director_usd": 3.22,
+  "director_usd_without_start": 1.24,
+  "director_calls": 31,
+  "worker_usd": 0,
+  "minutes": 70,
+  "browser_tasks_handed_over": 2,
+  "browser_tasks_with_an_answer": 0,
+  "app_tasks_handed_over": 2,
+  "app_tasks_right": 1,
+  "act_calls_by_director": 62,
+  "cache_rewrites_usd": 1.74,
+  "note": "The stars on that website are drawn by its style sheet and are not in the page's text, which is all this model gets. Opus had LibreOffice Calc on the same desktop load the pages instead. The spreadsheet came back with the total in the wrong cell, reported as right; Opus moved it. One run, on 4 processor cores."
+ }
 }

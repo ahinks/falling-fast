@@ -45,6 +45,8 @@ The second run showed more faults of ours, and those are fixed too. 8 of its mis
 | Opus alone | 44/44, 44/44 | $3.32, $3.19 | $3.25 |
 | Opus directs, Haiku works in Falling Fast | 44/44, 44/44 | $2.73, $4.72 | $3.73 |
 
+**The book search with a free local model as the helper** (26 December 2026, one run): 9 of 9 checks, $3.22, 70 minutes. That is about what Opus alone paid for all four jobs ($3.25). The local model cost nothing, but Opus did most of the work. Both website tasks came back without an answer, because that site draws its stars with a style sheet and this model gets only the text. Of two app tasks one was right; the other had the total in the wrong cell and said it was right. $1.74 went to a prompt cache that ran out while Opus waited. Do not pair an expensive director with a slow helper.
+
 **The painting**, marked by a judge that was not told who made which:
 
 ![Six paintings of a house by a lake at sunset. The two whose strokes Opus sent through Falling Fast got 9 out of 10, the two by Opus alone 7, the two that Opus described and Haiku painted 4 and 4.5.](assets/falling-fast-paintings.png)
