@@ -32,6 +32,8 @@ MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this m
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
 MAX_TEXT = 200
 PROMPT_VALUE_CHARS = 60
+CELL = re.compile(r"[A-Z]{1,3}[1-9]\d{0,6}")
+GOES_TO = "goes to a cell, text for a cell does not go here"  # LibreOffice gives this field no name
 SHEET_ROW = re.compile(r"\d+: [A-Z]{1,3} ")  # a spreadsheet's row: "7: A Pen | B 3"
 MAX_LINES_TEXT = 500  # of a field with several lines
 CLIPPED = (200, 500)  # where the clients stop reading a field (Windows and the extension, Linux)
@@ -277,6 +279,11 @@ class ElementTable:
         out = []
         listed = list(self.elements.items())[:limit]
         controls = [el for _, el in listed if element_role(el) in CONTROL_ROLES]
+        sheet = any(
+            (element_role(el) == "menuitem" and element_name(el) == "Sheet")
+            or (element_role(el) == "row" and SHEET_ROW.match(element_name(el)))
+            for _, el in listed
+        )
         for n, el in listed:
             if picture and _adds_nothing(el, controls):
                 continue
@@ -284,6 +291,8 @@ class ElementTable:
             if space == "norm1000":
                 cx, cy = round(cx * 1000 / max(1, self.width)), round(cy * 1000 / max(1, self.height))
             name, value = self._said(el)
+            if sheet and not name and el["role"] in TEXT_ROLES and CELL.fullmatch(value):
+                name = GOES_TO
             line = f"#{n} {element_role(el)}"
             if name:
                 whole = element_role(el) == "row" and SHEET_ROW.match(name)

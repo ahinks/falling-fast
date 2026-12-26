@@ -241,4 +241,5 @@ def test_a_file_manager_comes_with_the_keys_small_models_get_wrong():
     assert everyday.FILE_KEYS not in before and everyday.FILE_KEYS in after
     assert everyday.tip("Thunar") and everyday.tip("explorer") and everyday.tip("File Manager")
     assert "ctrl+2" in everyday.tip("Thunar")[0] and "ctrl+2" not in everyday.tip("Dolphin")[0]
+    assert "tab" in everyday.tip("LibreOffice Calc")[0] and not everyday.tip("Calculator")
     assert not (everyday.tip("Kate") or everyday.tip("Finder") or everyday.tip(None))

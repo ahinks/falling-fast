@@ -101,9 +101,19 @@ FILE_KEYS = (
 THUNAR_LIST = " Files shown as icons are missing from the list above and find does not see them: press ctrl+2 first, then each file is a row."
 
 
+SHEETS = frozenset(["libreoffice calc", "libreoffice-calc", "excel", "microsoft excel", "gnumeric"])
+SHEET_KEYS = (
+    "In this spreadsheet: type without a #N writes in the current cell, A1 in a new sheet. "
+    'For a row: type "Pen", press tab, type "3", press return, which goes to the start of the next row.'
+)
+
+
 def tip(app: str | None) -> list[str]:
     """What small models get wrong in this app: the same keys in all of these."""
-    if " ".join((app or "").lower().split()) not in FILE_NAMES:
+    name = " ".join((app or "").lower().split())
+    if name in SHEETS:
+        return [SHEET_KEYS]
+    if name not in FILE_NAMES:
         return []
     return [FILE_KEYS + (THUNAR_LIST if icons_unlisted(app) else "")]
 

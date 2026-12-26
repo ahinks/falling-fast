@@ -640,6 +640,15 @@ def test_a_spreadsheets_row_is_shown_whole():
     assert row in whole and "x" * 61 not in other
 
 
+def test_the_field_that_goes_to_a_cell_says_so():
+    """LibreOffice gives it no name, and a small model typed a table into it."""
+    where = dict(x=4, y=10, w=80, h=16)
+    box, menu = dict(n=1, role="field", value="A1", **where), dict(n=2, role="menuitem", title="Sheet", **where)
+    assert "goes to a cell" in parse_table(payload(box, menu)).lines()[0]
+    assert "goes to a cell" not in parse_table(payload(box, dict(menu, title="File"))).lines()[0]
+    assert "goes to a cell" not in parse_table(payload(dict(box, title="Vitamin"), menu)).lines()[0]
+
+
 def test_an_open_dialog_is_named_to_a_model_without_pictures():
     where = dict(role="button", x=4, y=10, w=80, h=16)
     back, front = dict(n=2, title="Save", **where), dict(n=1, title="Next", layer="dialog", **where)
