@@ -1632,8 +1632,8 @@ def editor_text_area(el: dict, app: str | None) -> bool:
 
 # Return on one of these submits the form it is in; Space only ticks it.
 TICK_ROLES = {"AXCheckBox", "AXRadioButton", "checkbox", "radio"}
-# A bare sign that only moves or opens: page and month arrows, menus.
-MOVES = frozenset("‹›«»<>←→…⋯⋮☰+")
+# A bare sign that only moves or opens: page and month arrows, menus, help.
+MOVES = frozenset("‹›«»<>←→…⋯⋮☰+.?")
 CROSSES = frozenset("×✕✖✗⨯")
 
 

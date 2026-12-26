@@ -256,7 +256,7 @@ def test_a_button_without_a_name_asks_in_a_risky_task(name, role):
     assert asks(name, role=role, ancestor="Delete reports")
 
 
-@pytest.mark.parametrize("name", ["›", "<", "+", "⋮", "☰"])
+@pytest.mark.parametrize("name", ["›", "<", "+", "⋮", "☰", "...", "?"])
 def test_arrows_menus_and_plus_do_not(name):
     assert not asks(name, PAYS)
 
