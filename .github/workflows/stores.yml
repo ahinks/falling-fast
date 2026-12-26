@@ -1,0 +1,82 @@
+# When a release is published: hand its browser extension in at the Chrome and
+# Edge stores. By hand too, on main. Each job runs only when its keys are there
+# (docs/publishing.md). The stores review it before anyone gets it, and a
+# version that is there already is not sent again.
+name: Stores
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stores
+  cancel-in-progress: false
+
+jobs:
+  ready:
+    name: ready
+    if: github.event_name == 'release' && !github.event.release.prerelease || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      chrome: ${{ steps.set.outputs.chrome }}
+      edge: ${{ steps.set.outputs.edge }}
+    steps:
+      # A job cannot ask whether a secret is there, so it is asked here: only yes or no.
+      - name: What is set up
+        id: set
+        env:
+          CHROME: ${{ secrets.CHROME_SERVICE_ACCOUNT != '' && secrets.CHROME_EXTENSION_ID != '' }}
+          EDGE: ${{ secrets.EDGE_API_KEY != '' && secrets.EDGE_PRODUCT_ID != '' }}
+        run: |
+          echo "chrome=$CHROME" >> "$GITHUB_OUTPUT"
+          echo "edge=$EDGE" >> "$GITHUB_OUTPUT"
+          echo "Chrome: $CHROME. Edge: $EDGE." >> "$GITHUB_STEP_SUMMARY"
+
+  chrome:
+    name: chrome
+    needs: ready
+    if: needs.ready.outputs.chrome == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Send it to the Chrome Web Store
+        env:
+          CHROME_SERVICE_ACCOUNT: ${{ secrets.CHROME_SERVICE_ACCOUNT }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+        run: |
+          python3 clients/browser/build.py dist
+          python3 scripts/ci/stores.py chrome dist/falling-fast-chrome.zip
+
+  edge:
+    name: edge
+    needs: ready
+    if: needs.ready.outputs.edge == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Send it to Microsoft Edge Add-ons
+        env:
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+        run: |
+          python3 clients/browser/build.py dist
+          python3 scripts/ci/stores.py edge dist/falling-fast-chrome.zip

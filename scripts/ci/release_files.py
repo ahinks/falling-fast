@@ -15,7 +15,9 @@ import sys
 from pathlib import Path
 
 INSTALLERS = ("FallingFast-linux-x86_64.AppImage", "FallingFast-windows-x64.msi")
-ALLOWED = frozenset(INSTALLERS + ("fallingfast-sbom.spdx.json", "SHA256SUMS"))
+# The add-on Mozilla signed, and where an installed copy looks for the next one.
+FIREFOX = ("falling-fast-firefox.xpi", "firefox-updates.json")
+ALLOWED = frozenset(INSTALLERS + FIREFOX + ("fallingfast-sbom.spdx.json", "SHA256SUMS"))
 
 
 def sha256(path: Path) -> str:

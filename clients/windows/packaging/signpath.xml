@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What SignPath signs: our two programs inside the MSI, then the MSI. Paste it
+     into the project's artifact configuration there (docs/publishing.md). The
+     rest in the MSI (Python, Qt) is not ours, and is not signed as ours. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <msi-file path="FallingFast-windows-x64.msi">
+      <pe-file path="app/fallingfast-tray.exe">
+        <authenticode-sign/>
+      </pe-file>
+      <pe-file path="bin/fallingfast-windows.exe">
+        <authenticode-sign/>
+      </pe-file>
+      <authenticode-sign/>
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

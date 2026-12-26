@@ -30,6 +30,8 @@ RELEASE = [
     "FallingFast-linux-x86_64.AppImage",
     "FallingFast-windows-x64.msi",
     "fallingfast-sbom.spdx.json",
+    "falling-fast-firefox.xpi",
+    "firefox-updates.json",
 ]
 
 
@@ -110,4 +112,27 @@ def test_release_yml_drafts_by_hand_without_a_public_tag():
     assert "--draft" in create and "--verify-tag" not in create and '--target "$GITHUB_SHA"' in create
     assert "--draft=false" not in text
     # Publishing makes the tag, which starts this again: no job may build then.
-    assert text.count("needs.version.outputs.build == 'true'") == 3
+    assert text.count("needs.version.outputs.build == 'true'") == 5
+
+
+def test_no_key_leaves_the_release_as_it_was():
+    """Signing and the stores run only with their secrets, and a secret is never written to a file or the log."""
+    folder = ROOT / ".github" / "workflows"
+
+    def jobs(name):
+        text = (folder / name).read_text().split("\njobs:\n", 1)[1]
+        parts = re.split(r"(?m)^  ([\w-]+):\n", text)
+        return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+    release, stores = jobs("release.yml"), jobs("stores.yml")
+    assert "&& needs.version.outputs.signing != 'none'\n" in release["msi-sign"]
+    assert "&& needs.version.outputs.firefox == 'true'\n" in release["firefox"]
+    assert "needs: [version, appimage, msi, msi-sign, firefox]" in release["release"]
+    # The job that builds, with everything it downloads, can ask nobody for a signature.
+    assert "id-token" not in release["msi"] and "secrets." not in release["msi"]
+    for job in ("chrome", "edge"):
+        assert f"    if: needs.ready.outputs.{job} == 'true'\n" in stores[job]
+    for text in (*release.values(), *stores.values()):
+        for line in text.splitlines():  # only as a setting of a step, never inside a command
+            if "secrets." in line:
+                assert re.fullmatch(r" +[\w-]+: \$\{\{ secrets\.[^}]+ \}\}", line), line

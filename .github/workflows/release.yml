@@ -7,6 +7,9 @@
 #   FallingFast-linux-x86_64.AppImage  clients/linux/packaging/build-appimage.sh
 #   FallingFast-windows-x64.msi        clients/windows/packaging/build-msi.ps1 (bundles the
 #                                   pinned python.org embeddable Python, signed by the PSF)
+# With the accounts in docs/publishing.md set up, also: the MSI is signed (msi-sign),
+# and falling-fast-firefox.xpi is the browser extension signed by Mozilla (firefox).
+# Without them those two jobs do not run, and the MSI is not signed.
 name: Release
 
 on:
@@ -35,6 +38,8 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       build: ${{ steps.tag.outputs.build }}
+      signing: ${{ steps.set.outputs.signing }}
+      firefox: ${{ steps.set.outputs.firefox }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -58,6 +63,20 @@ jobs:
           fi
           echo "tag=$want" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
+      # A job cannot ask whether a secret is there, so it is asked here: only yes or no.
+      - name: What is set up (docs/publishing.md)
+        id: set
+        env:
+          AZURE: ${{ secrets.AZURE_CLIENT_ID != '' }}
+          SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          MOZILLA: ${{ secrets.AMO_API_KEY != '' && secrets.AMO_API_SECRET != '' }}
+        run: |
+          signing=none
+          if [ "$SIGNPATH" = true ]; then signing=signpath; fi
+          if [ "$AZURE" = true ]; then signing=azure; fi
+          echo "signing=$signing" >> "$GITHUB_OUTPUT"
+          echo "firefox=$MOZILLA" >> "$GITHUB_OUTPUT"
+          echo "Signing the MSI: $signing. Signing the Firefox extension: $MOZILLA." >> "$GITHUB_STEP_SUMMARY"
 
   appimage:
     name: appimage
@@ -107,6 +126,8 @@ jobs:
     if: needs.version.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.msi.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -143,15 +164,161 @@ jobs:
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item "clients/windows/packaging/out/FallingFast-$version-x64.msi" out/FallingFast-windows-x64.msi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        id: msi
         with:
           name: release-msi
           path: out/FallingFast-windows-x64.msi
           if-no-files-found: error
           retention-days: 7
+      # Our programs are signed first and packed again, so they are signed inside too.
+      - name: What is in the MSI, for msi-sign
+        if: needs.version.outputs.signing == 'azure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: msi-parts
+          path: |
+            clients/windows/packaging/out/stage
+            clients/windows/packaging/out/license.rtf
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Apart from the build, so that nothing the build downloads can ask for a signature.
+  msi-sign:
+    name: msi-sign
+    needs: [version, msi]
+    if: needs.version.outputs.build == 'true' && needs.version.outputs.signing != 'none'
+    runs-on: windows-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      id-token: write       # signs in to Azure without a password
+    env:
+      OUT: ${{ github.workspace }}\clients\windows\packaging\out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The version, and a folder for the result
+        id: v
+        shell: pwsh
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)$') { throw "tag $env:TAG is not vMAJOR.MINOR.PATCH" }
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+
+      # Azure Artifact Signing: our two programs, pack, then the MSI.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: needs.version.outputs.signing == 'azure'
+        with:
+          name: msi-parts
+          path: clients/windows/packaging/out
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3.1.1
+        if: needs.version.outputs.signing == 'azure'
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign our programs
+        if: needs.version.outputs.signing == 'azure'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          files: |
+            ${{ env.OUT }}\stage\app\fallingfast-tray.exe
+            ${{ env.OUT }}\stage\bin\fallingfast-windows.exe
+      - name: Pack the MSI again
+        if: needs.version.outputs.signing == 'azure'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          clients/windows/packaging/pack-msi.ps1 -Version $env:VERSION
+          Copy-Item "$env:OUT\FallingFast-$env:VERSION-x64.msi" out\FallingFast-windows-x64.msi
+      - name: Sign the MSI
+        if: needs.version.outputs.signing == 'azure'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          files: ${{ github.workspace }}\out\FallingFast-windows-x64.msi
+
+      # SignPath: a person approves each release there, so this waits up to five hours.
+      - name: Sign with SignPath
+        if: needs.version.outputs.signing == 'signpath'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb  # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: falling-fast
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: msi
+          github-artifact-id: ${{ needs.msi.outputs.artifact }}
+          wait-for-completion-timeout-in-seconds: "18000"
+          output-artifact-directory: out
+
+      - name: It is signed, complete, and installs
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $msi = "out/FallingFast-windows-x64.msi"
+          clients/windows/packaging/check-signed.ps1 -Msi $msi
+          python -I scripts/ci/check_msi.py tables $msi
+          if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
+          clients/windows/packaging/check-msi.ps1 -Msi $msi -Version $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-msi
+          path: out/FallingFast-windows-x64.msi
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  firefox:
+    name: firefox
+    needs: version
+    if: needs.version.outputs.build == 'true' && needs.version.outputs.firefox == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      # Mozilla signs a version once, so each run has a number of its own.
+      - name: Pack it and have Mozilla sign it
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          here="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
+          python3 clients/browser/build.py dist --update-url "$here/latest/download/firefox-updates.json" --build "$GITHUB_RUN_NUMBER"
+          python3 scripts/ci/stores.py firefox dist/falling-fast-firefox.zip out "$here/download/$TAG/falling-fast-firefox.xpi"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-firefox
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
 
   release:
     name: draft-release
-    needs: [version, appimage, msi]
+    needs: [version, appimage, msi, msi-sign, firefox]
     if: ${{ !cancelled() && !failure() && needs.version.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20

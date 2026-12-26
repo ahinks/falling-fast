@@ -10,7 +10,7 @@ import pytest
 
 @pytest.mark.skipif(sys.platform != "win32" and not shutil.which("pwsh"), reason="needs PowerShell")
 def test_wix_cache_follows_the_requested_version(tmp_path):
-    script = Path(__file__).resolve().parents[1] / "clients/windows/packaging/build-msi.ps1"
+    script = Path(__file__).resolve().parents[1] / "clients/windows/packaging/pack-msi.ps1"
     build = script.read_text(encoding="utf-8")
     # Run just the tool selection. The fake installer records the version
     # as plain text instead of downloading or executing any binaries.

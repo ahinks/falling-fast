@@ -350,5 +350,5 @@ def test_the_build_links_the_c_runtime_in_and_checks_the_client():
     assert "-C target-feature=+crt-static" in flags
     copied = script.index('-Destination (Join-Path $Stage "bin")')
     check = script.index('check_msi.py") imports (Join-Path $Stage "bin\\fallingfast-windows.exe")')
-    assert copied < check < script.index("5/5 MSI")
+    assert copied < check < script.index('pack-msi.ps1") -Version')
     assert 'throw "the client needs a Visual C++ runtime DLL' in script[check:]

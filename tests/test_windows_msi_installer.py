@@ -22,7 +22,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "clients/windows/packaging"
 WXS_TEXT = (PKG / "FallingFast.wxs").read_text(encoding="utf-8")
-SCRIPT = (PKG / "build-msi.ps1").read_text(encoding="utf-8")
+SCRIPT = "".join((PKG / name).read_text(encoding="utf-8") for name in ("build-msi.ps1", "pack-msi.ps1"))
 START = (PKG / "fallingfast.cmd").read_text(encoding="utf-8")
 CHECK = (PKG / "check-msi.ps1").read_text(encoding="utf-8")
 WORKFLOWS = {
@@ -146,7 +146,27 @@ def test_fallingfast_wxs_defines_nothing_wixui_minimal_defines():
     # SetProperty is a custom action named Set<Id>; the property it sets is not defined.
     clashes = {kind: ours[kind] & WIXUI_MINIMAL_502[kind] for kind in ours}
     assert not any(clashes.values()), clashes
-    assert ours["Property"] == {"ARPURLINFOABOUT", "ARPHELPLINK", "ARPPRODUCTICON"}, "the check sees our properties"
+    start = {"WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT", "WIXUI_EXITDIALOGOPTIONALCHECKBOX"}
+    assert ours["Property"] == {"ARPURLINFOABOUT", "ARPHELPLINK", "ARPPRODUCTICON"} | start, "it sees our properties"
+
+
+def test_the_last_page_can_start_it():
+    pkg = wxs().find(f"{W}Package")
+    props = {p.get("Id"): p.get("Value") for p in pkg.findall(f"{W}Property")}
+    assert props["WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT"] == "Start Falling Fast"
+    assert props["WIXUI_EXITDIALOGOPTIONALCHECKBOX"] == "1"
+    (start,) = pkg.findall(f"{W}CustomAction")
+    assert start.get("ExeCommand") == '"[INSTALLFOLDER]app\\fallingfast-tray.exe"'
+    # From the page only, so an install without pages starts nothing, and never as administrator.
+    assert start.get("Return") == "asyncNoWait" and start.get("Execute") is start.get("Impersonate") is None
+    (finish,) = pkg.findall(f"{W}UI/{W}Publish")
+    assert (finish.get("Dialog"), finish.get("Control"), finish.get("Value")) == (
+        "ExitDialog",
+        "Finish",
+        start.get("Id"),
+    )
+    assert finish.get("Condition") == "WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed"
+    assert not [c for c in pkg.iter(f"{W}Custom")], "in no install sequence"
 
 
 def test_the_build_pins_the_ui_extension_and_passes_the_license():
