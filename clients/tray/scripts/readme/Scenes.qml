@@ -207,6 +207,9 @@ Item {
     ]
     readonly property var usage: [
         {
+            id: 1,
+            outcome: "Done",
+            text: "12",
             title: "What is 15 percent of 80",
             state: "done",
             time: "140 ms",
@@ -217,6 +220,9 @@ Item {
             badges: ["Instant"]
         },
         {
+            id: 2,
+            outcome: "Done",
+            text: "Opened Invoice_2026-03.pdf: 1,240 euro, due 14 April.",
             title: "Find the invoice from March and open it",
             state: "done",
             time: "8.2 s",
