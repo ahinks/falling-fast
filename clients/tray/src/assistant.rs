@@ -94,6 +94,8 @@ pub enum AssistantEvent {
     /// were let go of first.
     Finished {
         failed: bool,
+        /// The brain's id for it; None when it never became a task there.
+        task: Option<String>,
     },
     Error(String),
     /// The brain could not turn the speech into words (silence, no key, too long).
@@ -472,7 +474,7 @@ pub fn on_event(
             coordinator.set_state(id, AssistantState::Running);
             None
         }
-        AssistantEvent::Finished { failed } => {
+        AssistantEvent::Finished { failed, .. } => {
             lock(lease).release(id);
             if *failed {
                 coordinator.failed(id, now)
@@ -978,9 +980,11 @@ impl Worker {
     /// The task is over: let go of its keys before the GUI frees its grant.
     fn finish(&self, s: &mut Session, generation: &Cell<u64>) {
         s.client.release_input();
-        let Task { requested, failed, .. } = std::mem::take(&mut s.task);
+        let Task {
+            requested, failed, id, ..
+        } = std::mem::take(&mut s.task);
         if requested {
-            self.emit(generation, AssistantEvent::Finished { failed });
+            self.emit(generation, AssistantEvent::Finished { failed, task: id });
         }
     }
 }

@@ -98,6 +98,7 @@ Item {
     signal scheduledCancelled(int id)
     // The Activity view's Clear.
     signal activityCleared
+    signal activityCopied(int id)
 
     // The lowest-numbered assistant whose pill waits for an answer, or -1.
     // Not one that another view covers here: no key answers it unseen.
@@ -252,6 +253,7 @@ Item {
             rows: popover.activity
             expandAll: popover.activityExpanded
             onCleared: popover.activityCleared()
+            onCopied: id => popover.activityCopied(id)
             onClosed: popover.activityShown = false
         }
 

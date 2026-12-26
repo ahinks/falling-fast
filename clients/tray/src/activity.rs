@@ -9,6 +9,8 @@
 //! the numbers by kind. Speech that never became a task (a stop word, a
 //! refused request, or one run by another assistant's session) keeps its
 //! own row with what transcribing it used.
+//!
+//! A task that ended says how, with its answer or the reason it failed.
 
 use fallingfast_client_core::protocol::{KindUsage, TaskUpdated, TaskUsage, Verdict};
 use serde::Serialize;
@@ -19,6 +21,9 @@ pub const NOTHING_HEARD: &str = "Nothing heard";
 /// Requests kept; older ones go.
 pub const MAX_ENTRIES: usize = 50;
 
+/// Characters kept of an answer or a reason.
+pub const MAX_TEXT: usize = 2000;
+
 /// Which session a task belongs to: task ids are counted per session, so
 /// the same id in another assistant (or a reopened session) is another task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,15 +32,27 @@ pub struct Source {
     pub session: u64,
 }
 
-/// A task, or speech transcribed on its own (by its transcript id).
+/// A task, a request that never became one, or speech transcribed on its own
+/// (by its transcript id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
     Task(String),
+    Request,
     Transcript(String),
+}
+
+/// How a task ended. Stopped: by the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Done,
+    Failed,
+    Stopped,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
+    /// Its number here, for the row's Copy.
+    pub id: i32,
     pub source: Source,
     pub what: What,
     pub title: String,
@@ -45,18 +62,25 @@ pub struct Entry {
     pub verdict: Option<Verdict>,
     /// A transcript's own use (speech to text).
     pub stt: Option<KindUsage>,
+    /// None while it runs.
+    pub end: Option<End>,
+    /// What it answered, or why it failed.
+    pub text: String,
 }
 
 /// One row as the popover shows it. Empty strings are not shown.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Row {
+    pub id: i32,
     pub title: String,
     pub state: String,
     /// "Voice", "Text", or "" from an older brain.
     pub modality: &'static str,
-    /// An instant step's verdict: "Done", "Sent", "Not checked" or why it
-    /// did not happen; "" without one.
+    /// "Done", "Failed" or "Stopped", and an instant step's verdict: "Sent",
+    /// "Not checked" or why it did not happen; "" while it runs.
     pub outcome: String,
+    /// What it answered, or why it failed.
+    pub text: String,
     /// "8.2 s"; for speech alone, its audio: "4.2 s of audio".
     pub time: String,
     /// "3 model calls", "No model", "1 safety check" (an instant command whose
@@ -85,17 +109,24 @@ pub struct KindRow {
 #[derive(Debug, Default)]
 pub struct Activity {
     entries: Vec<Entry>,
+    last_id: i32,
 }
 
 impl Activity {
     /// A task's update: a new task goes first, a known one is updated in place.
     pub fn push(&mut self, source: Source, update: &TaskUpdated) {
+        let end = match update.state.as_str() {
+            "done" => Some(End::Done),
+            "stopped" => Some(End::Stopped),
+            _ => None,
+        };
         let what = What::Task(update.task_id.to_string());
         if let Some(entry) = self.entries.iter_mut().find(|e| e.source == source && e.what == what) {
             if !update.title.is_empty() {
                 entry.title = update.title.clone();
             }
             entry.state = update.state.clone();
+            entry.end = entry.end.or(end);
             if update.usage.is_some() {
                 entry.usage = update.usage.clone();
             }
@@ -105,6 +136,7 @@ impl Activity {
             return;
         }
         self.insert(Entry {
+            id: 0,
             source,
             what,
             title: update.title.clone(),
@@ -112,7 +144,55 @@ impl Activity {
             usage: update.usage.clone(),
             verdict: update.verdict.clone(),
             stt: None,
+            end,
+            text: String::new(),
         });
+    }
+
+    /// The request `title` ended with this answer or reason. Its row is the
+    /// one of `task`, else the one still running; one that never became a
+    /// task gets its own.
+    pub fn finish(&mut self, source: Source, task: Option<&str>, title: &str, end: End, text: &str) {
+        let text = shortened(text.trim(), MAX_TEXT);
+        let mine = |e: &&mut Entry| {
+            e.source == source
+                && match (&e.what, task) {
+                    (What::Task(id), Some(task)) => id == task,
+                    (What::Task(_), None) => e.end.is_none(),
+                    _ => false,
+                }
+        };
+        if let Some(entry) = self.entries.iter_mut().find(mine) {
+            (entry.end, entry.text) = (Some(end), text);
+            return;
+        }
+        self.insert(Entry {
+            id: 0,
+            source,
+            what: What::Request,
+            title: title.to_owned(),
+            state: "stopped".into(),
+            usage: None,
+            verdict: None,
+            stt: None,
+            end: Some(end),
+            text,
+        });
+    }
+
+    /// The person stopped whatever `source` was doing.
+    pub fn stopped(&mut self, source: Source) {
+        for entry in &mut self.entries {
+            if entry.source == source && matches!(entry.what, What::Task(_)) && entry.end.is_none() {
+                entry.end = Some(End::Stopped);
+            }
+        }
+    }
+
+    /// What row `id` answered, for Copy.
+    pub fn text(&self, id: i32) -> Option<&str> {
+        let entry = self.entries.iter().find(|e| e.id == id)?;
+        Some(entry.text.as_str()).filter(|t| !t.is_empty())
     }
 
     /// Speech turned into words, with what that used. It keeps its own row
@@ -123,6 +203,7 @@ impl Activity {
         };
         let title = if text.trim().is_empty() { NOTHING_HEARD } else { text };
         self.insert(Entry {
+            id: 0,
             source,
             what: What::Transcript(id.to_owned()),
             title: title.to_owned(),
@@ -130,6 +211,8 @@ impl Activity {
             usage: None,
             verdict: None,
             stt: Some(usage.clone()),
+            end: None,
+            text: String::new(),
         });
     }
 
@@ -139,7 +222,9 @@ impl Activity {
         self.entries.retain(|e| !(e.source == source && e.what == what));
     }
 
-    fn insert(&mut self, entry: Entry) {
+    fn insert(&mut self, mut entry: Entry) {
+        self.last_id += 1;
+        entry.id = self.last_id;
         self.entries.insert(0, entry);
         self.entries.truncate(MAX_ENTRIES);
     }
@@ -185,12 +270,28 @@ pub fn instant(usage: Option<&TaskUsage>) -> bool {
     usage.is_some_and(|u| u.instant)
 }
 
+/// How it ended, in words. The verdict's are the more exact ones; a task
+/// that failed or was stopped says that first.
+fn outcome(e: &Entry) -> String {
+    let verdict = e.verdict.as_ref().map(verdict_words);
+    match (e.end, verdict) {
+        (Some(End::Failed), Some((words, "failed"))) => format!("Failed. {words}"),
+        (Some(End::Failed), _) => "Failed".into(),
+        (Some(End::Stopped), _) => "Stopped".into(),
+        (_, Some((words, _))) => words,
+        (Some(End::Done), None) => "Done".into(),
+        (None, None) => String::new(),
+    }
+}
+
 fn row(e: &Entry) -> Row {
     let mut r = Row {
+        id: e.id,
         title: e.title.clone(),
         state: e.state.clone(),
         modality: "",
-        outcome: e.verdict.as_ref().map(|v| verdict_words(v).0).unwrap_or_default(),
+        outcome: outcome(e),
+        text: e.text.clone(),
         time: String::new(),
         calls: String::new(),
         tokens: String::new(),
@@ -440,6 +541,42 @@ mod tests {
         assert_eq!(a.entries().iter().filter(|e| e.title == "task 60").count(), 2);
         a.clear();
         assert!(a.entries().is_empty() && a.rows().is_empty());
+    }
+
+    #[test]
+    fn a_row_keeps_how_it_ended_and_what_it_said() {
+        let mut a = Activity::default();
+        a.push(A, &update(1, "active", None));
+        assert_eq!(a.rows()[0].outcome, "", "still running");
+        a.push(A, &update(1, "done", None));
+        a.finish(A, Some("1"), "task 1", End::Done, " 42 ");
+        let row = &a.rows()[0];
+        assert_eq!((row.outcome.as_str(), row.text.as_str()), ("Done", "42"));
+        assert_eq!(a.text(row.id), Some("42"));
+
+        // The brain says "stopped" for a failure too; the task's end knows better.
+        a.push(A, &update(2, "active", None));
+        a.push(A, &update(2, "stopped", None));
+        a.finish(A, Some("2"), "task 2", End::Failed, &"x".repeat(MAX_TEXT + 5));
+        assert_eq!(a.rows()[0].outcome, "Failed");
+        assert_eq!(a.rows()[0].text.chars().count(), MAX_TEXT + 1, "cut, and it says so");
+
+        // A lost brain gives no id: the running one is meant, never an older one.
+        a.push(A, &update(3, "active", None));
+        a.finish(A, None, "task 3", End::Failed, "gone");
+        assert_eq!((a.entries().len(), a.rows()[0].text.as_str()), (3, "gone"));
+        a.finish(A, None, "never sent", End::Failed, "no app");
+        assert_eq!((a.entries().len(), a.rows()[0].title.as_str()), (4, "never sent"));
+
+        // The person's stop marks what runs, there only.
+        let other = Source { aid: 1, session: 9 };
+        a.push(A, &update(5, "active", None));
+        a.push(other, &update(5, "active", None));
+        a.stopped(A);
+        let rows = a.rows();
+        assert_eq!((rows[0].outcome.as_str(), rows[1].outcome.as_str()), ("", "Stopped"));
+        assert_eq!(rows[2].outcome, "Failed", "an ended one stays as it was");
+        assert_eq!(a.text(rows[1].id), None, "nothing to copy");
     }
 
     #[test]

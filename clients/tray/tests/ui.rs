@@ -571,6 +571,32 @@ fn activity_lists_requests_newest_first_and_marks_instant_ones() {
 }
 
 #[test]
+fn activity_keeps_the_answer_or_the_reason_after_the_card_moved_on() {
+    let brain = Brain::start();
+    let mut h = Harness::new(&brain.url, Mode::DryRun);
+    h.submit("tell me the colour");
+    h.until("told", |c| c[0].status == "Done");
+    h.submit("breaks at once");
+    h.until("failed", |c| c[0].status == "Failed");
+    h.submit("hold on");
+    h.until("working", |c| c[0].status == "Working" && c[0].title == "hold on");
+    let now = h.now();
+    h.ui.stop(AssistantId(0), now);
+    let rows = h.ui.activity();
+    let ends: Vec<(&str, &str)> = rows.iter().map(|r| (r.title.as_str(), r.outcome.as_str())).collect();
+    assert_eq!(
+        ends,
+        [
+            ("hold on", "Stopped"),
+            ("breaks at once", "Failed"),
+            ("tell me the colour", "Done")
+        ]
+    );
+    assert_eq!(rows[1].text, "The model did not answer.");
+    assert!(!rows[2].text.is_empty(), "the answer is still there");
+}
+
+#[test]
 fn a_card_offers_to_keep_the_steps_and_says_when_they_were_replayed() {
     let brain = Brain::start();
     let mut h = Harness::new(&brain.url, Mode::DryRun);
@@ -730,8 +756,12 @@ fn a_card_says_done_only_when_the_brain_saw_it_happen() {
         h.until(request, |c| c[0].title == request && c[0].status == status);
         assert_eq!(card(&h.ui.cards(), 0).tone, tone, "{request}");
         let row = &h.ui.activity()[0];
-        let outcome = if request == "finish plain" { "" } else { status };
-        assert_eq!((row.title.as_str(), row.outcome.as_str()), (request, outcome));
+        let outcome = if tone == "failed" {
+            format!("Failed. {status}")
+        } else {
+            status.to_owned()
+        };
+        assert_eq!((row.title.as_str(), &row.outcome), (request, &outcome));
     }
     // The next task starts with no verdict of the last one.
     h.submit("hold on");
@@ -1194,6 +1224,10 @@ fn extra_assistants_close_after_their_countdown_and_the_x_closes_at_once() {
     h.until("two done, three running", |c| {
         c.len() == 3 && c[1].status == "Done" && c[2].status == "Working"
     });
+    // Nobody saw it yet: it stays until the popover shows it.
+    assert_eq!(h.ui.next_close_at(), None);
+    let now = h.now();
+    h.ui.set_popover_open(true, now);
     let closes = h.ui.next_close_at().expect("a countdown runs");
     // Hovering pauses it.
     h.ui.hover(AssistantId(1), true, closes - 1.0);
@@ -1460,10 +1494,11 @@ fn the_end_of_a_task_is_told_only_to_someone_who_is_not_looking() {
     let now = h.now();
     h.ui.stop(first, now);
     h.until("stopped", |c| c[0].status == "Stopped");
-    h.ui.set_popover_open(true);
+    let now = h.now();
+    h.ui.set_popover_open(true, now);
     h.submit("finish in view");
     h.until("done in view", |c| c[0].status == "Done");
-    h.ui.set_popover_open(false);
+    h.ui.set_popover_open(false, now);
     h.ui.set_tell_me(false);
     h.submit("finish quietly");
     h.until("done quietly", |c| {

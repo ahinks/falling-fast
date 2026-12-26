@@ -9,16 +9,21 @@ ColumnLayout {
     id: activity
 
     property Theme theme: Theme {}
-    // [{title, state, modality, outcome, time, calls, tokens, scope, cost, badges,
-    // kinds: [{name, text}]}]
+    // [{id, title, state, modality, outcome, text, time, calls, tokens, scope, cost,
+    // badges, kinds: [{name, text}]}]
     property var rows: []
     // Rows start open (renders).
     property bool expandAll: false
     // The tallest the list grows before it scrolls.
     property real listHeight: 420
 
+    // The row (by id) whose whole text shows, and the one last copied.
+    property int wholeId: -1
+    property int copiedId: -1
+
     signal cleared
     signal closed
+    signal copied(int id)
 
     spacing: 12
 
@@ -109,7 +114,11 @@ ColumnLayout {
 
             TapHandler {
                 enabled: row.kinds.length > 0
-                onTapped: row.expanded = !row.expanded
+                // Not a press on the result's own buttons.
+                onTapped: point => {
+                    if (!result.visible || !result.contains(result.mapFromItem(row, point.position)))
+                        row.expanded = !row.expanded;
+                }
             }
 
             ColumnLayout {
@@ -160,6 +169,51 @@ ColumnLayout {
                     color: activity.theme.textSecondary
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
+                }
+
+                ColumnLayout {
+                    id: result
+                    objectName: "activityResult"
+                    readonly property bool whole: row.modelData.id !== undefined && activity.wholeId === row.modelData.id
+                    Layout.fillWidth: true
+                    visible: (row.modelData.text || "") !== ""
+                    spacing: 6
+
+                    Text {
+                        id: words
+                        objectName: "activityRowText"
+                        Layout.fillWidth: true
+                        text: row.modelData.text || ""
+                        textFormat: Text.PlainText
+                        color: activity.theme.text
+                        font.pixelSize: 13
+                        wrapMode: Text.Wrap
+                        maximumLineCount: result.whole ? 1000 : 4
+                        elide: Text.ElideRight
+                    }
+
+                    RowLayout {
+                        spacing: 8
+
+                        GlassButton {
+                            objectName: "activityRowWhole"
+                            visible: words.truncated || result.whole
+                            theme: activity.theme
+                            label: result.whole ? "Less" : "All of it"
+                            onClicked: activity.wholeId = result.whole ? -1 : row.modelData.id
+                        }
+
+                        GlassButton {
+                            objectName: "activityRowCopy"
+                            theme: activity.theme
+                            label: activity.copiedId === row.modelData.id ? "Copied" : "Copy"
+                            Accessible.name: "Copy what this task said"
+                            onClicked: {
+                                activity.copied(row.modelData.id);
+                                activity.copiedId = row.modelData.id;
+                            }
+                        }
+                    }
                 }
 
                 Text {

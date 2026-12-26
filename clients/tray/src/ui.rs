@@ -408,6 +408,14 @@ impl Slot {
         }
     }
 
+    /// Whose tasks these are, in Activity.
+    fn source(&self, id: AssistantId) -> Source {
+        Source {
+            aid: id.0,
+            session: self.session,
+        }
+    }
+
     fn clear_ink(&mut self) {
         self.marks.clear();
         self.ink_until = None;
@@ -991,12 +999,25 @@ impl Assistants {
         if id == self.coordinator.selected() {
             self.voice.speaker().stop();
         }
+        self.keep_stopped(id);
         if let Some(slot) = self.slots.get_mut(&id) {
             slot.waiting = None;
             slot.end_task();
             slot.handle.stop(&mut self.coordinator, &self.lease, now);
         }
         self.settle();
+    }
+
+    /// The person is about to stop `id`: Activity says so of what it does,
+    /// also of a request the brain has not taken up yet.
+    fn keep_stopped(&mut self, id: AssistantId) {
+        let Some(slot) = self.slots.get(&id) else { return };
+        let source = slot.source(id);
+        if self.coordinator.assistant(id).is_some_and(|a| busy(a.state())) {
+            self.activity
+                .finish(source, None, &slot.title, activity::End::Stopped, "");
+        }
+        self.activity.stopped(source);
     }
 
     /// Words `id`'s session was still working out will not come: say so.
@@ -1021,6 +1042,9 @@ impl Assistants {
         }
         self.voice.cancel();
         self.voice.speaker().stop();
+        for id in self.slots.keys().copied().collect::<Vec<_>>() {
+            self.keep_stopped(id);
+        }
         let handles = self.slots.values().map(|s| &s.handle);
         stop_everything(handles, &mut self.coordinator, &self.lease, now);
         for slot in self.slots.values_mut() {
@@ -1093,23 +1117,36 @@ impl Assistants {
     }
 
     /// The popover opened or closed.
-    pub fn set_popover_open(&mut self, on: bool) {
+    pub fn set_popover_open(&mut self, on: bool, now: f64) {
         self.popover_open = on;
+        self.coordinator.set_watched(on, now);
     }
 
-    /// `id`'s task ended, and not by a stop: say so, unless the person ended
-    /// it with a No or it was a command over at once.
-    fn ended(&mut self, id: AssistantId, failed: bool, now: f64) {
+    /// `id`'s task ended, and not by a stop: Activity keeps how, and a
+    /// notification says so, unless the person ended it with a No or it was
+    /// a command over at once.
+    fn ended(&mut self, id: AssistantId, task: Option<&str>, failed: bool, now: f64) {
         let Some(slot) = self.slots.get_mut(&id) else { return };
+        let source = slot.source(id);
+        let words = match slot.missed.as_deref() {
+            Some(question) if failed => format!("Nobody answered: {question}"),
+            _ => slot.last.clone(),
+        };
+        let end = if failed {
+            activity::End::Failed
+        } else {
+            activity::End::Done
+        };
+        self.activity.finish(source, task, &slot.title, end, &words);
         let said_no = failed && slot.declined.is_some_and(|at| at.elapsed() < SAID_NO);
         if said_no || (slot.instant && now - slot.started < QUICK_S) {
             return;
         }
         let title = slot.title.trim().trim_end_matches('.');
-        let text = match (failed, slot.missed.as_deref()) {
-            (false, _) => format!("Done: {title}"),
-            (true, Some(question)) => format!("Failed: {title}. Nobody answered: {question}"),
-            (true, None) => format!("Failed: {title}. {}", slot.last),
+        let text = if failed {
+            format!("Failed: {title}. {words}")
+        } else {
+            format!("Done: {title}")
         };
         self.tell(text.trim());
     }
@@ -1123,6 +1160,9 @@ impl Assistants {
     /// The × on an extra assistant's card: it closes now. Never the first.
     pub fn close(&mut self, id: AssistantId) {
         self.forget_spoken(Some(id));
+        if id != self.coordinator.assistants()[0].id() {
+            self.keep_stopped(id);
+        }
         if self.coordinator.close(id) {
             self.drop_slot(id);
             self.settle();
@@ -1178,10 +1218,7 @@ impl Assistants {
                 if matches!(event.event, AssistantEvent::ConfirmClosed(_)) && slot.confirm.is_some() {
                     self.coordinator.set_state(id, AssistantState::WaitingForApproval);
                 }
-                let source = Source {
-                    aid: id.0,
-                    session: slot.session,
-                };
+                let source = slot.source(id);
                 bench_event(id, source, &event.event);
                 match &event.event {
                     AssistantEvent::Task(task) => self.activity.push(source, task),
@@ -1226,13 +1263,13 @@ impl Assistants {
                             self.refuse_aloud(why, true);
                         }
                     }
-                    AssistantEvent::Finished { failed } => {
+                    AssistantEvent::Finished { failed, task } => {
                         self.failed_task |= *failed;
-                        self.ended(id, *failed, now);
+                        self.ended(id, task.as_deref(), *failed, now);
                     }
                     AssistantEvent::Disconnected => {
                         if was_busy {
-                            self.ended(id, true, now);
+                            self.ended(id, None, true, now);
                         }
                         let before = self.awaiting.len();
                         self.awaiting.retain(|a| *a != id);
@@ -1409,6 +1446,13 @@ impl Assistants {
     /// What the brain can repeat, once asked for.
     pub fn learned(&self) -> Option<&LearnedList> {
         self.learned.as_ref()
+    }
+
+    /// Copy on an Activity row: what it answered, or why it failed.
+    pub fn copy_activity(&self, row: i32) {
+        if let (Some(clip), Some(text)) = (self.clip, self.activity.text(row)) {
+            clip(Some(text.to_owned()));
+        }
     }
 
     /// The Activity view's Clear.
@@ -1720,7 +1764,19 @@ impl Assistants {
     /// No session could be opened: the task and everything queued behind it
     /// fail, with the reason on the card (or as a refusal for a new one).
     fn fail(&mut self, id: AssistantId, request: &str, reason: String, now: f64) {
-        while self.coordinator.failed(id, now).is_some() {}
+        let source = match self.slots.get(&id) {
+            Some(slot) => slot.source(id),
+            None => Source {
+                aid: id.0,
+                session: next_session(),
+            },
+        };
+        self.activity
+            .finish(source, None, request, activity::End::Failed, &reason);
+        while let Some(queued) = self.coordinator.failed(id, now) {
+            self.activity
+                .finish(source, None, &queued, activity::End::Failed, &reason);
+        }
         self.tell(&format!("Failed: {}. {reason}", request.trim_end_matches('.')));
         match self.slots.get_mut(&id) {
             Some(slot) => slot.detail = reason,
@@ -1803,7 +1859,7 @@ fn bench_event(id: AssistantId, source: Source, event: &AssistantEvent) {
             "transcript",
             serde_json::json!({ "aid": aid, "session": session, "text": text, "id": id, "usage": usage }),
         ),
-        AssistantEvent::Finished { failed } => {
+        AssistantEvent::Finished { failed, .. } => {
             crate::bench::emit("finished", serde_json::json!({ "aid": aid, "failed": failed }))
         }
         _ => {}
@@ -2210,6 +2266,10 @@ pub mod qobject {
         /// The Activity view's Clear: the list is forgotten.
         #[qinvokable]
         fn clear_activity(self: Pin<&mut AssistantsModel>);
+
+        /// Copy on the Activity row with this `id`.
+        #[qinvokable]
+        fn copy_activity(self: Pin<&mut AssistantsModel>, row: i32);
 
         /// Read Settings again (when the popover opens, and after Settings
         /// saves): the look, Drive consent and the pill's countdown apply at
@@ -2799,8 +2859,9 @@ impl qobject::AssistantsModel {
     }
 
     fn popover_shown(mut self: Pin<&mut Self>, on: bool) {
+        let now = self.now();
         if let Some(ui) = self.as_mut().rust_mut().ui.as_mut() {
-            ui.set_popover_open(on);
+            ui.set_popover_open(on, now);
         }
         self.publish();
     }
@@ -2891,6 +2952,12 @@ impl qobject::AssistantsModel {
     fn cancel_scheduled(self: Pin<&mut Self>, id: i32) {
         if let (Some(ui), Ok(id)) = (&self.ui, u64::try_from(id)) {
             ui.cancel_scheduled(id);
+        }
+    }
+
+    fn copy_activity(self: Pin<&mut Self>, row: i32) {
+        if let Some(ui) = &self.ui {
+            ui.copy_activity(row);
         }
     }
 

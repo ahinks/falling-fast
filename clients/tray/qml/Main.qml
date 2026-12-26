@@ -245,6 +245,7 @@ Window {
         assistiveCheck: () => host.accessibilityActive()
         activity: JSON.parse(backend.activity || "[]")
         onActivityCleared: backend.clearActivity()
+        onActivityCopied: id => backend.copyActivity(id)
         scheduled: JSON.parse(backend.scheduled || "[]")
         onScheduledCancelled: id => backend.cancelScheduled(id)
         canMark: backend.seesScreen && overlay.available
