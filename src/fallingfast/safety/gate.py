@@ -19,8 +19,10 @@ Order of checks:
    passes what the action lands on (`targets`): the table element under a
    pixel click, a drop or the pointer for hold/release mouse, and the
    focused element for Space and Return. A button in a dialog whose text is
-   risky asks too, unless it backs out (Cancel). Without a table only the
-   score and the client-reported focus apply.
+   risky, or says there is no way back, asks too, unless it backs out
+   (Cancel). A button whose name says nothing (Confirm, Yes, a bare sign)
+   asks when the task is about such an act. Without a table only the score
+   and the client-reported focus apply.
 A low risk score never overrides rules 1-2 or the floor.
 
 In everyday apps (office, text, paint, calculator, files: everyday.py) a
@@ -80,7 +82,20 @@ from ..commands import (
 )
 from ..decide import base as q
 from ..decide.base import Answer, Decider, MalformedDecision
-from ..decide.local import BACKS_OUT, NOT_SAVING, LocalDecider, in_your_name, normalize, readings, risky, words_of
+from ..decide.local import (
+    BACKS_OUT,
+    NOT_SAVING,
+    SAVES,
+    LocalDecider,
+    commits,
+    final_button,
+    in_your_name,
+    normalize,
+    readings,
+    risky,
+    warns,
+    words_of,
+)
 from ..platforms import resolve_platform
 from ..types import Frame
 from ..usage import usage_kw
@@ -1615,6 +1630,32 @@ def editor_text_area(el: dict, app: str | None) -> bool:
     return True
 
 
+# Return on one of these submits the form it is in; Space only ticks it.
+TICK_ROLES = {"AXCheckBox", "AXRadioButton", "checkbox", "radio"}
+# A bare sign that only moves or opens: page and month arrows, menus.
+MOVES = frozenset("‹›«»<>←→…⋯⋮☰+")
+CROSSES = frozenset("×✕✖✗⨯")
+
+
+def says_nothing(el: dict) -> bool:
+    """A button or link without a letter or digit in any name of its own."""
+    if element_role(el) not in ("button", "link"):
+        return False
+    names = element_names({**el, "ancestor": ""})
+    if any(ch.isalnum() for n in names for ch in n):
+        return False
+    signs = {ch for n in names for ch in normalize(n) if not ch.isspace()}
+    # A cross closes a dialog; in a list it takes something out.
+    return not signs or not signs <= (MOVES | CROSSES if element_dialog(el) else MOVES)
+
+
+def task_of(context: str) -> str:
+    """The user's words in the context the brain builds, without the lines
+    that ran ("Task: ...\\nRecent: ...")."""
+    head, sep, _ = context.rpartition("\nRecent: ")
+    return (head if sep else context).removeprefix("Task: ")
+
+
 def return_may_send(el: object, app: str | None = None) -> bool:
     """A text input whose Return can send or submit: every text input but a
     single-line search or address field and, with `app` (the bundle id of the
@@ -2119,13 +2160,14 @@ class SafetyGate:
         return element_describe(el) + (f" in dialog {quote(dialog[:200])}" if dialog else "")
 
     @staticmethod
-    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = ()) -> str:
+    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = (), task: str = "") -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
         help "Move to Trash", a Submit button) or act for the user (button
         "Book 22:00 seat", "Report all reviews as spam"); or a button in a dialog whose
         title or text is risky (OK under "Delete Report 12?"), unless the
-        button backs out (Cancel, No)."""
+        button backs out (Cancel, No). A button named Confirm, or not named
+        at all, says nothing: it asks when `task` is about such an act."""
         if under and risky(under):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
@@ -2140,8 +2182,16 @@ class SafetyGate:
             acts = role in ("button", "link", "menuitem") and any(in_your_name(n, role == "button") for n in names)
             if dock_bin or discards or acts or any(risky(n) for n in names):
                 return f"target is {element_describe(el)}"
-            if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
-                return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
+            if dialog and not BACKS_OUT.match(element_name(el)):
+                last = role in ("button", "link") and final_button(element_name(el), True) and commits(dialog)
+                sure = role == "button" and warns(dialog) and not SAVES.match(normalize(element_name(el)))
+                if risky(dialog) or last or sure:
+                    return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
+            nameless = says_nothing(el)
+            if nameless and risky(str(el.get("ancestor") or "")):
+                return f"target is {element_describe(el)}"
+            if (nameless or (role == "button" and final_button(element_name(el), bool(dialog)))) and commits(task):
+                return f"target is {element_describe(el)}"
         return ""
 
     @classmethod
@@ -2288,7 +2338,7 @@ class SafetyGate:
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)
-            floor = self.floor(cmd, under, targets)
+            floor = self.floor(cmd, under, targets, task_of(context))
             doubt = self._doubt(cmd, under, targets)
             if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
                 floor = UNKNOWN_FOCUS
@@ -2301,7 +2351,8 @@ class SafetyGate:
                 # an editor app the client named.
                 plain = self.keys_down(cmd, held) <= {"return", "shift"}
                 editor = app if plain and self.platform == "macos" else None
-                field = next((el for el in self._elements(cmd, targets) if return_may_send(el, editor)), None)
+                on = self._elements(cmd, targets)
+                field = next((el for el in on if return_may_send(el, editor) or el.get("role") in TICK_ROLES), None)
                 if field is not None:
                     # Worded so the confirmation names it (dispatch.ask).
                     floor = f"the focused element is {element_describe(field)}, where Return may send"
