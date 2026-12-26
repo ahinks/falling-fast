@@ -98,13 +98,18 @@ FILE_KEYS = (
     "Keys in this file manager: ctrl+l, then a path and return, goes to a folder; "
     "ctrl+shift+n makes a new folder (ctrl+n opens a window); f2 renames."
 )
-THUNAR_LIST = " Its icons are not in the list of elements: ctrl+2 shows the files as rows that are."
+THUNAR_LIST = " Files shown as icons are missing from the list above and find does not see them: press ctrl+2 first, then each file is a row."
 
 
 def tip(app: str | None) -> list[str]:
     """What small models get wrong in this app: the same keys in all of these."""
-    name = " ".join((app or "").lower().split())
-    return [FILE_KEYS + (THUNAR_LIST if "thunar" in name else "")] if name in FILE_NAMES else []
+    if " ".join((app or "").lower().split()) not in FILE_NAMES:
+        return []
+    return [FILE_KEYS + (THUNAR_LIST if icons_unlisted(app) else "")]
+
+
+def icons_unlisted(app: str | None) -> bool:
+    return "thunar" in (app or "").lower()
 
 
 def _asks_about_a_loss(elements: Iterable[dict]) -> bool:

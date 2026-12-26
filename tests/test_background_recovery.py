@@ -449,3 +449,22 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     opened = [r for r in results if r.command.verb == "open"]
     assert len(opened) == 1 and opened[0].error is None
     assert opened[0].opened_app == ("Other" if mode == "drive" else None)
+
+
+def test_a_search_that_fails_in_thunar_says_that_its_icons_are_not_listed(monkeypatch):
+    as_brain_host(monkeypatch, "linux")
+    seen = []
+    planner(monkeypatch, [['open "Thunar"', 'find "draft.txt"'], ['say "x"', 'done "ok"']], seen)
+
+    async def run():
+        async with client("background", platform="linux", capabilities=["find", "own_desktop"]) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="rename draft.txt")
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            line = (await until(ws, "computer.commands"))["cmds"][0]
+            assert line["line"] == 'find "draft.txt"'
+            await refuse(ws, line, "words_not_found")
+            await until(ws, "computer.commands")
+
+    asyncio.run(run())
+    assert "did not run (words_not_found): Files shown as icons" in seen[1][1]

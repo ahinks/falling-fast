@@ -33,7 +33,7 @@ from ..commands import (
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
-from ..safety.everyday import opens
+from ..safety.everyday import THUNAR_LIST, icons_unlisted, opens
 from ..safety.gate import MODIFIER_KEYS, UNKNOWN_FOCUS, SafetyGate, _unside
 from ..tasks.learned import Recorder
 from ..tasks.routines import Recording
@@ -671,6 +671,8 @@ class SessionBrain(Brain):
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
+                if cmd.verb == "find" and icons_unlisted(self._opened or self.notes_app()):
+                    hint = THUNAR_LIST.strip()
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
                 self.killswitch.trigger("command failed or denied")
