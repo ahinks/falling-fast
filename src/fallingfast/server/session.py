@@ -204,12 +204,14 @@ def log(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def runs_here(provider, cfg) -> bool:
-    """Is this model on this computer? Three tabs would only wait for each other."""
+def shares_lists(provider, cfg) -> bool:
+    """Do a long list in three tabs? With a model on this computer they mostly wait for each other."""
+    if cfg.share_lists != "auto":
+        return cfg.share_lists == "on"
     try:
-        return egress.is_local("provider", provider, cfg)
+        return not egress.is_local("provider", provider, cfg)
     except Exception:
-        return True
+        return False
 
 
 def slow_local_hint(cfg, platform, browser=False) -> str:
@@ -1538,7 +1540,7 @@ class Session:
             raise
         if rest is not None:
             b.items = rest.items
-        if self.part is not None and self.cfg.share_lists and not runs_here(provider or self.cfg.provider, self.cfg):
+        if self.part is not None and shares_lists(provider or self.cfg.provider, self.cfg):
             b.share_out = lambda plan: tabs.begin(self, b, plan, provider, decider, user)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         self.drop_undo()

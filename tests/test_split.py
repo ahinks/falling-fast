@@ -10,7 +10,6 @@ from test_protocol_spec import client_says
 
 from fallingfast.brain.split import Plan, Share, depends
 from fallingfast.providers.fake import FakeProvider
-from fallingfast.server import session as sessions
 
 TASK = "close all orders"
 NAMES = [
@@ -123,14 +122,13 @@ class Tab(Orders):
         return said + (f"press #{after}" if after else 'done "All closed"')
 
 
-def play(tmp_path, monkeypatch, check, total=30, task=TASK, local=False, **more):
-    monkeypatch.setattr(sessions, "runs_here", lambda *_: local)
+def play(tmp_path, monkeypatch, check, total=30, task=TASK, **more):
     monkeypatch.setattr(test_repeat, "NAMES", NAMES)
 
     async def go():
         office = Office(tmp_path, total)
         await office.tab()
-        for name, value in more.items():
+        for name, value in (dict(share_lists="on") | more).items():
             setattr(office.lead.session.cfg, name, value)
         try:
             await check(office, asyncio.create_task(office.lead.ask(task)))
@@ -251,8 +249,8 @@ def test_a_question_of_another_tab_is_answered_at_the_first(tmp_path, monkeypatc
     [
         dict(total=14),
         dict(task="close orders until the budget is used"),
-        dict(local=True),
-        dict(share_lists=False),
+        dict(share_lists="auto"),  # the test model is on this computer
+        dict(share_lists="off"),
         dict(repeat_steps=False),
     ],
 )
