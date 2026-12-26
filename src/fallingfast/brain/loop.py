@@ -70,6 +70,7 @@ from ..point.listed import beside, line_for
 from .added import Added
 from .grammar import planner_grammar
 from .grounded import unseen
+from .progress import Progress
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -223,6 +224,9 @@ def _crop(frame: Frame, box: tuple[int, int, int, int], grow: bool = True) -> Fr
 class BrainConfig:
     max_turns: int = 6
     max_seconds: float = 120.0
+    # In all, for a job that keeps getting somewhere (progress.py). 0: no more than the two above.
+    job_turns: int = 0
+    job_seconds: float = 0.0
     max_tokens: int = 600
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
@@ -577,7 +581,10 @@ class Brain:
         self.last_point = None  # PointResult of the last `point` line
         self.point_too_slow = False  # it ran out of time in this task
         self.backup: Callable[[], object] | None = None  # makes the model that takes over a stuck task (_take_over)
-        self._last_turn = self.cfg.max_turns  # the turn this model must finish by
+        self.progress = Progress(self)
+        # Seconds the answers of the user took so far (server/session.py counts them).
+        self.waited_for_user: Callable[[], float] = lambda: 0.0
+        self._waited_before = 0.0
         self.before_turn = None  # async: why no further model turn may start (the daily limit), or None
         self.usage = UsageSink()  # every model call of this task, by kind (the session may share one across runs)
         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
@@ -1998,7 +2005,7 @@ class Brain:
             task=self.task,
             frame=frame,
             turn=turn,
-            max_turns=self._last_turn,
+            max_turns=self.progress.shown_limit,
             held=self.executor.held.describe(),
             confirmed=self.confirmed,
             feedback=self.feedback,
@@ -2731,6 +2738,7 @@ class Brain:
         self._loop_stopped = None
         self.point_too_slow = False
         self.until = until.Until()
+        self.progress = Progress(self)
         with self.acting():
             try:
                 return await self._run(task)
@@ -2770,12 +2778,15 @@ class Brain:
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
         self.added.wake = lambda: self.interrupt("new words")
+        self._waited_before = self.waited_for_user()
         turn = await self._turns(result, 0, start)
         while self._more_to_do(result) or self._take_over(result):
             result = RunResult("max_turns", commands=result.commands)
             turn = await self._turns(result, turn, start)
         self.added.open = False
         result.turns = turn
+        if result.status in ("max_turns", "timeout") and not result.error:
+            result.error = self.progress.why(turn, self._worked(start)) or None
         # Clocks still waiting for a screen change are not worth waiting for.
         for w in self._watchers:
             w.cancel()
@@ -2798,17 +2809,25 @@ class Brain:
         )
         return result
 
+    def _worked(self, start: float) -> float:
+        """Seconds since `start` that count: not those spent in `until` or on an answer of the user."""
+        return self.clock.now() - start - self.until.waited - (self.waited_for_user() - self._waited_before)
+
+    def _goes_on(self, turn: int, start: float) -> bool:
+        self.progress.after(turn, self._worked(start))
+        return turn < self.progress.last_turn
+
     async def _turns(self, result: RunResult, turn: int, start: float) -> int:
         """Plan and act until `result` says how it ended; returns the last turn's number."""
-        self._last_turn = turn + self.cfg.max_turns
+        self.progress.begin(turn)
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         blip_retried = False  # this turn was already planned again after a model blip
-        while turn < self._last_turn:
+        while self._goes_on(turn, start):
             if self.killswitch.stopped:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
                 break
-            if self.clock.now() - start - self.until.waited > self.cfg.max_seconds:
+            if self.progress.out_of_time(self._worked(start)):
                 result.status = "timeout"
                 break
             if turn and self.before_turn is not None and (why := await self.before_turn()):
@@ -2839,6 +2858,8 @@ class Brain:
             early = self._early_answer = None
             if (
                 self._turn_mutated
+                # A long job is not over because the page in front looks finished: the model says when.
+                and turn <= self.progress.turns
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
                 and not self._stroke_capped  # a drawing cut at the stroke limit is not finished
                 and self.cfg.early_done_threshold is not None
@@ -2979,13 +3000,13 @@ class Brain:
                     )
                     if self._after_repeat(changes0, result):
                         break
-                    if turn < self._last_turn:
+                    if turn < self.progress.last_turn:
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
                     break
-                if self._done_unseen() and turn < self._last_turn:
+                if self._done_unseen() and turn < self.progress.last_turn:
                     self._looked_again = True
                     self.print("done refused: written before the result was read")
                     self._log("done_check", ok=False, reason="the result was not read yet")
@@ -2999,7 +3020,7 @@ class Brain:
                     listed = ", ".join(made_up[:5])
                     web = self.cfg.browser
                     self._log("not_on_a_page", turn=turn, values=made_up[:5], asked=not self._asked_again)
-                    if not self._asked_again and turn < self._last_turn:
+                    if not self._asked_again and turn < self.progress.last_turn:
                         self._asked_again, self._said_wrong = True, len(self.said)
                         self.print(f"done refused: {listed} was in nothing read")
                         self.feedback.append(
@@ -3036,7 +3057,7 @@ class Brain:
                     # attempt before a retry, including a skipped last turn.
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
                         break
-                    if not self.cfg.dry_run and turn < self._last_turn:
+                    if not self.cfg.dry_run and turn < self.progress.last_turn:
                         self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
                         self.feedback.append(
                             f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."

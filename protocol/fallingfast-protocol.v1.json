@@ -547,13 +547,15 @@
         "confirm_id": {"type": "string"},
         "cmd_id": {"type": ["string", "null"]},
         "summary": {"type": "string"},
-        "countdown_s": {"type": "number"}
+        "countdown_s": {"description": "How long the brain keeps the question open.", "type": "number"},
+        "waits": {"description": "The task waits for the person until then: a client's own shorter countdown must not answer for them. It takes the question off the screen, keeps it where they find it and says that it waits. Absent: a client's countdown running out is a No.", "type": "boolean"}
       },
-      "examples": [{"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60}]
+      "examples": [{"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60},
+                   {"confirm_id": "0005", "cmd_id": "0005", "summary": "press #4 (button \"Send\")", "countdown_s": 600, "waits": true}]
     },
     "ConfirmClosed": {
       "x-events": ["confirm.closed"], "x-direction": "brain-to-client",
-      "description": "A question asked in two places was answered in one: take it down in the other. Only for a task the user started in the app and a browser helper does (mode browser), where the first answer counts.",
+      "description": "Take the question down. Either it was asked in two places and answered in one (a task the user started in the app and a browser helper does, where the first answer counts), or nobody answered it in time, which is a No.",
       "type": "object", "required": ["confirm_id"], "additionalProperties": false,
       "properties": {"confirm_id": {"type": "string"}},
       "examples": [{"confirm_id": "0004"}]

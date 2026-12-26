@@ -99,6 +99,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "ask_in_everyday_apps",
         "hide_secrets",
         "daily_spend_cap_usd",
+        "long_job_minutes",
         "drive_allowed",
         "pointer",
         "dexter_url",
@@ -191,6 +192,11 @@ DEFAULT_MAX_TURNS = 6
 WORK_MAX_TURNS = 10
 DEFAULT_MAX_SECONDS = 120.0
 LOCAL_MAX_SECONDS = 300.0  # a model on this computer is slower, and its time costs nothing
+# A job that keeps getting somewhere goes on past those (brain/progress.py), this
+# long in all. The long job of BENCHMARKS.md took 24 turns a minute.
+LONG_JOB_MINUTES = 30.0
+LONG_JOB_MAX_MINUTES = 24 * 60.0
+TURNS_A_MINUTE = 25
 
 
 @dataclass
@@ -215,6 +221,9 @@ class Config:
     # file, FALLINGFAST_MAX_TURNS or --max-turns, is used in every mode.
     max_turns: int = 0
     max_seconds: float = DEFAULT_MAX_SECONDS  # see seconds_for_a_task
+    # The longest a job may take while it makes progress. 0: never longer than
+    # the two above. A max_turns or max_seconds of the user's own is final.
+    long_job_minutes: float = LONG_JOB_MINUTES
     max_tokens: int = 600
     frames_per_turn: int = 1
     # App sessions: leave the screenshot out of a turn whose list of controls
@@ -406,6 +415,20 @@ class Config:
             return LOCAL_MAX_SECONDS if is_local("provider", self.provider, self) else self.max_seconds
         except Exception:  # a spec that names nothing: the run says so itself
             return self.max_seconds
+
+    def job_turns_for(self, mode: str) -> int:
+        """Turns in all for a job that keeps getting somewhere."""
+        turns = self.turns_for(mode)
+        if self.max_turns > 0 or mode not in ("drive", "background", "browser"):
+            return turns
+        return max(turns, int(self.long_job_minutes * TURNS_A_MINUTE))
+
+    def job_seconds_for(self, mode: str) -> float:
+        """Seconds in all for a job that keeps getting somewhere."""
+        seconds = self.seconds_for_a_task()
+        if self.max_seconds != DEFAULT_MAX_SECONDS or mode not in ("drive", "background", "browser"):
+            return seconds
+        return max(seconds, self.long_job_minutes * 60)
 
     def public_dict(self) -> dict[str, Any]:
         """Config for logs. Contains env var names only, never values."""
@@ -651,6 +674,11 @@ def load_config(
         raise ConfigError(
             "max_turns must be 0 (the mode's default) or more "
             "(check --max-turns, FALLINGFAST_MAX_TURNS or the config file)"
+        )
+    if not 0 <= cfg.long_job_minutes <= LONG_JOB_MAX_MINUTES:  # nan fails both
+        raise ConfigError(
+            f"long_job_minutes must be between 0 (off) and {LONG_JOB_MAX_MINUTES:g} "
+            "(check FALLINGFAST_LONG_JOB_MINUTES or the config file)"
         )
     if not 0 <= cfg.daily_spend_cap_usd < float("inf"):  # nan fails both
         raise ConfigError(

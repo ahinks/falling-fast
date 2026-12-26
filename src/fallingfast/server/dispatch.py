@@ -33,9 +33,10 @@ from ..commands import (
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
+from ..safety import one_yes
 from ..safety.everyday import THUNAR_LIST, icons_unlisted, opens
-from ..safety.gate import MODIFIER_KEYS, UNKNOWN_FOCUS, SafetyGate, _unside
-from ..tasks.learned import Recorder
+from ..safety.gate import MODIFIER_KEYS, TEXT_VERBS, UNKNOWN_FOCUS, SafetyGate, _unside
+from ..tasks.learned import OWN_DESKTOP, Recorder
 from ..tasks.routines import Recording
 
 
@@ -148,6 +149,11 @@ def _reported_name(name: str) -> str:
 SHOWS_S = 0.3
 # How long that look at the app may take on a busy PC (a full sheet: 2 s).
 LOOK_S = 4.0
+# How long a question stays open. In tabs and on a desktop of its own the
+# assistant holds nothing the user needs, so a missed question waits for them. On
+# the user's own screen the target may be gone by then.
+ANSWER_S = 60
+ANSWER_LATER_S = 600
 
 
 class WireGate(SafetyGate):
@@ -174,6 +180,8 @@ class WireGate(SafetyGate):
 
         self.held = session.held
         self.line = session.typed_line
+        self.yeses = one_yes.OneYes()
+        self.unanswered = None  # why the last question got no yes, for the user
 
     def reported_held(self) -> set[str]:
         """Keys the client says are down (client.state `held`), named as the
@@ -213,19 +221,47 @@ class WireGate(SafetyGate):
         dialog = "" if target else element_dialog(command_element(cmd) or {})
         if dialog:  # OK to what: the box's own words
             what += f" in dialog {quote(dialog[:200])}"
+        if self.one_yes_key(cmd, verdict):
+            what += f". {one_yes.NOTE}"
+        waits = s.browser or s.own_desktop
+        longest = ANSWER_LATER_S if waits else ANSWER_S
         s.asking = key
         approved = await s.request(
             key,
             "confirm.request",
-            60,
+            longest,
             confirm_id=key,
             cmd_id=s.cmd_id,
             summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
-            countdown_s=60,
+            countdown_s=longest,
+            **({"waits": True} if waits else {}),
         )
         s.asking = None
+        if approved is None:
+            minutes = longest // 60
+            self.unanswered = (
+                f"it asked you about a step and got no answer for {minutes} minute{'s' if minutes > 1 else ''}. "
+                "That step was not done"
+            )
+        elif approved is not True:
+            self.unanswered = "you said no to a step. That step was not done"
         await s.label("Working")
         return approved is True
+
+    def one_yes_key(self, cmd, v):
+        """Which yes this line needs, when it is one that may count again (one_yes.py)."""
+        if v.action not in ("confirm", "allow") or not (v.reason.startswith("target is button") or v.risk is not None):
+            return None
+        s, name = self.s, one_yes.books_only(cmd)
+        place = s.learned_place() if name else None
+        if place == OWN_DESKTOP:
+            place = s.ax_app and f"{OWN_DESKTOP} {s.ax_app}"
+        # Words the user adds make it another job: its first Book asks again.
+        return (place, name, s.added.count if s.added is not None else 0) if place else None
+
+    def booking(self):
+        table = self.s.elements.latest
+        return one_yes.form_of(table.elements.values() if table is not None else (), self.yeses.typed)
 
     async def everyday(self, cmd, v):
         """`v`, or allow when it is only a doubt and the app the keys go to
@@ -253,6 +289,10 @@ class WireGate(SafetyGate):
     async def finalize(self, cmd, v):
         v = await self.everyday(cmd, self.ordered_verdict(cmd, v))
         s = self.s
+        key = self.one_yes_key(cmd, v) if v.action == "confirm" else None
+        form = self.booking() if key else None
+        if key and self.yeses.covers(key, form):
+            v = replace(v, action="allow", reason=f"your yes for {key[1]!r} counts until the task is done")
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
@@ -260,7 +300,13 @@ class WireGate(SafetyGate):
             risk=v.risk,
             reason=v.reason,
         )
-        return await super().finalize(cmd, v)
+        v = await super().finalize(cmd, v)
+        if v.action == "allow":
+            if key:
+                self.yeses.ran(key, form)
+            elif cmd.verb in TEXT_VERBS or cmd.verb == "el_type":
+                self.yeses.typed.append(cmd.args["text"])
+        return v
 
 
 class DryRunOnly(ValueError):
@@ -693,7 +739,7 @@ class SessionBrain(Brain):
                     hint = THUNAR_LIST.strip()
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
-                self.killswitch.trigger("command failed or denied")
+                self.killswitch.trigger(self.why_stopped(error))
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -707,6 +753,13 @@ class SessionBrain(Brain):
                     self.recording.acknowledge(cmd, hit, self.table)
                 if self.undo_log is not None:
                     self.undo_log.add(cmd, hit, undo.place(s))
+
+    def why_stopped(self, error) -> str:
+        """Why a line that did not run ends the task, in the user's words. No
+        text of the app or the model in it: this goes to History and the log."""
+        if error:
+            return f"a step could not be done ({str(error).split(':')[0].replace('_', ' ')[:60]})"
+        return getattr(self.gate, "unanswered", None) or "a step was refused by the safety check"
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused
@@ -765,7 +818,7 @@ class SessionBrain(Brain):
             self._recoveries += 1
             self.feedback.append(why)
         else:
-            self.killswitch.trigger("command failed or denied")
+            self.killswitch.trigger("a step could not be done")
 
     async def report(self, timing):
         cmd_id = timing.extra.get("cmd_id")

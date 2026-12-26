@@ -257,9 +257,9 @@ def failure_message(result) -> str:
             text = "Task failed" + (f": {reason}" if reason else "")
     elif result.status == "max_turns":
         unit = "turn" if result.turns == 1 else "turns"
-        text = f"Stopped after {result.turns} {unit} without finishing"
+        text = f"Stopped after {result.turns} {unit} without finishing" + (f": {reason}" if reason else "")
     elif result.status == "timeout":
-        text = "Task exceeded its time limit"
+        text = "Task exceeded its time limit" + (f": {reason}" if reason else "")
     elif result.status == "stuck" and (result.error or "").startswith(REFUSED_STUCK):
         # No model text in it: the reason only counts turns (public #1226).
         text = (
@@ -446,6 +446,7 @@ class Session:
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.added = None  # Added: where words for the running task go
+        self.waited_for_user = 0.0  # seconds its questions were open: not part of a task's time
         self.asking = None  # confirm_id of the question about its next step, while one is open
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
@@ -510,15 +511,32 @@ class Session:
         future = self.pending[key] = asyncio.get_running_loop().create_future()
         try:
             await self.emit(kind, **data)
-            async with asyncio.timeout(timeout):
-                answer = await future
+            with self.off_the_clock(timeout) if kind == "confirm.request" else nullcontext():
+                async with asyncio.timeout(timeout):
+                    answer = await future
         except TimeoutError:
-            return None
+            answer = None
         finally:
             self.pending.pop(key, None)
-        if kind == "confirm.request" and self.follower is not None:
-            await self.emit("confirm.closed", confirm_id=key)  # asked in the browser and the app, answered in one
+        if kind == "confirm.request" and (self.follower is not None or answer is None):
+            # Asked in the browser and the app and answered in one, or by nobody.
+            await self.emit("confirm.closed", confirm_id=key)
         return answer
+
+    @contextmanager
+    def off_the_clock(self, longest):
+        """The user's time to answer is not the task's: its limit moves on by it."""
+        loop, limit = asyncio.get_running_loop(), until.TIME_LIMIT.get()
+        began, due = loop.time(), None if limit is None or limit.expired() else limit.when()
+        if due is not None:
+            limit.reschedule(due + longest + 1)
+        try:
+            yield
+        finally:
+            took = loop.time() - began
+            self.waited_for_user += took
+            if due is not None and not limit.expired():
+                limit.reschedule(due + took)
 
     def resolve(self, key, value):
         future = self.pending.get(key)
@@ -1294,6 +1312,8 @@ class Session:
                 dry_run=self.mode == "dry-run",
                 max_turns=cfg.turns_for(self.mode),
                 max_seconds=cfg.seconds_for_a_task(),
+                job_turns=cfg.job_turns_for(self.mode),
+                job_seconds=cfg.job_seconds_for(self.mode),
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
                 app_response_timeout_s=cfg.app_response_timeout_s,
@@ -1342,6 +1362,7 @@ class Session:
                 "Earlier in this conversation (oldest first):\n"
                 + "\n".join(f"- User asked: {q!r}; you answered: {a}" for q, a in self.guide_history[-GUIDE_HISTORY:])
             )
+        b.waited_for_user = lambda: self.waited_for_user
         b.usage = self.paid_usage()  # a task replaces it with its own
         if from_app and self.shared_acting is not None and self.owner and "acting.shared" in self.capabilities:
             # One app runs several assistants on this brain and hands input to
