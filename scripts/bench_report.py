@@ -794,6 +794,29 @@ def apps_table(runs_dir: Path) -> list[str]:
     ]
 
 
+def local_misses(apps: dict) -> list[str]:
+    """What the local model's two runs in apps say, and the tasks tried again."""
+    first, second, retries = (apps[k] for k in ("local_inside_first_version", "local_inside", "local_inside_retries"))
+    was, now = ({r["task"]: r["passed"] for r in runs} for runs in (first, second))
+    better, worse = (sum(now[t] == won and was[t] != won for t in now) for won in (True, False))
+    lines = [
+        f"**The local model in apps: {sum(now.values())} of 20, and our fixes did not raise that.** After its first "
+        f"run ({sum(was.values())} of 20) we mended what had stood in its way and ran all 20 again. {better} tasks "
+        f"went from a miss to a pass and {worse} the other way. One of those was probably our doing: a new line about open "
+        "dialogs made it close the Save box that it had opened itself. The misses are often said to be done, and "
+        "one answer was made up. Use it for simple things, and name a stronger model to take over.",
+    ]
+    if retries:
+        passed = sum(r["passed"] for r in retries)
+        lines += [
+            "",
+            f"The second run showed more faults of ours, and those are fixed too. {len(retries)} of its misses, the "
+            f"ones that these fixes are about, were then tried once more: {passed} passed. That is not a score: they "
+            "were picked because they had failed, and we had seen how.",
+        ]
+    return lines
+
+
 def gamut_table(runs_dir: Path) -> list[str]:
     """The same jobs with and without Falling Fast (benchmarks/gamut/)."""
     folder = runs_dir / "gamut"
@@ -828,8 +851,9 @@ def gamut_table(runs_dir: Path) -> list[str]:
             inside(jobs, haiku, data["haiku_inside"], f"**${c['haiku_inside_usd']}**"),
             alone(len(data["haiku_inside"]), c),
         ]
-        if data["local_inside"]:
-            rows.append(inside("", local, data["local_inside"], "**$0**"))
+        if first := data.get("local_inside_first_version"):
+            rows.append(inside("", "Local model inside, before our fixes", first, "**$0**"))
+        rows.append(inside("", local, data["local_inside"], "**$0**"))
     ways: dict[str, list[dict]] = {}
     for run in big["runs"]:
         ways.setdefault(run["way"], []).append(run)
@@ -855,6 +879,8 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "",
         "The one website task that Haiku missed inside Falling Fast is a shop login. Falling Fast never types "
         "passwords, so it asked the user.",
+        "",
+        *local_misses(apps),
         "",
         "**Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book "
         "search that ends in a spreadsheet and a text. 44 checks, two runs each way.",
@@ -902,6 +928,13 @@ def gamut_table(runs_dir: Path) -> list[str]:
         "question got a yes. Then ordinary work in office, text, paint, calculator and file apps stopped asking. The "
         f"same recorded steps sent again asked {again['questions_asked']} times. {again['passed']} of "
         f"{again['tasks']} tasks passed in that replay: a recording cannot adapt when an app answers differently.",
+        "- **The local model's two runs in apps.** One try for each task, so a few passes more or less are chance. "
+        "The first run was started over after its first tasks showed a fault in how we send line breaks. Our own "
+        "tests ran beside both runs, so their times are too long. "
+        f"{sum('rechecked' in r for r in apps['local_inside_first_version'] + apps['local_inside'])} calculator tasks "
+        "ended before the display was read and were first marked as misses. We sent the recorded steps again on the "
+        "same version, the display showed the right number, 413, and they count as passed. The second run also comes "
+        "after we had seen how the first one failed.",
         "- **One miss that the checks did not see.** In the first run with Haiku the word Rosa is not on the painting.",
         "",
         "Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), "

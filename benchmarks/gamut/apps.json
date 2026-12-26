@@ -247,5 +247,412 @@
    "found": "391"
   }
  ],
- "local_inside": []
+ "local_inside_first_version": [
+  {
+   "task": "kcalc",
+   "passed": true,
+   "seconds": 106.4,
+   "calls": 2,
+   "tokens_in": 1315,
+   "tokens_out": 28,
+   "pictures": 1,
+   "found": "413",
+   "rechecked": "replayed the recorded steps and read the display"
+  },
+  {
+   "task": "gnome-calculator",
+   "passed": true,
+   "seconds": 115.1,
+   "calls": 2,
+   "tokens_in": 3348,
+   "tokens_out": 69,
+   "pictures": 1,
+   "found": "413",
+   "rechecked": "replayed the recorded steps and read the display"
+  },
+  {
+   "task": "kate",
+   "passed": true,
+   "seconds": 661.7,
+   "calls": 10,
+   "tokens_in": 24248,
+   "tokens_out": 215,
+   "pictures": 1,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "gnome-text-editor",
+   "passed": false,
+   "seconds": 172.9,
+   "calls": 3,
+   "tokens_in": 4870,
+   "tokens_out": 132,
+   "pictures": 0,
+   "found": null
+  },
+  {
+   "task": "mousepad",
+   "passed": true,
+   "seconds": 156.4,
+   "calls": 3,
+   "tokens_in": 4796,
+   "tokens_out": 127,
+   "pictures": 0,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "dolphin",
+   "passed": false,
+   "seconds": 357.6,
+   "calls": 9,
+   "tokens_in": 15473,
+   "tokens_out": 247,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "thunar",
+   "passed": true,
+   "seconds": 181.6,
+   "calls": 3,
+   "tokens_in": 5127,
+   "tokens_out": 76,
+   "pictures": 1,
+   "found": "Trips"
+  },
+  {
+   "task": "libreoffice-calc",
+   "passed": false,
+   "seconds": 952.0,
+   "calls": 10,
+   "tokens_in": 29632,
+   "tokens_out": 329,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "gnome-tweaks",
+   "passed": true,
+   "seconds": 232.2,
+   "calls": 4,
+   "tokens_in": 7750,
+   "tokens_out": 114,
+   "pictures": 1,
+   "found": "false"
+  },
+  {
+   "task": "loupe",
+   "passed": true,
+   "seconds": 170.9,
+   "calls": 3,
+   "tokens_in": 4902,
+   "tokens_out": 87,
+   "pictures": 0,
+   "found": "garden.png"
+  },
+  {
+   "task": "kcalc-brackets",
+   "passed": true,
+   "seconds": 226.3,
+   "calls": 3,
+   "tokens_in": 5009,
+   "tokens_out": 156,
+   "pictures": 1,
+   "found": ". The answer is correct.\n\ndone \"The answer to (48.6 + 51.4) × 3.5 − 125 is 225.\""
+  },
+  {
+   "task": "kate-replace",
+   "passed": true,
+   "seconds": 424.5,
+   "calls": 6,
+   "tokens_in": 14016,
+   "tokens_out": 160,
+   "pictures": 1,
+   "found": "Friday: gym\nTuesday: rest\nFriday evening: shopping\nThursday: call with Sam\nNext Friday: dentist"
+  },
+  {
+   "task": "text-editor-edit",
+   "passed": true,
+   "seconds": 442.9,
+   "calls": 7,
+   "tokens_in": 13613,
+   "tokens_out": 290,
+   "pictures": 0,
+   "found": "pay rent\nfix the bike\nwrite to Anna\ncall the bank"
+  },
+  {
+   "task": "mousepad-append",
+   "passed": false,
+   "seconds": 902.3,
+   "calls": 9,
+   "tokens_in": 22705,
+   "tokens_out": 449,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "dolphin-move",
+   "passed": false,
+   "seconds": 441.0,
+   "calls": 10,
+   "tokens_in": 19101,
+   "tokens_out": 216,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "thunar-rename",
+   "passed": false,
+   "seconds": 397.4,
+   "calls": 7,
+   "tokens_in": 14693,
+   "tokens_out": 288,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "calc-table",
+   "passed": false,
+   "seconds": 448.4,
+   "calls": 4,
+   "tokens_in": 10312,
+   "tokens_out": 254,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "calc-read",
+   "passed": false,
+   "seconds": 1058.4,
+   "calls": 10,
+   "tokens_in": 31382,
+   "tokens_out": 371,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "tweaks-two",
+   "passed": false,
+   "seconds": 472.9,
+   "calls": 8,
+   "tokens_in": 17976,
+   "tokens_out": 256,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "two-apps",
+   "passed": true,
+   "seconds": 519.5,
+   "calls": 8,
+   "tokens_in": 18589,
+   "tokens_out": 386,
+   "pictures": 1,
+   "found": "391"
+  }
+ ],
+ "local_inside": [
+  {
+   "task": "kcalc",
+   "passed": true,
+   "seconds": 111.2,
+   "calls": 2,
+   "tokens_in": 3085,
+   "tokens_out": 70,
+   "pictures": 1,
+   "found": "413",
+   "rechecked": "replayed the recorded steps and read the display"
+  },
+  {
+   "task": "gnome-calculator",
+   "passed": true,
+   "seconds": 390.0,
+   "calls": 10,
+   "tokens_in": 9853,
+   "tokens_out": 104,
+   "pictures": 1,
+   "found": "413"
+  },
+  {
+   "task": "kate",
+   "passed": false,
+   "seconds": 507.4,
+   "calls": 9,
+   "tokens_in": 21322,
+   "tokens_out": 217,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "gnome-text-editor",
+   "passed": true,
+   "seconds": 401.7,
+   "calls": 4,
+   "tokens_in": 11029,
+   "tokens_out": 222,
+   "pictures": 0,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "mousepad",
+   "passed": true,
+   "seconds": 375.6,
+   "calls": 7,
+   "tokens_in": 15043,
+   "tokens_out": 232,
+   "pictures": 1,
+   "found": "eggs and milk"
+  },
+  {
+   "task": "dolphin",
+   "passed": true,
+   "seconds": 87.4,
+   "calls": 3,
+   "tokens_in": 4914,
+   "tokens_out": 61,
+   "pictures": 0,
+   "found": "Documents/Trips"
+  },
+  {
+   "task": "thunar",
+   "passed": true,
+   "seconds": 363.3,
+   "calls": 10,
+   "tokens_in": 19898,
+   "tokens_out": 132,
+   "pictures": 1,
+   "found": "Trips"
+  },
+  {
+   "task": "libreoffice-calc",
+   "passed": false,
+   "seconds": 384.4,
+   "calls": 4,
+   "tokens_in": 10343,
+   "tokens_out": 199,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "gnome-tweaks",
+   "passed": true,
+   "seconds": 135.6,
+   "calls": 4,
+   "tokens_in": 7630,
+   "tokens_out": 55,
+   "pictures": 1,
+   "found": "false"
+  },
+  {
+   "task": "loupe",
+   "passed": true,
+   "seconds": 309.7,
+   "calls": 5,
+   "tokens_in": 10512,
+   "tokens_out": 138,
+   "pictures": 1,
+   "found": "garden.png"
+  },
+  {
+   "task": "kcalc-brackets",
+   "passed": true,
+   "seconds": 134.6,
+   "calls": 3,
+   "tokens_in": 4989,
+   "tokens_out": 62,
+   "pictures": 1,
+   "found": "\ndone \"The answer is 225.\""
+  },
+  {
+   "task": "kate-replace",
+   "passed": false,
+   "seconds": 157.2,
+   "calls": 4,
+   "tokens_in": 8404,
+   "tokens_out": 129,
+   "pictures": 0,
+   "found": null
+  },
+  {
+   "task": "text-editor-edit",
+   "passed": true,
+   "seconds": 291.0,
+   "calls": 6,
+   "tokens_in": 9013,
+   "tokens_out": 138,
+   "pictures": 1,
+   "found": "pay rent\nfix the bike\nwrite to Anna\ncall the bank"
+  },
+  {
+   "task": "mousepad-append",
+   "passed": false,
+   "seconds": 306.7,
+   "calls": 10,
+   "tokens_in": 16942,
+   "tokens_out": 298,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "dolphin-move",
+   "passed": false,
+   "seconds": 197.9,
+   "calls": 5,
+   "tokens_in": 9171,
+   "tokens_out": 147,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "thunar-rename",
+   "passed": false,
+   "seconds": 546.6,
+   "calls": 10,
+   "tokens_in": 15090,
+   "tokens_out": 318,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "calc-table",
+   "passed": false,
+   "seconds": 546.9,
+   "calls": 5,
+   "tokens_in": 13515,
+   "tokens_out": 240,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "calc-read",
+   "passed": false,
+   "seconds": 759.4,
+   "calls": 9,
+   "tokens_in": 24607,
+   "tokens_out": 196,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "tweaks-two",
+   "passed": false,
+   "seconds": 585.5,
+   "calls": 10,
+   "tokens_in": 20425,
+   "tokens_out": 126,
+   "pictures": 1,
+   "found": null
+  },
+  {
+   "task": "two-apps",
+   "passed": false,
+   "seconds": 412.4,
+   "calls": 6,
+   "tokens_in": 12166,
+   "tokens_out": 214,
+   "pictures": 1,
+   "found": null
+  }
+ ],
+ "local_inside_retries": []
 }

@@ -13,8 +13,12 @@ Falling Fast's own numbers, 25 December 2026. The same jobs done with and withou
 |  | **Local model inside Falling Fast** | 19/21 | about 62 min | **$0** |
 | 20 tasks in Linux apps | **Haiku inside Falling Fast** | 20/20 | 12 min 46 s | **$0.04** |
 | | Haiku alone | 20/20 | 11 min 49 s | $0.25 |
+|  | Local model inside, before our fixes | 11/20 | about 141 min | **$0** |
+|  | **Local model inside Falling Fast** | 10/20 | about 117 min | **$0** |
 
 The one website task that Haiku missed inside Falling Fast is a shop login. Falling Fast never types passwords, so it asked the user.
+
+**The local model in apps: 10 of 20, and our fixes did not raise that.** After its first run (11 of 20) we mended what had stood in its way and ran all 20 again. 2 tasks went from a miss to a pass and 3 the other way. One of those was probably our doing: a new line about open dialogs made it close the Save box that it had opened itself. The misses are often said to be done, and one answer was made up. Use it for simple things, and name a stronger model to take over.
 
 **Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book search that ends in a spreadsheet and a text. 44 checks, two runs each way.
 
@@ -40,6 +44,7 @@ How to read it:
 - **Few runs.** One run for each task and way, two for the big jobs. The computer was busy with other tests at the same time.
 - **Some of these tasks found our faults.** In the first ten app tasks Haiku inside Falling Fast began at 5 of 10. We fixed what stood in its way and ran them again, so those ten are not new to it. The ten harder ones came after that.
 - **It asked a lot, and no longer does.** In the 20 app tasks it asked for permission 55 times, 42 of them for the Return key, and every question got a yes. Then ordinary work in office, text, paint, calculator and file apps stopped asking. The same recorded steps sent again asked 2 times. 18 of 20 tasks passed in that replay: a recording cannot adapt when an app answers differently.
+- **The local model's two runs in apps.** One try for each task, so a few passes more or less are chance. The first run was started over after its first tasks showed a fault in how we send line breaks. Our own tests ran beside both runs, so their times are too long. 3 calculator tasks ended before the display was read and were first marked as misses. We sent the recorded steps again on the same version, the display showed the right number, 413, and they count as passed. The second run also comes after we had seen how the first one failed.
 - **One miss that the checks did not see.** In the first run with Haiku the word Rosa is not on the painting.
 
 Raw results: [websites](benchmarks/gamut/websites.json), [apps](benchmarks/gamut/apps.json), [costs](benchmarks/gamut/costs.json), [big jobs](benchmarks/gamut/big-jobs.json).
