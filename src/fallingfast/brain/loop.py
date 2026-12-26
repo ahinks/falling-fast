@@ -15,6 +15,7 @@ import sys
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Callable, TextIO, Protocol
 
 from ..console import pad, truncate
@@ -2126,6 +2127,8 @@ class Brain:
             find=self.cfg.find,
             blind=blind,
         )
+        today = date.today()  # without it a model booked "1 May" in a year that was over
+        prompt += f"\n\nToday is {today:%A}, {today.isoformat()}."
         if self.items.repeat.count or self.seat is not None:
             prompt += RULES + (SHARED if self.seat is not None else "")
         messages = [Message("system", prompt), Message("user", context)]

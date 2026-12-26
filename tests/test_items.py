@@ -1,6 +1,8 @@
 """The finished items of a long job: what the model is shown, and "go on"."""
 
 import pytest
+from datetime import date
+
 
 from fallingfast.brain.grammar import planner_grammar
 from fallingfast.brain.items import HINT, MAX_ITEMS, Items, Unsaid, go_on
@@ -159,3 +161,12 @@ def test_it_is_not_asked_for_forever_and_not_for_other_pages():
     u = Unsaid()
     assert sum(map(bool, walk([(f"page/{k}", 0) for k in range(20)], u))) == Unsaid.TIMES
     assert "item line" not in u.for_model()
+
+
+def test_the_model_is_told_what_day_it_is(tmp_path, monkeypatch):
+    async def play(desk, planner):
+        await desk.ask("Book a table for 1 May")
+        told = str(planner.calls[0]["messages"][0].content)
+        assert f"Today is {date.today():%A}, {date.today().isoformat()}." in told
+
+    at_the_desk(tmp_path, monkeypatch, play, 'done "ok"')
