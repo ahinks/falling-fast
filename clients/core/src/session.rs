@@ -158,6 +158,15 @@ const ANSWERED: Duration = Duration::from_millis(400);
 /// How often a line that types for seconds looks for a stop from the brain.
 const STOP_LOOK: Duration = Duration::from_millis(100);
 
+/// A whole path, when that is all of a text to type. A file dialog suggests a
+/// name and selects it without its ending, so that `list.txt` typed there is
+/// `list.txt.txt`, and what it completes while one types stays behind the end.
+/// In GTK 3's list of files the first `/` opens a field for a place, and what
+/// comes before that has the focus is lost.
+fn path(text: &str) -> Option<&str> {
+    ((text.starts_with("~/") || text.starts_with('/')) && text.len() > 2 && !text.contains('\n')).then_some(text)
+}
+
 /// The brain ended the task (another AI's stop, say), or is gone.
 fn ends_task(m: &Incoming) -> bool {
     match m {
@@ -892,13 +901,31 @@ impl<T: Transport> Client<T> {
         }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self.mapping(seq).ok_or("no_frame_mapping")?;
-        let events = plan::plan(&line, &mapping)?;
+        let mut events = plan::plan(&line, &mapping)?;
+        let path = match &line {
+            Line::Type { text } if self.own_desktop() && self.cfg.mode != Mode::DryRun => path(text),
+            _ => None,
+        };
+        if let Some(text) = path
+            && !target.is_some_and(|t| self.b.ax.cut_name(t, ""))
+        {
+            let (first, rest) = text.split_at(1);
+            let [first, rest] = [first, rest].map(|t| plan::PlannedEvent::Unicode { text: t.into() });
+            let ms = ANSWERED.as_millis() as u64;
+            events = vec![first, plan::PlannedEvent::Sleep { ms }, rest];
+        }
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
         match self.post(&events, target) {
-            Ok(via) => Ok(json!({ "via": via })),
+            Ok(via) => {
+                if let (Some(path), Some(target)) = (path, target) {
+                    std::thread::sleep(ANSWERED);
+                    self.b.ax.cut_name(target, path);
+                }
+                Ok(json!({ "via": via }))
+            }
             Err(e) => {
                 // Part of the events may have gone out: let go of anything
                 // the agent still holds before reporting the failure.

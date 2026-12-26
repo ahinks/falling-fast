@@ -46,6 +46,7 @@ from ..elements import TEXT_ROLES, typed_nowhere
 from ..open_links import SCHEME
 from ..providers.base import Message, Provider, blip_delay, next_step, no_text, takes_no_pictures, unreadable_reply
 from ..redact import error_text
+from ..safety.everyday import tip
 from ..safety.gate import (
     AX_FOCUS_FAILED,
     CHORD_MODIFIERS,
@@ -1988,6 +1989,7 @@ class Brain:
         self._pointed = []
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
+        tips = [] if page or self.cfg.guide else tip(self._opened or self.notes_app())
         parts = dict(
             task=self.task,
             frame=frame,
@@ -2002,7 +2004,7 @@ class Brain:
             else [],  # notes(None) includes every task
             transcript=self.transcript,
             cursor_px=cursor_px,
-            hints=self.hints,
+            hints=[*self.hints, *tips],
             dry_run=self.cfg.dry_run,
             space=self.space,
             elements=table.lines(self.space, picture=picture) if table and marked is None else None,
@@ -2016,7 +2018,11 @@ class Brain:
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
         logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
+            **{
+                **parts,
+                "hints": [*(h for h in self.hints if h not in self.private_hints), *tips],
+                "app_notes": None,
+            }
         )
         self.feedback = []
         images = (list(frames) if picture else []) + self.extra_images

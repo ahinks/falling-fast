@@ -88,6 +88,9 @@ pub struct FakeAccessibility {
     pub wants_keys: Rc<Cell<bool>>,
     /// The window on top there, at every point.
     pub top: Rc<RefCell<Option<TopWindow>>>,
+    /// What each `Accessibility::cut_name` was told, and its answer.
+    pub cut: Rc<RefCell<Vec<String>>>,
+    pub has_name: Rc<Cell<bool>>,
 }
 
 impl Accessibility for FakeAccessibility {
@@ -110,6 +113,10 @@ impl Accessibility for FakeAccessibility {
     }
     fn wants_keys(&mut self, _target: TargetBinding, _field: &AxElement) -> bool {
         self.wants_keys.get()
+    }
+    fn cut_name(&mut self, _target: TargetBinding, path: &str) -> bool {
+        self.cut.borrow_mut().push(path.into());
+        self.has_name.get()
     }
     fn front(&mut self) -> Option<(TargetBinding, String)> {
         self.front.borrow().clone()
@@ -214,6 +221,8 @@ pub struct FakeHandles {
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
     pub ax_refuses: Rc<RefCell<Option<String>>>,
     pub ax_wants_keys: Rc<Cell<bool>>,
+    pub ax_cut: Rc<RefCell<Vec<String>>>,
+    pub ax_has_name: Rc<Cell<bool>>,
     pub top: Rc<RefCell<Option<TopWindow>>>,
     pub posted: Rc<RefCell<Vec<(Mode, PlannedEvent)>>>,
     pub held: Rc<RefCell<Held>>,
@@ -248,6 +257,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         ax_reads: ax.reads.clone(),
         ax_refuses: ax.refuses.clone(),
         ax_wants_keys: ax.wants_keys.clone(),
+        ax_cut: ax.cut.clone(),
+        ax_has_name: ax.has_name.clone(),
         top: ax.top.clone(),
         posted: input.posted.clone(),
         held: input.held.clone(),

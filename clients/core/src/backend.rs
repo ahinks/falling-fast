@@ -92,6 +92,11 @@ pub trait Accessibility {
     fn wants_keys(&mut self, _target: TargetBinding, _field: &AxElement) -> bool {
         false
     }
+    /// The field for a file's name that has the focus in a dialog: cut off what
+    /// it has after `path`. False when there is none, or it begins otherwise.
+    fn cut_name(&mut self, _target: TargetBinding, _path: &str) -> bool {
+        false
+    }
     /// The app in front with its name, on a desktop of the assistant's own
     /// (`ClientConfig::own_desktop`). Never asked on the user's.
     fn front(&mut self) -> Option<(TargetBinding, String)> {

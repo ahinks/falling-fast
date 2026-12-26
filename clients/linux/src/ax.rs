@@ -103,6 +103,19 @@ impl<S: Source> Accessibility for AtspiAx<S> {
         }
     }
 
+    fn cut_name(&mut self, target: TargetBinding, path: &str) -> bool {
+        // Where it is does not matter: any region will do.
+        let read = self.read(target, [0.0, 0.0, 1.0, 1.0], [1, 1], false);
+        self.last_target = None;
+        let mut names = self.listed.iter().filter_map(|l| Some((&l.obj, l.name.as_ref()?)));
+        match (read, names.next(), names.next()) {
+            (Ok(_), Some((obj, name)), None) if name.len() > path.len() && name.starts_with(path) => {
+                self.src.cut_text(obj, path.chars().count() as i32).is_ok()
+            }
+            _ => false,
+        }
+    }
+
     fn wants_keys(&mut self, _target: TargetBinding, field: &AxElement) -> bool {
         self.found(field).is_some_and(|obj| self.src.wants_keys(&obj))
     }
@@ -123,6 +136,50 @@ mod tests {
     use crate::atspi::tests::{Alive, FakeBus, obj};
     use fallingfast_client_core::privacy::element_table;
     use std::collections::HashMap;
+
+    #[test]
+    fn only_the_name_field_with_the_focus_in_a_dialog_is_cut() {
+        use crate::atspi::{ROLE_DIALOG, has_state, state};
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let left = |role: u32, text: &str, bits: &[u32], path: &str| {
+            let mut bus = FakeBus::default();
+            bus.pids.insert(":1.5".into(), 10);
+            let (window, name) = (obj(":1.5", "/w"), obj(":1.5", "/name"));
+            let root = obj(":1.5", "/org/a11y/atspi/accessible/root");
+            bus.add(root, "application", 75, "app", [0, 0, 0, 0], vec![window.clone()], None);
+            bus.add(
+                window,
+                "window",
+                role,
+                "Save As",
+                [0, 0, 400, 300],
+                vec![name.clone()],
+                None,
+            );
+            bus.add(name.clone(), "text", 61, "Name:", [9, 9, 90, 20], vec![], Some(text));
+            let states = &mut bus.nodes.get_mut(&name).unwrap().0.states;
+            for b in bits {
+                states[(b / 32) as usize] |= 1 << (b % 32);
+            }
+            assert!(has_state(states, state::SHOWING));
+            let mut ax = AtspiAx::new(bus, Box::new(Alive(HashMap::from([(10, 7)]))));
+            let said = ax.cut_name(target, path);
+            assert_eq!(said, !ax.src.acted.is_empty());
+            ax.src.acted.pop().map(|(what, _)| what)
+        };
+        let cleared = |role, text, bits: &[u32]| left(role, text, bits, "") == Some("cut 0".into());
+        assert!(cleared(ROLE_DIALOG, "list.txt", &[state::FOCUSED]));
+        assert!(!cleared(ROLE_DIALOG, "list.txt", &[]), "the focus is elsewhere");
+        assert!(!cleared(23, "my notes", &[state::FOCUSED]), "a document's own window");
+        assert!(!cleared(ROLE_DIALOG, "", &[state::FOCUSED]), "nothing to empty");
+        assert!(!cleared(ROLE_DIALOG, "a\nb", &[state::FOCUSED]));
+        assert!(!cleared(ROLE_DIALOG, "a", &[state::FOCUSED, state::MULTI_LINE]));
+        // What the dialog completed behind the end of what was typed goes.
+        let after = |text| left(ROLE_DIALOG, text, &[state::FOCUSED], "/é/a.txt");
+        assert_eq!(after("/é/a.txt1246"), Some("cut 8".into()));
+        assert_eq!(after("/é/a.txt"), None);
+        assert_eq!(after("something else"), None);
+    }
 
     #[test]
     fn acts_on_the_listed_object_and_refuses_stale_ones() {

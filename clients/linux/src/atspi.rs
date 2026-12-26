@@ -70,6 +70,7 @@ fn is_dialog_name(role_name: &str) -> bool {
 pub mod state {
     pub const CHECKED: u32 = 4;
     pub const ENABLED: u32 = 8;
+    pub const FOCUSED: u32 = 12;
     pub const MULTI_LINE: u32 = 17;
     pub const SENSITIVE: u32 = 24;
     pub const SELECTED: u32 = 23;
@@ -246,6 +247,8 @@ pub trait Source {
     /// Put text in a field: instead of all that is there with `over`, else
     /// instead of what is selected, else at the caret (the end when there is none).
     fn insert_text(&mut self, obj: &ObjRef, text: &str, over: bool) -> Result<(), String>;
+    /// Take out all that a field has after its first `keep` characters.
+    fn cut_text(&mut self, obj: &ObjRef, keep: i32) -> Result<(), String>;
     /// `Accessibility::wants_keys`.
     fn wants_keys(&mut self, _obj: &ObjRef) -> bool {
         false
@@ -299,6 +302,8 @@ pub struct Listed {
     pub label: Option<String>,
     pub rect: [i64; 4],
     pub obj: ObjRef,
+    /// What is in a field with one line of text that has the focus in a dialog.
+    pub name: Option<String>,
 }
 
 /// Screen extents to pixels of a frame that shows `region` at `frame` size.
@@ -340,6 +345,8 @@ struct Walk<'a> {
     /// With what is out of sight.
     whole: bool,
     nodes: usize,
+    /// How many dialogs what is read now is in.
+    dialogs: usize,
     listed: Vec<Listed>,
     /// When the walk ends, and `Source::unanswered` as it began.
     until: Instant,
@@ -466,23 +473,33 @@ impl Walk<'_> {
             return Some(a);
         }
         let at = self.listed.len();
+        let one_line = |t: &String| !t.is_empty() && !t.contains('\n');
+        let name = a.text.clone().filter(one_line).filter(|_| {
+            field
+                && self.dialogs > 0
+                && has_state(&info.states, state::FOCUSED)
+                && !has_state(&info.states, state::MULTI_LINE)
+        });
         self.listed.push(Listed {
             role: norm.to_string(),
             title: some(&a.name),
             label: some(&a.description),
             rect,
             obj: obj.clone(),
+            name,
         });
         let mut children = self.src.children(obj).unwrap_or_default();
         children.retain(|c| c.bus == obj.bus || self.owned_by_target(&c.bus));
         if depth == 0 && children.len() > 1 {
             self.uncovered(&mut children);
         }
+        self.dialogs += usize::from(a.dialog);
         for child in children {
             if let Some(c) = self.node(&child, depth + 1, &said) {
                 a.children.push(c);
             }
         }
+        self.dialogs -= usize::from(a.dialog);
         if some(&a.name).or(some(&a.description)).is_none() && NAMED_BY_TEXT.contains(&norm) {
             a.name = written(&a.children);
             self.listed[at].title = some(&a.name);
@@ -573,6 +590,7 @@ fn read_tree_within(
         frame,
         whole,
         nodes: 0,
+        dialogs: 0,
         listed: Vec::new(),
     };
     let mut roots: Vec<Accessible> = apps.iter().filter_map(|app| w.node(app, 0, "")).collect();
@@ -1003,6 +1021,10 @@ pub mod tests {
         fn insert_text(&mut self, o: &ObjRef, text: &str, over: bool) -> Result<(), String> {
             let how = if over { "fill" } else { "insert" };
             self.acted.push((format!("{how} {text}"), o.clone()));
+            Ok(())
+        }
+        fn cut_text(&mut self, o: &ObjRef, keep: i32) -> Result<(), String> {
+            self.acted.push((format!("cut {keep}"), o.clone()));
             Ok(())
         }
     }

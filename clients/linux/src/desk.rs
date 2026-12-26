@@ -1067,6 +1067,10 @@ impl Accessibility for DeskAx {
         self.ax().is_ok_and(|ax| ax.wants_keys(target, field))
     }
 
+    fn cut_name(&mut self, target: TargetBinding, path: &str) -> bool {
+        self.ax().is_ok_and(|ax| ax.cut_name(target, path))
+    }
+
     fn front(&mut self) -> Option<(TargetBinding, String)> {
         let now = self.desk.current()?;
         if self.link.as_ref().is_none_or(|(of, link)| *of != now || !link.alive()) {

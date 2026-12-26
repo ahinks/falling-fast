@@ -10,6 +10,7 @@ from brain_host import as_brain_host
 from fallingfast.commands import parse_line
 from fallingfast.config import Config
 from fallingfast.decide.fake import FakeDecider
+from fallingfast.safety import everyday
 from fallingfast.server.dispatch import WireGate
 from fallingfast.server.session import Session
 
@@ -229,3 +230,14 @@ def test_it_can_be_turned_off_and_only_by_the_user():
     from fallingfast import config
 
     assert "ask_in_everyday_apps" in open(config.__file__).read().split("ask_in_everyday_apps: bool")[0]
+
+
+def test_a_file_manager_comes_with_the_keys_small_models_get_wrong():
+    from test_until import Rig
+
+    rig = Rig('open "Dolphin"\n', "wait 1\n", dry_run=True)
+    asyncio.run(rig.brain.run("make a folder"))
+    before, after = (c["messages"][-1].content for c in rig.provider.calls[:2])
+    assert everyday.FILE_KEYS not in before and everyday.FILE_KEYS in after
+    assert everyday.tip("Thunar") and everyday.tip("explorer") and everyday.tip("File Manager")
+    assert not (everyday.tip("Kate") or everyday.tip("Finder") or everyday.tip(None))

@@ -613,6 +613,10 @@ impl<S: Source> Source for Placed<S> {
         self.inner.wants_keys(obj)
     }
 
+    fn cut_text(&mut self, obj: &ObjRef, keep: i32) -> Result<(), String> {
+        self.inner.cut_text(obj, keep)
+    }
+
     fn insert_text(&mut self, obj: &ObjRef, text: &str, over: bool) -> Result<(), String> {
         self.inner.insert_text(obj, text, over)
     }

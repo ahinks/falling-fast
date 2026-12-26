@@ -579,6 +579,13 @@ impl Source for DbusSource {
             .is_ok_and(|toolkit| toolkit.eq_ignore_ascii_case("qt"))
     }
 
+    fn cut_text(&mut self, o: &ObjRef, keep: i32) -> Result<(), String> {
+        let count: i32 = self.prop(&o.bus, &o.path, TEXT, "CharacterCount")?;
+        let gone: bool = self.call(&o.bus, &o.path, EDITABLE, "DeleteText", &(keep, count))?;
+        gone.then_some(())
+            .ok_or_else(|| "bad_command: the field keeps its text".into())
+    }
+
     fn insert_text(&mut self, o: &ObjRef, text: &str, over: bool) -> Result<(), String> {
         let count: i32 = self.prop(&o.bus, &o.path, TEXT, "CharacterCount").unwrap_or(0);
         let selected = || -> Option<(i32, i32)> {

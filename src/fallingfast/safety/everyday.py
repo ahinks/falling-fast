@@ -93,6 +93,15 @@ def opens(cmd: Command) -> bool:
     return cmd.verb == "open" and " ".join(str(cmd.args.get("text", "")).lower().split()) in NAMES
 
 
+FILE_NAMES = FILES | {"files", "file manager", "file explorer", "windows explorer", "thunar file manager"}
+FILE_KEYS = "Keys in this file manager: ctrl+shift+n makes a new folder (ctrl+n opens a window), f2 renames."
+
+
+def tip(app: str | None) -> list[str]:
+    """What small models get wrong in this app: the same keys in all of these."""
+    return [FILE_KEYS] if app and " ".join(app.lower().split()) in FILE_NAMES else []
+
+
 def _asks_about_a_loss(elements: Iterable[dict]) -> bool:
     """An open dialog, by its text or one of its buttons, that Return or a
     key could answer with something that cannot be taken back."""

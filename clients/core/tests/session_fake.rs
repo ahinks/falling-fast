@@ -1104,6 +1104,49 @@ fn a_desktop_of_its_own_has_open_a_pointer_and_the_front_apps_elements() {
 }
 
 #[test]
+fn a_path_typed_in_a_file_dialog_is_all_that_its_field_has() {
+    let typed = |own_desktop: bool, has_name: bool, line: &str| {
+        let (client_end, brain_end) = mem_pair();
+        let (backends, h) = fakes::backends(None);
+        let mut cfg = ClientConfig::new("fallingfast-test/0.1");
+        cfg.mode = if own_desktop { Mode::Background } else { Mode::Drive };
+        cfg.drive_consent = !own_desktop;
+        cfg.own_desktop = own_desktop;
+        h.ax_has_name.set(has_name);
+        *h.front.borrow_mut() = own_desktop.then(|| (APP, "Mousepad".into()));
+        let mut brain = Brain(brain_end);
+        brain.say("session.created", json!({"session": "s_1", "brain": "fallingfast/0.2"}));
+        let mut c = Client::new(cfg, client_end, backends);
+        c.start(Duration::from_secs(1)).unwrap();
+        assert!(c.capture_once().unwrap());
+        while !brain.idle() {}
+        let mode = if own_desktop { "background" } else { "drive" };
+        let r = command(
+            &mut brain,
+            &mut c,
+            json!([{"cmd_id": "c1", "line": line, "frame_seq": 1, "mode": mode}]),
+        );
+        assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+        let events: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+        (h.ax_cut.borrow().clone(), events)
+    };
+    let path = "type \"/tmp/a b.txt\"";
+    let cut = vec![String::new(), "/tmp/a b.txt".into()];
+    assert_eq!(
+        typed(true, true, path),
+        (cut.clone(), vec!["unicode 12 chars".to_string()])
+    );
+    // No field yet: the first letter opens one, and the rest waits for it.
+    let slow = ["unicode 1 chars", "sleep 400", "unicode 11 chars"].map(String::from);
+    assert_eq!(typed(true, false, path), (cut, slow.to_vec()));
+    // Any other text, and the user's own desktop, are left alone.
+    for (own, line) in [(true, "type \"and/or\""), (true, "type \"/\""), (false, path)] {
+        let (cut, events) = typed(own, true, line);
+        assert!(cut.is_empty() && events.len() == 1, "{line}: {cut:?} {events:?}");
+    }
+}
+
+#[test]
 fn find_scrolls_to_each_place_that_says_the_words() {
     let find = |words: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("find \"{words}\""), "frame_seq": 1, "mode": mode}]);
     let (mut c, mut brain, h) = session(Mode::Background, true);
