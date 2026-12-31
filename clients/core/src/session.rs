@@ -494,7 +494,7 @@ impl<T: Transport> Client<T> {
 
     /// Push-to-talk audio (PCM16 24 kHz mono) as AudioIn frames, chunked.
     pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
-        if pcm.len() % 2 != 0 {
+        if !pcm.len().is_multiple_of(2) {
             return Err("PCM16 audio has an odd number of bytes".into());
         }
         for chunk in pcm.chunks(AUDIO_CHUNK_BYTES) {

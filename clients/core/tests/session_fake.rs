@@ -1448,7 +1448,7 @@ fn end_audio_encodes_transcribe_only() {
             Some(Incoming::Binary(b)) => {
                 let (kind, _, _, payload) = media::decode(&b).unwrap();
                 assert_eq!(kind, media::MediaKind::AudioIn);
-                assert!(payload.len() % 2 == 0 && payload.len() <= 32 * 1024);
+                assert!(payload.len().is_multiple_of(2) && payload.len() <= 32 * 1024);
                 got.extend_from_slice(payload);
             }
             None => break,
