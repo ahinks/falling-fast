@@ -27,7 +27,7 @@ dependencies = [
   "httpx2==2.18.1",
   "httpcore2==2.18.1",
   "truststore==0.10.5",
-  "opentelemetry-api==1.46.1",
+  "opentelemetry-api==1.46.2",
   # mcp's Windows-only dependency; pinned so the MSI's hash lock
   # (scripts/brain-lock-windows.txt) holds every wheel it installs.
   "pywin32==312; sys_platform == 'win32'",
@@ -42,13 +42,13 @@ dependencies = [
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",
   "pyjwt==2.15.1",
-  "python-multipart==0.0.34",
+  "python-multipart==0.0.36",
   "referencing==0.37.0",
   "rpds-py==2026.9.1",
-  "sse-starlette==3.8.0",
+  "sse-starlette==4.0.1",
   "starlette==1.10.0",
   "typing-inspection==0.4.5",
-  "uvicorn==0.57.0",
+  "uvicorn==0.58.0",
 
   "httpx==0.29.0",
   "anyio==4.16.0",
