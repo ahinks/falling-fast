@@ -443,6 +443,18 @@ def test_a_known_step_is_judged_like_any_other(tmp_path, monkeypatch):
     run(tmp_path, monkeypatch, check, desk=Turns)
 
 
+def test_the_model_is_told_that_the_steps_of_the_app_went_through(tmp_path, monkeypatch):
+    """A small model wrote `failed` for 27 orders: "closed by an automatic step that I did not see"."""
+
+    async def check(desk, planner, done):
+        pages = [str(call["messages"][1].content) for call in planner.calls]
+        told = [p for p in pages if "Falling Fast did the last steps" in p]
+        assert told and all(re.search(r'The list now shows "Order \d+" as: closed', p) for p in told)
+        assert not any("wrote no item line" in p for p in told)
+
+    run(tmp_path, monkeypatch, check)
+
+
 def test_the_last_one_counts_too_when_the_model_only_says_done(tmp_path, monkeypatch):
     class Quiet(Orders):
         def think(self):

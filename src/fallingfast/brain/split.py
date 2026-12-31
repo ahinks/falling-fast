@@ -213,6 +213,13 @@ class Share:
             size = max(1, min(BLOCK, -(-len(self.free) // len(self.mine))))
             has += [self.free.popleft() for _ in range(size)]
 
+    def untouched(self, view, done) -> list[str]:
+        """Items in `done` whose row says what it said before anybody opened them, on a
+        list where the rows of finished items change: they are not finished."""
+        now = {label: row for label, row in view.rows_like(next(iter(self.order))) if label in self.rows}
+        same = {label: now[label] == self.rows[label] for label in done if label in now}
+        return [label for label, s in same.items() if s] if list(same.values()).count(False) >= LEARNED else []
+
     def is_finished(self, label: str) -> bool:
         return label not in self.free and not any(label in has for has in self.mine.values())
 
@@ -331,6 +338,12 @@ class Seat:
             self.fails = 0 if cmd.args["done"] else self.fails + 1
             if label in self.items:
                 self.share.finished(self.tab, label)
+
+    def claims(self, cmd: Command) -> bool:
+        """This line says that the open item is done."""
+        return bool(
+            cmd.args["done"] and self.now in self.items and self.share.label(cmd.args["name"]) in ("", self.now)
+        )
 
     def miscounts(self, cmd: Command) -> str:
         """Why this item line does not count, or "": another tab does that one, or nobody yet."""

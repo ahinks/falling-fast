@@ -43,7 +43,8 @@ BY_APP = "by Falling Fast"
 RULES = (
     "\n\nThis is a long job, so Falling Fast, the app you work through, does some steps itself: those you did the same "
     "way for earlier items, with what stands on the new page, after the same safety check. In Confirmed commands they "
-    f'say "{BY_APP}". They are expected and count as yours: go on after them, and write the item lines as before.'
+    f'say "{BY_APP}". They are expected and count as yours: go on after them, write the item lines as before, and never write failed '
+    "because of them."
 )
 SHARED = (
     " It also shares the list out over several tabs, each with a model like you. So other items get finished at the "

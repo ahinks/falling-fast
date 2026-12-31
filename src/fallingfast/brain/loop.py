@@ -598,6 +598,8 @@ class Brain:
         self._view = None  # this turn's page, as `Repeat` reads it
         self.items = Items()  # what is finished of a long job; a session may hand one on
         self.seat = None  # its place at a list that several tabs do (split.py)
+        self._claim: Command | None = None  # an item line written before its result was seen
+        self._shared = None  # what was shared out, until the list is seen again
         self._reload = ""  # the list, when other tabs changed it since this page was read
         self.share_out = None  # the session's: takes a split.Plan and starts the other tabs
         self.progress = Progress(self)
@@ -1507,6 +1509,10 @@ class Brain:
                 assessment.cancel()
             timing.extra["verdict"] = "allow"
             timing.dispatched_t = self.clock.now()
+            if self.seat is not None and self._turn_mutated and self.seat.claims(cmd):
+                self._claim = cmd  # nobody has seen yet what the lines before it did
+                self._finish_timing(timing)
+                return
             if self.seat is not None and (why := self.seat.miscounts(cmd)):
                 self.feedback.append(why)
                 self._log("not_mine", line=cmd.as_written)
@@ -2032,6 +2038,8 @@ class Brain:
             else None
         )
         self._view = view
+        self._claimed(view)
+        self._still_open(view)
         if self.seat is not None and not self.seat.next():
             self._item_shown(None)  # its last one: there is no next that it could open
             if self.seat.over and view is not None:
@@ -2812,7 +2820,8 @@ class Brain:
         """The list of a long job, and how to keep one, once a task gets long."""
         if not self.progress.long:
             return []
-        left = self.unsaid.for_model()
+        by_app = self._by_app and self._view is not None  # the turn before this one
+        left = self.unsaid.for_model(self.items.repeat.leaves(self._view, None) if by_app else None)
         if turn < FROM_TURN and not self.items and not left:
             return []
         shared = self.seat.hint(self._view) if self.seat is not None else ""
@@ -2828,6 +2837,41 @@ class Brain:
             self.seat.ran(Command("item", {"name": left[0], "done": True, "result": left[1]}, "", 0))
         self.print(f"  {self.items.count()} (the list shows it)")
         self._log("item", done=True, count=len(self.items.seen), shown=True)
+
+    def _claimed(self, view) -> None:
+        """An item line that came before its result: it counts when the list now shows the item finished."""
+        claim, self._claim = self._claim, None
+        if claim is None or self.seat is None or not self.seat.claims(claim):
+            return
+        name = self.seat.now
+        shown = self.items.repeat.leaves(view, None) if view is not None else None
+        if shown is not None and shown[0] == name:
+            self.items.add(name, True, claim.args["result"] or shown[1])
+            self.items.repeat.shown(name)
+            self.seat.ran(claim)
+            self._log("item", done=True, count=len(self.items.seen), shown=True)
+            return
+        self._log("not_seen", line=claim.as_written)
+        self.feedback.append(
+            f'You wrote that "{name}" is done before you saw what your last lines did, so it does not count yet. '
+            "Look at this page: do what is left for it, then write its line."
+        )
+
+    def _still_open(self, view) -> None:
+        """Back at the list after other tabs worked on it: items it still shows as before go back to be done."""
+        share = self._shared
+        if share is None or view is None or split.page(view.url) != share.list:
+            return
+        self._shared = None
+        if not (left := share.untouched(view, self.items.done)):
+            return
+        for name in left:
+            self.items.seen.pop(name)
+        self._log("still_open", items=left)
+        self.feedback.append(
+            f"But the list still shows {', '.join(left)} as before anybody worked on them, though they were written down "
+            "as finished. They are not in the finished list any more. Open each of them, look what is left, and do it."
+        )
 
     def _items_said(self) -> str:
         if not self.items:
@@ -3024,7 +3068,7 @@ class Brain:
         return not (self._stopping() or self.added.new)
 
     def _back_alone(self) -> None:
-        share = self.seat.share
+        share = self._shared = self.seat.share
         if self.seat.leads and share.by_others and (self.seat.over or split.page(self._page_url()) == share.list):
             self._reload = share.list  # else what they finished still looks open here, and is done twice
         self.seat = self.items.repeat.before.seat = None

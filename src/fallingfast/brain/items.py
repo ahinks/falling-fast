@@ -95,9 +95,15 @@ class Unsaid:
         self.last = kind or self.last
         self.url, self.title, self.count = url, title or url, count
 
-    def for_model(self) -> str:
+    def for_model(self, shown: tuple[str, str] | None = None) -> str:
+        """`shown`: the item and what the list now says of it, after steps that the app did."""
         if not self.left:
             return ""
+        if shown is not None:
+            return (
+                f'The list now shows "{shown[0]}" as: {shown[1]}. Falling Fast did the last steps on it itself, as you '
+                f'did on the earlier ones, and they went through. Start with its line: item "{shown[0]}" done "RESULT".'
+            )
         said = (
             f'You left "{self.left}" and wrote no item line for it. If it is an item of this task and it is finished, '
             f'start your reply with that line: item "{self.left}" done "RESULT".'

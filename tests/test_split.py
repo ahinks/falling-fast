@@ -9,7 +9,7 @@ import test_repeat
 from test_repeat import CODES, HOST, Orders, Site
 from test_protocol_spec import client_says
 
-from fallingfast.brain.split import Plan, Share, depends
+from fallingfast.brain.split import Plan, Share, depends, number
 from fallingfast.commands import parse_line
 from fallingfast.providers.fake import FakeProvider
 
@@ -52,6 +52,8 @@ class Tab(Orders):
     muddled = False  # now and then it means another tab's order
     silent = False  # never writes that an order is finished
     fickle = False  # goes on to the next one in another way each time
+    hasty = False  # writes that an order is finished before it saw what its press did
+    lazy = ()  # orders it takes for finished once they are booked
 
     def __init__(self, office):
         super().__init__(office.folder)
@@ -119,8 +121,15 @@ class Tab(Orders):
         if self.url == "about:blank":
             return f'open "{HOST}/"'
         if self.stage != "list":
+            if self.hasty and k not in self.office.booked:
+                after = f'\nopen "{HOST}/order/{k + 1}"' if k < self.office.total else ""
+                return f'type #2 "{NAMES[k]}"\npress #3\nitem "Order {k}" done "booked"{after}'
+            if k in self.lazy and k in self.office.booked and "Yours: " in prompt:
+                return f'item "Order {k}" done "booked"'
             return f'type #2 "{CODES[k] if k in self.office.booked else NAMES[k]}"\npress #3'
         done = {n for n, _ in self.office.closed}
+        if self.lazy and "Yours: " not in prompt and "still shows" not in prompt:
+            done |= set(self.lazy) & set(self.office.booked)  # "never do these again"
         self.office.lists.append((self.office.tabs.index(self), k))
         said = ""
         if self.muddled and self.asked_model % 3 == 0:
@@ -257,6 +266,47 @@ def test_a_model_that_never_says_what_is_finished(tmp_path, monkeypatch):
         assert not office.idle, "a tab with nothing left asks no model"
 
     play(tmp_path, monkeypatch, check)
+
+
+def test_done_written_before_the_result_was_seen_does_not_count(tmp_path, monkeypatch):
+    """Book is not the last step, and a helper that wrote both in one reply left 14 orders open."""
+
+    async def check(office, asked):
+        await until(lambda: len(office.tabs) == 3)
+        for tab in office.tabs:
+            tab.hasty = True
+        done = await asked
+        assert done["state"] == "done", notes(office)
+        each_once(office)
+        assert "30 items done" in notes(office)
+
+    play(tmp_path, monkeypatch, check)
+
+
+def test_what_the_list_still_shows_open_is_done_after_all(tmp_path, monkeypatch):
+    monkeypatch.setattr(Tab, "lazy", (12, 17, 23))
+
+    async def check(office, asked):
+        done = await asked
+        assert done["state"] == "done", notes(office)
+        each_once(office)
+        assert "30 items done" in notes(office)
+
+    play(tmp_path, monkeypatch, check)
+
+
+def test_a_list_that_never_changes_gives_nothing_back():
+    rows = {f"Order {k}": (f"Order {k}", "open") for k in range(1, 15)}
+    share = Share(Plan(f"{HOST}/", "Order 1", list(rows)[1:], None, rows=rows))
+
+    def seen(closed):
+        now = [(k, (k, "closed") if number(k) in closed else row) for k, row in rows.items()]
+        return SimpleNamespace(url=f"{HOST}/", rows_like=lambda label: now)
+
+    done = ["Order 2", "Order 3", "Order 4", "Order 5"]
+    assert share.untouched(seen({"2", "3", "4"}), done) == ["Order 5"]
+    assert share.untouched(seen({"2", "3", "4", "5"}), done) == []
+    assert share.untouched(seen(set()), done) == [], "this list does not tell"
 
 
 def fickle(office):
