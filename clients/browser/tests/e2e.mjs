@@ -153,7 +153,7 @@ async function start(turns, text = "do it") {
   await panel.evaluate((t) => { document.querySelector("#text").value = t; document.querySelector("#composer").requestSubmit(); }, text);
   await until("started", () => panel.evaluate(() => document.querySelector("#go").textContent === "Stop"));
 }
-const finished = () => until("finished", () => panel.evaluate(() => document.querySelector("#go").textContent === "Start"), 25000);
+const finished = (ms = 25000) => until("finished", () => panel.evaluate(() => document.querySelector("#go").textContent === "Start"), ms);
 const clear = async () => { await panel.evaluate(() => document.querySelector("#close").click()); await until("tabs closed", () => ctx.pages().length === 2); };
 const answer = async (yes) => { await until("a question", () => panel.evaluate(() => !document.querySelector("#ask").hidden)); const text = await panel.evaluate(() => document.querySelector("#ask p").textContent); await panel.evaluate((y) => document.querySelector(y ? "#yes" : "#no").click(), yes); return text; };
 
@@ -585,7 +585,7 @@ const tests = {
     assert.ok(await panel.evaluate(() => document.querySelector("#helpers").hidden));
   },
   async "does a long list in three tabs, each item once, and closes the extra two"() {
-    const total = 18;
+    const total = 30; // long enough that the third tab still finds work when a machine is slow to open it
     // What is done is kept in the browser, as a site keeps it for everyone signed in.
     PAGES.letters = `<h1>Letters</h1><table id=t></table><script>for (let k = 1; k <= ${total}; k++) t.insertAdjacentHTML("beforeend", "<tr><td><a href='letter?k=" + k + "'>Letter " + k + "</a></td><td>" + (localStorage["l" + k] ? "read" : "new") + "</td></tr>")</script>`;
     PAGES.letter = `<h1 id=h></h1><button id=b>Mark as read</button><p>${"Words. ".repeat(8)}</p><script>const k = new URL(location).searchParams.get("k"); h.textContent = "Letter " + k; b.onclick = () => { localStorage["l" + k] = +(localStorage["l" + k] || 0) + 1; location = "letters"; }</script>`;
@@ -599,15 +599,25 @@ const tests = {
       const mine = text.match(/(?:First|You opened) Letter (\d+)/)?.[1] ?? (text.includes("Yours:") ? null : rows.filter(([, is]) => is === "read").at(-1)?.[0]);
       const said = mine && !new RegExp(`Letter ${mine}\\b`).test(done.replace(/Letter (\d+) to (\d+)/g, (_, a, b) => Array.from({ length: b - a + 1 }, (_, i) => `Letter ${Number(a) + i}`).join())) ? `item "Letter ${mine}" done\n` : "";
       const yours = text.match(/(?:Now|Then) open Letter (\d+)/)?.[1], next = yours ?? (text.includes("nothing is left for you") ? null : rows.find(([, is]) => is === "new")?.[0]);
-      return said + (next ? `press #${next}` : text.includes("nothing is left for you") ? "" : 'done "All read"');
+      // A row out of view has no number to press: it is opened by its address.
+      const go = new RegExp(`^#${next} \\| `, "m").test(text) ? `press #${next}` : `open "${at("letter")}?k=${next}"`;
+      return said + (next ? go : text.includes("nothing is left for you") ? "" : 'done "All read"');
     };
-    let most = 0;
+    // Each helper has one tab that begins at the list and goes on to a letter. A letter
+    // whose row is out of view is opened by its address, in a tab that begins there.
+    const began = new Map(), helped = new Set();
+    const watch = (p) => p.on("framenavigated", (f) => {
+      if (!f.url().includes("/letter")) return;
+      if (!began.has(p)) began.set(p, f.url());
+      if (began.get(p) === at("letters") && f.url().includes("/letter?")) helped.add(p);
+    });
+    ctx.pages().forEach(watch);
+    ctx.on("page", watch);
     const model = createServer((q, r) => {
       let body = "";
       q.on("data", (d) => (body += d)).on("end", async () => {
         if (!body) return r.end("{}");
         const m = JSON.parse(body).messages.at(-1).content;
-        most = Math.max(most, ctx.pages().filter((p) => p.url().includes("/letter")).length);
         await new Promise((done) => setTimeout(done, 150));
         r.setHeader("content-type", "text/event-stream");
         r.end(`data: ${JSON.stringify({ choices: [{ delta: { content: reads(typeof m === "string" ? m : m.map((p) => p.text ?? "").join("\n")) + "\n" } }] })}\n\ndata: [DONE]\n\n`);
@@ -626,16 +636,17 @@ const tests = {
     await restart("openai-compatible:reads", { FALLINGFAST_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${model.address().port}/v1`, FALLINGFAST_SHARE_LISTS: "on" });
     try {
       await start([], "mark every letter as read");
-      await finished();
+      await finished(60000);
       const list = await page("letters");
       assert.deepEqual(await list.evaluate((n) => Array.from({ length: n }, (_, i) => localStorage["l" + (i + 1)]), total), Array(total).fill("1"), "every letter once");
-      assert.equal(most, 3);
-      assert.match((await said()).join("\n"), /3 tabs do it now[^]*18 items done/);
+      assert.equal(helped.size, 3);
+      assert.match((await said()).join("\n"), /3 tabs do it now[^]*30 items done/);
       // Yours, the panel, and what the first helper lists as its own.
       await until("the extra tabs closed", async () => ctx.pages().length === 2 + (await panel.evaluate(() => document.querySelectorAll("#tabs .name").length)));
       await until("their helpers gone", async () => await panel.evaluate(() => document.querySelector("#helpers").hidden));
       assert.equal(await frontTab(), at("yours"));
     } finally {
+      ctx.off("page", watch);
       model.close();
       await restart();
     }
