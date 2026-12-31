@@ -70,6 +70,7 @@ from . import split, until
 from ..point.dexter import PointResult
 from ..point.listed import beside, line_for
 from .added import Added
+from .emptied import Emptied
 from .grammar import planner_grammar
 from .grounded import unseen
 from .items import FROM_TURN, HINT, Items, Unsaid
@@ -631,6 +632,7 @@ class Brain:
         # turn that acted, and how many turns in a row repeated them.
         self._turn_actions: list[str] = []
         self._prev_actions: list[str] = []
+        self.emptied = Emptied()
         self._more_places: str | None = None  # the `find` line whose words have a place not shown yet
         self._next_place = False  # this turn's `find` went on to such a place
         self._repeat_streak = 0
@@ -1713,6 +1715,8 @@ class Brain:
         if verdict.action == "confirm":
             status += ", would ask user" if self.cfg.dry_run else ""
         self.confirmed.append(f"{cmd.as_written} ({status}{', ' + BY_APP if self._by_app else ''})")
+        if res.error is None and self.cfg.browser:
+            self.emptied.ran(cmd, self._page_url())
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])
@@ -2076,6 +2080,8 @@ class Brain:
         # a model type a table into LibreOffice's welcome box.
         busy = page or self.cfg.guide or (table is not None and table.has_dialog())
         tips = [] if busy else tip(self._opened or front)
+        if emptied := self.emptied.look(table):
+            tips = [*tips, emptied]
         if page is not None:
             self.unsaid.at(page.url, page.title, len(self.items.seen))
         parts = dict(

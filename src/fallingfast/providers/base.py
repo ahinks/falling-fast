@@ -140,6 +140,15 @@ def stream_status(error: object) -> int | None:
     return None
 
 
+def no_events(host: str, content_type: str | None) -> ProviderError:
+    """A reply that ended without one event. A stream that says nothing is a
+    service that hung up (worth one more try); any other type is a wrong address."""
+    kind = (content_type or "").split(";")[0] or "no content type"
+    return ProviderError(
+        f"{host} sent no stream events (reply type {kind})", status=504 if kind == "text/event-stream" else None
+    )
+
+
 def _chain(exc: BaseException):
     seen: set[int] = set()
     e: BaseException | None = exc

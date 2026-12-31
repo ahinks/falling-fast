@@ -61,6 +61,18 @@ def test_a_blip_before_any_line_is_planned_once_more(exc):
     assert waits == [1.0]
 
 
+@pytest.mark.parametrize("kind, again", [("text/event-stream; charset=utf-8", True), ("text/html", False)])
+def test_a_stream_that_ends_without_a_word_is_a_blip(kind, again):
+    """A web page in place of a stream is a wrong address, and stays one."""
+
+    async def read():
+        return [d async for d in _http._sse_data(httpx.Response(200, headers={"content-type": kind}, request=REQ))]
+
+    with pytest.raises(ProviderError, match="sent no stream events") as failed:
+        asyncio.run(read())
+    assert (blip_delay(failed.value) is not None) == again
+
+
 def test_retry_after_is_honoured_up_to_five_seconds():
     assert blip_delay(ProviderError("HTTP 429 from x", status=429, retry_after=3)) == 3
     assert blip_delay(ProviderError("HTTP 429 from x", status=429, retry_after=120)) == 5

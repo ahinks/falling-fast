@@ -10,7 +10,7 @@ import httpx
 
 from ..config import _is_loopback
 from ..redact import redact_provider_text
-from .base import ProviderError, StreamTiming, parse_retry_after
+from .base import ProviderError, StreamTiming, no_events, parse_retry_after
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 # A model server on this computer (Ollama, LM Studio, vLLM...) may need well
@@ -109,8 +109,7 @@ async def _sse_data(resp: httpx.Response) -> AsyncIterator[str | None]:
                 break
             yield data
     if not saw_data:
-        kind = resp.headers.get("content-type", "").split(";")[0] or "no content type"
-        raise ProviderError(f"{resp.url.host} sent no stream events (reply type {kind})")
+        raise no_events(resp.url.host, resp.headers.get("content-type"))
     yield None
 
 

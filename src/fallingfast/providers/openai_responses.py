@@ -10,7 +10,7 @@ import httpx
 from ..usage import cached_tokens
 from . import _http
 from ._http import _safe_error_text
-from .base import Frame, Message, ProviderError, StreamTiming, no_text, parse_retry_after, stream_status
+from .base import Frame, Message, ProviderError, StreamTiming, no_events, no_text, parse_retry_after, stream_status
 
 # Reasoning tokens count against max_output_tokens, and the current models
 # reason unless told not to: without room for it a harder screen ends with no
@@ -111,8 +111,7 @@ class OpenAIResponses:
                         f"OpenAI Responses: {kind}" + _event_reason(event), status=stream_status(_event_error(event))
                     )
             if not saw_event:
-                kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
-                raise ProviderError(f"{host} sent no stream events (reply type {kind})")
+                raise no_events(host, response.headers.get("content-type"))
             raise ProviderError("Responses stream ended prematurely")
 
 
