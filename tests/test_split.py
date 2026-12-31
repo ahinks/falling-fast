@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from types import SimpleNamespace
 
 import pytest
 import test_repeat
@@ -384,6 +385,21 @@ def test_blocks_are_handed_out_once_and_come_back():
     s.open[2] = "Order 10"
     s.leave(2)
     assert s.half == ["Order 10"] and "Order 10" in lead.items and s.free[0] == "Order 11" and b.over
+
+
+def test_the_next_item_is_named_with_its_address_when_its_row_is_out_of_view():
+    seat = share(3).lead
+    at, link = SimpleNamespace, SimpleNamespace(role="link", name="Order 5")
+    named = f'Then open Order 5. Its row is out of view, so write: open "{HOST}/order/5"'
+    assert named in seat.hint(at(url=HOST + "/", controls=[])), "a small model made up a number for it"
+    assert "out of view" not in seat.hint(at(url=HOST + "/", controls=[link]))
+    assert "out of view" not in seat.hint(at(url=HOST + "/order/4", controls=[])), "the list comes first"
+    seat.ran(command('item "Order 4" done'))
+    assert f'Now open Order 5. Its row is out of view, so write: open "{HOST}/order/5"' in seat.hint(
+        at(url=HOST + "/", controls=[])
+    )
+    seat.share.urls = None  # addresses that do not tell which item
+    assert "out of view" not in seat.hint(at(url=HOST + "/", controls=[]))
 
 
 def test_an_item_is_finished_or_given_up_before_the_next():

@@ -270,7 +270,15 @@ class Seat:
     def over(self) -> bool:
         return not self.items
 
-    def hint(self) -> str:
+    def _open(self, label: str, view) -> str:
+        """How to open it. A row out of view has no number to press."""
+        url = ""
+        if view is not None and page(view.url) == self.share.list:
+            if not any(c.role == "link" and c.name == label for c in view.controls):
+                url = self.share.address(label)
+        return f'open {label}. Its row is out of view, so write: open "{url}".' if url else f"open {label}."
+
+    def hint(self, view=None) -> str:
         if self.share.alone and not self.share.free and self.over:
             return ""
         # A small model that read "Yours: 5, 6 (open now: 4)" on the page of 4 took 4 for another tab's, and left it.
@@ -278,9 +286,9 @@ class Seat:
         said = f"The list is shared with other tabs that work at the same time. Yours: {', '.join([now, *after] if now else after) or 'no more'}. "
         line = f'finish it and write its line, item "{now}" done or failed "why"'
         if now and after:
-            return f"{said}First {now}, which you opened: {line}. Then open {after[0]}. Open no others."
+            return f"{said}First {now}, which you opened: {line}. Then {self._open(after[0], view)} Open no others."
         if after:
-            return f"{said}Now open {after[0]}. The list is at {self.share.list}. Open no others."
+            return f"{said}Now {self._open(after[0], view)} The list is at {self.share.list}. Open no others."
         said += f"You opened {now}: {line}. " if now else ""
         return said + "Then nothing is left for you: do not open another, do not write done."
 

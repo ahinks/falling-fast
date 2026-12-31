@@ -373,7 +373,12 @@ jobs:
           d=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
           case "$d" in
             true)
-              gh release upload "$TAG" dist/* --clobber
+              # It takes the old files away first, so one bad answer from GitHub left a draft without any.
+              for wait in 10 30 60 120 0; do
+                gh release upload "$TAG" dist/* --clobber && break
+                [ "$wait" = 0 ] && { echo "::error::the files did not go up; run this job again"; exit 1; }
+                echo "::warning::GitHub did not take the files; trying again in $wait s"; sleep "$wait"
+              done
               gh release edit "$TAG" --target "$GITHUB_SHA"
               if [ -f "$notes" ]; then gh release edit "$TAG" --notes-file "$notes"; fi
               ;;

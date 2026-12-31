@@ -1592,6 +1592,7 @@ class Brain:
         elif cmd.verb == "inspect":
             self._inspect(cmd, frame)
         elif cmd.verb == "done":
+            self._item_shown(None)  # its last one, when the model does not say so
             self._done_summary = cmd.args["text"] or "done"
 
         if assessment is None:
@@ -2808,7 +2809,7 @@ class Brain:
         left = self.unsaid.for_model()
         if turn < FROM_TURN and not self.items and not left:
             return []
-        shared = self.seat.hint() if self.seat is not None else ""
+        shared = self.seat.hint(self._view) if self.seat is not None else ""
         return [said for said in (self.items.for_model(), HINT, shared, left) if said]
 
     def _item_shown(self, cmd: Command | None) -> None:

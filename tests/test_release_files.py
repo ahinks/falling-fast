@@ -101,6 +101,7 @@ def test_release_yml_releases_dist_only_after_the_check():
     for use in ("subject-path: dist/*", 'gh release upload "$TAG" dist/*', 'gh release create "$TAG" dist/*'):
         assert check < job.index(use), use
     assert "path: dist" in job
+    assert re.search(r'gh release upload "\$TAG" dist/\* --clobber && break', job), "tried again, not left empty"
 
 
 def test_release_yml_drafts_by_hand_without_a_public_tag():

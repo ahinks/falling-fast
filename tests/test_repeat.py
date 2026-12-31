@@ -1,6 +1,8 @@
 """Steps a long job repeats: when they are done without the model, and every
 surprise that hands the page back to it. A synthetic order desk, no model service."""
 
+import re
+
 import pytest
 
 from fallingfast.brain.items import Items
@@ -439,6 +441,19 @@ def test_a_known_step_is_judged_like_any_other(tmp_path, monkeypatch):
         assert [k for k, _ in desk.closed] == list(range(1, 13))
 
     run(tmp_path, monkeypatch, check, desk=Turns)
+
+
+def test_the_last_one_counts_too_when_the_model_only_says_done(tmp_path, monkeypatch):
+    class Quiet(Orders):
+        def think(self):
+            return re.sub(r"item .*\n", "", super().think())
+
+    async def check(desk, planner, done):
+        assert done["state"] == "done" and desk.closed == ALL
+        note = desk.session.tasks.notes(next(iter(desk.session.user_tasks)))[-1]
+        assert "12 items done" in note and "Order 12: closed" in note
+
+    run(tmp_path, monkeypatch, check, desk=Quiet)
 
 
 def test_the_setting(monkeypatch):
