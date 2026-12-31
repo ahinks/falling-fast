@@ -824,7 +824,7 @@ def local_misses(apps: dict) -> list[str]:
 def long_job(folder: Path) -> list[str]:
     """One job in three lengths (benchmarks/gamut/long-job.json)."""
     data = json.loads((folder / "long-job.json").read_text(encoding="utf-8"))
-    runs, again, learned, tabs = (data[k] for k in ("runs", "again", "learned", "tabs"))
+    runs, again, learned, tabs, one = (data[k] for k in ("runs", "again", "learned", "tabs", "one_tab_again"))
     by = {(r["way"], r["orders"]): r for r in runs}
     inside, haiku, opus, directs = dict.fromkeys(r["way"] for r in runs)
 
@@ -842,6 +842,14 @@ def long_job(folder: Path) -> list[str]:
 
     def clock(seconds: int) -> str:
         return f"{seconds // 60} min {seconds % 60:02d} s"
+
+    def tabs_row(r: dict) -> str:
+        wrong = f", {r['wrong']} wrong" if r.get("wrong") else ""
+        led_to = f"Fixed: {r['fixed_after']}" if "fixed_after" in r else "Version of today" if "version" in r else ""
+        return (
+            f"| {r['date']} | {r['right']}{wrong} | {clock(r['seconds'])} | ${r['usd']:.3f} | {r['calls']} | "
+            f"{r['questions_asked']} | {led_to} |"
+        )
 
     small, alone, big, pair = (by[w, 60] for w in (inside, haiku, opus, directs))
     return [
@@ -885,9 +893,19 @@ def long_job(folder: Path) -> list[str]:
         ),
         "",
         f"- {tabs['note']}",
-        f"- **Against the same model alone** that last run cost about {alone['usd'] / tabs['usd']:.0f} times less, by our "
+        f"- **Against the same model alone** that costs about {alone['usd'] / tabs['usd']:.0f} times less, by our "
         f"estimate {alone['usd_without_start'] / tabs['usd']:.0f} times without the start-up text.",
-        "- **One run each,** so the change in cost and time may be partly chance. The live agent "
+        f"- **{len(tabs['runs'])} runs in three tabs, {sum(r['right'] == 60 for r in tabs['runs'])} of them all right.** "
+        "What went wrong in the others is fixed, except for the one wrong order: the small model took the second choice "
+        "without need, and no check of ours would see that.",
+        "",
+        "| Day | Orders right | Time | Cost | Model calls | Questions | What it led to |",
+        "|---|---:|---:|---:|---:|---:|---|",
+        *(tabs_row(r) for r in tabs["runs"]),
+        "",
+        f"- {tabs['before']} The app now says what day it is, and what a day without a year means.",
+        f"- **One tab again,** 31 December: {one['right']} right, ${one['usd']:.3f}, {clock(one['seconds'])}, {one['calls']} model calls.",
+        "- **The other rows are one run each,** so the change in cost and time may be partly chance. The live agent "
         "that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.",
     ]
 

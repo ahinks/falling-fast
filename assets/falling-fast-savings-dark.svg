@@ -16,8 +16,8 @@
 <path d="M770.0 88V280" stroke="#3d444d" stroke-width="1"/>
 <text x="770.0" y="300" font-size="13" text-anchor="middle" fill="#9198a1">$1.25</text>
 <text x="286" y="120" font-size="14" text-anchor="end" fill="#f0f6fc">Haiku inside Falling Fast</text>
-<path d="M300.0 104h6.9q4 0 4 4v14q0 4 -4 4h-6.9z" fill="#8b5cf6" fill-opacity="1"/>
-<text x="320.9" y="120" font-size="15" font-weight="600" fill="#f0f6fc">$0.03</text>
+<path d="M300.0 104h8.6q4 0 4 4v14q0 4 -4 4h-8.6z" fill="#8b5cf6" fill-opacity="1"/>
+<text x="322.6" y="120" font-size="15" font-weight="600" fill="#f0f6fc">$0.03</text>
 <text x="286" y="166" font-size="14" text-anchor="end" fill="#f0f6fc">Opus directs Haiku in Falling Fast</text>
 <path d="M300.0 150h34.9q0 0 0 0v22q0 0 -0 0h-34.9z" fill="#8b5cf6" fill-opacity="1"/>
 <path d="M336.9 150h50.2q4 0 4 4v14q0 4 -4 4h-50.2z" fill="#0d1117" fill-opacity="1"/>

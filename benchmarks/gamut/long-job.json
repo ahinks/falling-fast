@@ -137,16 +137,106 @@
   "questions_asked": 1
  },
  "tabs": {
-  "note": "Three tabs at the same time, the default with a cloud model. One complete run of the final version. Ten tries before it, each followed by a fix, are not counted: most ended early, one booked every order right in about 4 minutes for $0.048, in two of them the model booked orders for a year that was over, and in one it took the second choice for one order without need. The app now says what day it is, and what a day without a year means.",
+  "note": "Three tabs at the same time, the default with a cloud model. The average of two runs of today's version (31 December 2026), 146 and 154 seconds long.",
   "way": "Haiku inside Falling Fast",
   "orders": 60,
   "right": 60,
-  "usd": 0.0289,
-  "usd_without_start": 0.0289,
-  "calls": 112,
-  "biggest_request": 2482,
-  "seconds": 143,
-  "first_wait": 5,
+  "usd": 0.0335,
+  "usd_without_start": 0.0335,
+  "calls": 130,
+  "biggest_request": 2652,
+  "seconds": 150,
+  "first_wait": 4,
+  "questions_asked": 1,
+  "runs": [
+   {
+    "date": "2026-12-26",
+    "right": 60,
+    "usd": 0.0289,
+    "calls": 112,
+    "biggest_request": 2482,
+    "seconds": 143,
+    "first_wait": 5,
+    "questions_asked": 1
+   },
+   {
+    "date": "2026-12-31",
+    "right": 60,
+    "usd": 0.0343,
+    "calls": 134,
+    "biggest_request": 2955,
+    "seconds": 144,
+    "first_wait": 4,
+    "questions_asked": 1
+   },
+   {
+    "date": "2026-12-31",
+    "right": 60,
+    "usd": 0.0398,
+    "calls": 154,
+    "biggest_request": 2531,
+    "seconds": 178,
+    "first_wait": 6,
+    "questions_asked": 4,
+    "fixed_after": "asked again when a form came back empty"
+   },
+   {
+    "date": "2026-12-31",
+    "right": 53,
+    "wrong": 1,
+    "usd": 0.0293,
+    "calls": 114,
+    "biggest_request": 2475,
+    "seconds": 283,
+    "first_wait": 5,
+    "questions_asked": 1,
+    "fixed_after": "stopped at 54 closed orders: the stand-in for the model left one request without an answer, and the app did not ask again"
+   },
+   {
+    "date": "2026-12-31",
+    "right": 46,
+    "usd": 0.0348,
+    "calls": 137,
+    "biggest_request": 2439,
+    "seconds": 286,
+    "first_wait": 5,
+    "questions_asked": 1,
+    "fixed_after": "14 orders were written down as finished before they were, and 27 finished ones as failed"
+   },
+   {
+    "date": "2026-12-31",
+    "version": "final",
+    "right": 60,
+    "usd": 0.0312,
+    "calls": 116,
+    "biggest_request": 2539,
+    "seconds": 146,
+    "first_wait": 4,
+    "questions_asked": 1
+   },
+   {
+    "date": "2026-12-31",
+    "version": "final",
+    "right": 60,
+    "usd": 0.0359,
+    "calls": 143,
+    "biggest_request": 2652,
+    "seconds": 154,
+    "first_wait": 4,
+    "questions_asked": 1
+   }
+  ],
+  "before": "Ten tries before the first of these seven, each followed by a fix, are not counted: most ended early, one booked every order right in about 4 minutes for $0.048, in two of them the model booked orders for a year that was over, and in one it took the second choice for one order without need."
+ },
+ "one_tab_again": {
+  "note": "One tab on 31 December 2026, sharing switched off by mistake: the same as `learned`, once more.",
+  "way": "Haiku inside Falling Fast",
+  "orders": 60,
+  "right": 60,
+  "usd": 0.0225,
+  "calls": 108,
+  "seconds": 306,
+  "first_wait": 2,
   "questions_asked": 1
  }
 }

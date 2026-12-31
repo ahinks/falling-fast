@@ -27,7 +27,7 @@ Hold **Ctrl+Space**, say what you want, let go. Falling Fast looks at your scree
 
 It runs up to three assistants at once, works with the AI you pick, and shows what every request used.
 
-**It makes AI computer use cheaper.** A job of 60 orders on a website cost **$0.03** with a small model inside Falling Fast, and $0.57 with a big one alone. The same small model alone paid about 13 times as much by our estimate, and 39 times ($1.12) with the start-up text of the program it ran in. It does not save in every case: [what it saves, and when it does not](#what-it-saves).
+**It makes AI computer use cheaper.** A job of 60 orders on a website cost **$0.03** with a small model inside Falling Fast, and $0.57 with a big one alone. The same small model alone paid about 11 times as much by our estimate, and 33 times ($1.12) with the start-up text of the program it ran in. It does not save in every case: [what it saves, and when it does not](#what-it-saves).
 
 Its brain started from [Freefall](https://github.com/walidboulanouar/freefall), an open source agent for the Mac. [Credits](#credits)
 
@@ -280,7 +280,7 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 |---|---|---|---|
 | **21 tasks on real websites**, Haiku | **$0.013**, 20 of 21 right | $0.093, 21 of 21 right | **Yes**, about 7 times |
 | **20 tasks in Linux apps**, Haiku | **$0.04**, 20 of 20 right | $0.91, 20 of 20 right | **Yes**, about 20 times |
-| **A long job, 60 orders**, Haiku | **$0.03**, all right | $1.12, all right | **Yes**, about 39 times |
+| **A long job, 60 orders**, Haiku | **$0.03**, all right | $1.12, all right | **Yes**, about 33 times |
 | **The same long job, Opus in charge** | **$0.24**, all right (Opus hands it to Haiku once) | $0.57, one order wrong (Opus alone) | **Yes**, less than half |
 | **Browser tasks, Opus does the clicking**, per 1,000 | **$18.68** | $42.80, from plain screenshots | **Yes**, less than half |
 | **Four big creative jobs**, Opus hands over many small steps | $2.73 and $4.72 in two runs, all checks passed | $3.25 on average, all checks passed | **No**, about 15% more |
@@ -288,10 +288,10 @@ The part that thinks (the "brain") is Python and runs on your computer. The tray
 
 **Read this before you quote a number:**
 
-- **Part of the gap is start-up text** of Claude Code, the program that ran the AI alone. Without it, we estimate that the three Haiku rows save about 2.5, 5 and 13 times, and that Opus in charge still pays about a quarter of Opus alone.
+- **Part of the gap is start-up text** of Claude Code, the program that ran the AI alone. Without it, we estimate that the three Haiku rows save about 2.5, 5 and 11 times, and that Opus in charge still pays about a quarter of Opus alone.
 - **Most rows are one run each.** Trust the big gaps, not the cents. What the app itself sent is counted, what an AI used around it or alone is billed tokens, all at list price. The per 1,000 row is counted on both sides.
 - **The one website miss is a login.** Falling Fast never types your passwords.
-- **The long job is the newest version, and one run.** Ten tries before it led to fixes and are not counted. In three of them the small model booked something wrong: orders for a year that was over, and once the second choice without need. So check what matters. The first version cost $0.06, took 10 minutes and asked 79 times. [All versions side by side](BENCHMARKS.md#is-it-worth-it-real-websites-real-apps-and-four-big-jobs). The run with Opus in charge still used that first version.
+- **The long job is the average of the last two of seven runs** in three tabs. Five of the seven got all 60 orders right. The other two showed faults that are now fixed: one stopped early, and one called 14 orders finished that were not. In one of them, and in three of ten earlier tries, the small model also booked something wrong, such as the second choice without need. So check what matters. The first version cost $0.06, took 10 minutes and asked 79 times. [All runs side by side](BENCHMARKS.md#is-it-worth-it-real-websites-real-apps-and-four-big-jobs). The run with Opus in charge still used that first version.
 - **The stand-in could remember.** One helper played Haiku for a whole job, so it could recall earlier steps that the app does not send again. A real model cannot, and the app now keeps a list of finished items for it.
 
 **How it saves**

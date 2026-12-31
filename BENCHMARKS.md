@@ -44,11 +44,25 @@ The second run showed more faults of ours, and those are fixed too. 8 of its mis
 | First version | 9 min 49 s | $0.062 | 239 | 79 |
 | One yes for Book, goes on by itself | 7 min 50 s | $0.037 | 206 | 1 |
 | And learns the shared steps | 6 min 14 s | $0.022 | 111 | 1 |
-| And three tabs | 2 min 18 s | $0.029 | 112 | 1 |
+| And three tabs | 2 min 26 s | $0.034 | 130 | 1 |
 
-- Three tabs at the same time, the default with a cloud model. One complete run of the final version. Ten tries before it, each followed by a fix, are not counted: most ended early, one booked every order right in about 4 minutes for $0.048, in two of them the model booked orders for a year that was over, and in one it took the second choice for one order without need. The app now says what day it is, and what a day without a year means.
-- **Against the same model alone** that last run cost about 39 times less, by our estimate 13 times without the start-up text.
-- **One run each,** so the change in cost and time may be partly chance. The live agent that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.
+- Three tabs at the same time, the default with a cloud model. The average of two runs of today's version (31 December 2026), 146 and 154 seconds long.
+- **Against the same model alone** that costs about 33 times less, by our estimate 11 times without the start-up text.
+- **7 runs in three tabs, 5 of them all right.** What went wrong in the others is fixed, except for the one wrong order: the small model took the second choice without need, and no check of ours would see that.
+
+| Day | Orders right | Time | Cost | Model calls | Questions | What it led to |
+|---|---:|---:|---:|---:|---:|---|
+| 2026-12-26 | 60 | 2 min 23 s | $0.029 | 112 | 1 |  |
+| 2026-12-31 | 60 | 2 min 24 s | $0.034 | 134 | 1 |  |
+| 2026-12-31 | 60 | 2 min 58 s | $0.040 | 154 | 4 | Fixed: asked again when a form came back empty |
+| 2026-12-31 | 53, 1 wrong | 4 min 43 s | $0.029 | 114 | 1 | Fixed: stopped at 54 closed orders: the stand-in for the model left one request without an answer, and the app did not ask again |
+| 2026-12-31 | 46 | 4 min 46 s | $0.035 | 137 | 1 | Fixed: 14 orders were written down as finished before they were, and 27 finished ones as failed |
+| 2026-12-31 | 60 | 2 min 26 s | $0.031 | 116 | 1 | Version of today |
+| 2026-12-31 | 60 | 2 min 34 s | $0.036 | 143 | 1 | Version of today |
+
+- Ten tries before the first of these seven, each followed by a fix, are not counted: most ended early, one booked every order right in about 4 minutes for $0.048, in two of them the model booked orders for a year that was over, and in one it took the second choice for one order without need. The app now says what day it is, and what a day without a year means.
+- **One tab again,** 31 December: 60 right, $0.022, 5 min 06 s, 108 model calls.
+- **The other rows are one run each,** so the change in cost and time may be partly chance. The live agent that answered for Haiku inside Falling Fast could remember earlier steps, which the app does not send again.
 
 **Four big jobs:** a painting, an invitation from messy notes, a budget with formulas and a chart, and a book search that ends in a spreadsheet and a text. 44 checks, two runs each way.
 

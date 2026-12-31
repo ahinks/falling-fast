@@ -454,7 +454,8 @@ A long list in your browser is shared out over three tabs. The first tab does th
 - **One yes for a Book button holds in all three.** Send, Pay, Delete and every other risky button still ask each time. Questions come one at a time, in the first tab's card.
 - **If you add words to the request,** the other tabs stop and the first one goes on alone.
 - **If a tab closes or fails twice in a row,** its items go back on the list. The one it had open is looked at first, because it may be half done.
-- **At the end** the extra tabs close, and the first tab reads the list again before it answers.
+- **At the end** the extra tabs close, and the first tab reads the list again before it answers. An item that was written down as finished but still looks untouched there is done after all.
+- **"Done" counts when the list shows it.** If the AI writes it before it saw what its last press did, it has to look first.
 
 It stays in one tab when that is safer or not faster:
 
