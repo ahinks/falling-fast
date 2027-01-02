@@ -25,6 +25,8 @@ Window {
     // Some assistant is acting: Esc twice is watched, and the popover hides
     // (when the companion floats).
     readonly property bool acting: overlayView.acting || false
+    // Some assistant has a task, which quitting stops.
+    readonly property bool busy: popover.cards.some(c => c.busy)
     // A question's pill ran out: it waits in the popover.
     readonly property bool asking: (overlayView.pills || []).some(p => p.waiting)
 
@@ -269,6 +271,7 @@ Window {
         onAnswerKept: (aid, save) => backend.keepAnswer(aid, save)
         onCardHovered: (aid, hovered) => backend.hover(aid, hovered)
         onSettingsRequested: settingsWindow.open()
+        onQuitRequested: Qt.quit()
         onTalkPressed: desktop.talkPressed()
         onTalkReleased: desktop.talkReleased()
         onPillAnswered: (aid, confirmId, approved) => backend.answer(aid, confirmId, approved)
@@ -329,7 +332,7 @@ Window {
         property string blurKind: "TintOnly"
         // To open once the desktop's question about the keys is answered.
         property bool wanted: false
-        readonly property real panelWidth: 560
+        readonly property real panelWidth: 720
         readonly property real panelHeight: Math.min(700, Math.max(420, Screen.desktopAvailableHeight - settingsTheme.shadowMargins[1] - settingsTheme.shadowMargins[3] - 40))
         width: panelWidth + settingsTheme.shadowMargins[0] + settingsTheme.shadowMargins[2]
         height: panelHeight + settingsTheme.shadowMargins[1] + settingsTheme.shadowMargins[3]
@@ -388,6 +391,8 @@ Window {
                 onBrowserLookRequested: backend.lookForBrowser()
                 onBrowserStoreRequested: name => backend.addToBrowser(name)
                 onSetupCheckRequested: backend.checkSetup()
+                busy: popoverWindow.busy
+                onQuitRequested: Qt.quit()
                 onCloseRequested: settingsWindow.hide()
                 onMoveRequested: settingsWindow.startSystemMove()
             }
@@ -476,10 +481,22 @@ Window {
         menu: Platform.Menu {
             Platform.MenuItem {
                 text: "Open Falling Fast"
-                onTriggered: popoverWindow.toggle("")
+                onTriggered: popoverWindow.open("")
             }
             Platform.MenuItem {
-                text: "Quit Falling Fast"
+                text: "Activity"
+                onTriggered: {
+                    popoverWindow.open("");
+                    popover.activityShown = true;
+                }
+            }
+            Platform.MenuItem {
+                text: "Settings"
+                onTriggered: settingsWindow.open()
+            }
+            Platform.MenuSeparator {}
+            Platform.MenuItem {
+                text: popoverWindow.busy ? "Stop tasks and quit" : "Quit Falling Fast"
                 onTriggered: Qt.quit()
             }
         }

@@ -6,7 +6,7 @@ import ".."
 
 Item {
     id: root
-    width: 600
+    width: 760
     // The whole window at its full height, so every button can be clicked.
     height: 3000
 
@@ -124,7 +124,7 @@ Item {
     SettingsWindow {
         id: window
         theme: looks
-        width: 560
+        width: 720
         height: implicitHeight
         scrolling: false
         view: root.sample()
@@ -203,6 +203,12 @@ Item {
     }
 
     SignalSpy {
+        id: quitAsked
+        target: window
+        signalName: "quitRequested"
+    }
+
+    SignalSpy {
         id: skillAsked
         target: window
         signalName: "skillRequested"
@@ -217,7 +223,7 @@ Item {
         id: shortWindow
 
         SettingsWindow {
-            width: 560
+            width: 720
             height: 500
         }
     }
@@ -691,6 +697,75 @@ Item {
             verify(scroll.contentY > 100);
             verify(scroll.contentY <= scroll.contentHeight - scroll.height);
             low.destroy();
+        }
+
+        function test_the_list_at_the_side_goes_to_every_section() {
+            const low = shortWindow.createObject(root, {
+                view: root.sample()
+            });
+            const scroll = findChild(low, "settingsScroll");
+            compare(low.current, "ready");
+            for (const id of ["models", "pointer", "engines", "browser", "ais", "voice", "look", "safety", "privacy"]) {
+                const row = findChild(low, "section-" + id);
+                verify(row.visible, id);
+                row.clicked();
+                compare(low.current, id);
+                const heading = low.headings[id];
+                const top = heading.mapToItem(scroll, 0, 0).y;
+                verify(top >= 0 && top < scroll.height, id + " shows at " + top);
+            }
+            findChild(low, "section-ready").clicked();
+            compare(scroll.contentY, 0);
+            low.destroy();
+        }
+
+        function test_scrolling_marks_the_section_in_sight() {
+            const low = shortWindow.createObject(root, {
+                view: root.sample()
+            });
+            const scroll = findChild(low, "settingsScroll");
+            findChild(low, "section-privacy").clicked();
+            scroll.contentY = low.headings["browser"].y;
+            compare(low.current, "browser");
+            low.destroy();
+        }
+
+        function test_done_and_quit_stay_in_sight_however_far_it_is_scrolled() {
+            const low = shortWindow.createObject(root, {
+                view: root.sample()
+            });
+            low.show("privacy");
+            for (const name of ["closeSettings", "quitFromSettings"]) {
+                const button = findChild(low, name);
+                const y = button.mapToItem(low, 0, 0).y;
+                verify(y > 0 && y + button.height < low.height, name + " at " + y);
+            }
+            low.destroy();
+        }
+
+        function test_what_it_learned_is_in_the_list_only_when_there_is_such_a_section() {
+            verify(!child("section-learned").visible);
+            const view = root.sample();
+            view.learned = {
+                on: true,
+                auto: false,
+                learned: []
+            };
+            show(view);
+            verify(child("section-learned").visible);
+        }
+
+        function test_quit_asks_once_more_only_while_something_runs() {
+            quitAsked.clear();
+            child("quitFromSettings").clicked();
+            compare(quitAsked.count, 1);
+            window.busy = true;
+            child("quitFromSettings").clicked();
+            compare(quitAsked.count, 1, "the first press says what it stops");
+            compare(child("quitFromSettings").label, "Stop tasks and quit");
+            child("quitFromSettings").clicked();
+            compare(quitAsked.count, 2);
+            window.busy = false;
         }
 
         function test_the_browser_is_set_up_here() {

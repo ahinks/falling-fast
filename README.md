@@ -73,6 +73,8 @@ It installs about 180 MB, most of it its own copy of Python. [Package details](c
 5. Hold **Ctrl+Space** and say something harder, like "find the invoice from March and open it".
 6. When you trust it, switch to **Background**.
 
+Everything else is at the bottom of that small window: **Activity**, **Settings** and **Quit**. A right-click on the drop has the same, and Settings has a list of its sections at the side. If a task is running, Quit says so first.
+
 To stop everything at any time, press **Super+Esc** (Win+Esc on Windows). KDE Plasma keeps Super+Esc for System Monitor, so there the stop key is **Super+Alt+Esc** unless you change it in System Settings.
 
 <p align="center">

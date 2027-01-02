@@ -20,6 +20,18 @@ Item {
     }
 
     SignalSpy {
+        id: settingsAsked
+        target: popover
+        signalName: "settingsRequested"
+    }
+
+    SignalSpy {
+        id: quitAsked
+        target: popover
+        signalName: "quitRequested"
+    }
+
+    SignalSpy {
         id: marks
         target: popover
         signalName: "markRequested"
@@ -223,6 +235,31 @@ Item {
             compare([marks.count, forgets.count], [1, 1]);
             popover.partMarked = false;
             popover.canMark = false;
+        }
+
+        function test_settings_and_quit_are_named_at_the_bottom() {
+            settingsAsked.clear();
+            quitAsked.clear();
+            mouseClick(findChild(popover, "settingsOpen"));
+            compare(settingsAsked.count, 1);
+            compare(findChild(popover, "quit").label, "Quit");
+            mouseClick(findChild(popover, "quit"));
+            compare(quitAsked.count, 1);
+        }
+
+        function test_quit_says_first_that_it_stops_a_task() {
+            quitAsked.clear();
+            popover.cards = [root.card(0, "Working", 0)];
+            mouseClick(findChild(popover, "quit"));
+            compare(quitAsked.count, 0);
+            compare(findChild(popover, "quit").label, "Stop tasks and quit");
+            // The task ends meanwhile: there is nothing to warn about.
+            popover.cards = [];
+            compare(findChild(popover, "quit").label, "Quit");
+            popover.cards = [root.card(0, "Working", 0)];
+            mouseClick(findChild(popover, "quit"));
+            mouseClick(findChild(popover, "quit"));
+            compare(quitAsked.count, 1);
         }
 
         function test_what_waits_for_its_time_is_listed_and_can_be_cancelled() {

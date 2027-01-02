@@ -755,7 +755,7 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
             return line, fix if selected else None
         return (
             "Codex CLI not found (optional: lets Falling Fast use your ChatGPT plan, provider chatgpt:)",
-            chatgpt.INSTALL_HINT if selected else None,
+            chatgpt.why_missing(cfg) if selected else None,
         )
     state = (status or chatgpt.login_status)(codex)
     words = {

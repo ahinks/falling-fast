@@ -123,11 +123,30 @@ _V1_APPROVALS = {"execCommandApproval", "applyPatchApproval"}
 _V2_APPROVALS = {"item/commandExecution/requestApproval", "item/fileChange/requestApproval"}
 
 SIGN_IN_HINT = "Run `codex login` in Terminal and choose Sign in with ChatGPT."
-INSTALL_HINT = (
-    "Falling Fast could not find a trusted Codex CLI. The ChatGPT or Codex app alone is not enough. "
-    "Install it yourself (npm install -g @openai/codex, or see developers.openai.com/codex), "
-    "run `codex login`, or set codex_bin / FALLINGFAST_CODEX_BIN to its absolute path."
-)
+
+
+def install_hint(platform: str = sys.platform) -> str:
+    """What to do without a Codex CLI. On Windows OpenAI's own installer
+    comes first: it needs no Node.js, and it installs for the account that
+    runs it, which in an administrator window can be another one."""
+    lost = "Falling Fast could not find a trusted Codex CLI"
+    app = "The ChatGPT or Codex app alone is not enough."
+    if platform == "win32":
+        account = os.environ.get("USERNAME", "")
+        return (
+            f"{lost}{f' for the Windows account {account}' if account else ''}. {app} "
+            "Install it yourself from that account, in a PowerShell that is not run as administrator: "
+            "irm https://chatgpt.com/codex/install.ps1 | iex "
+            "Then run `codex login` there."
+        )
+    return (
+        f"{lost}. {app} "
+        "Install it yourself (npm install -g @openai/codex, or see developers.openai.com/codex), "
+        "run `codex login`, or set codex_bin / FALLINGFAST_CODEX_BIN to its absolute path."
+    )
+
+
+INSTALL_HINT = install_hint()
 MODEL_NOT_ON_PLAN = re.compile(r"model_not_found|model is not supported|model[^.]{0,80}does not exist", re.I)
 
 
@@ -262,7 +281,7 @@ def trusted_executable(path: str | Path) -> str | None:
     return None
 
 
-def _path_dirs(env: dict[str, str]) -> list[str]:
+def _path_dirs(env: Mapping[str, str]) -> list[str]:
     """PATH folders that may be searched: absolute only, never empty, relative or the current folder."""
     try:
         cwd = os.path.realpath(os.getcwd())
@@ -289,20 +308,36 @@ def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path
     Codex command they run."""
     if ownership_issue():
         return None
+    return next((found for path in _places(config, env, home) if (found := _trusted_place(path))), None)
+
+
+def _places(config: Any, env: Mapping[str, str] | None, home: Path | None) -> list[str]:
+    """Every path `codex` may have, in the order they are tried."""
     env = os.environ if env is None else env
     explicit = (getattr(config, "codex_bin", "") or env.get("FALLINGFAST_CODEX_BIN") or "").strip()
     if explicit:
         p = os.path.expanduser(explicit)
-        return trusted_executable(p) if os.path.isabs(p) else None
-    seen: set[str] = set()
-    for folder in [*_candidate_dirs(home or Path.home()), *_path_dirs(env)]:
-        if folder in seen or not _safe_owner(Path(folder)):
-            continue
-        seen.add(folder)
-        found = trusted_executable(os.path.join(folder, program("codex")))
-        if found:
-            return found
-    return None
+        return [p] if os.path.isabs(p) else []
+    folders = dict.fromkeys([*_candidate_dirs(home or Path.home()), *_path_dirs(env)])
+    return [os.path.join(folder, program("codex")) for folder in folders]
+
+
+def _trusted_place(path: str) -> str | None:
+    return trusted_executable(path) if _safe_owner(Path(path).parent) else None
+
+
+def why_missing(config: Any = None, env: Mapping[str, str] | None = None, home: Path | None = None) -> str:
+    """What to tell someone when `find_codex` finds nothing."""
+    if issue := ownership_issue():
+        return issue
+    for path in _places(config, env, home):
+        if os.path.isfile(path):
+            return (
+                f"Falling Fast could not find a trusted Codex CLI. There is one at {path}, but another account "
+                "on this computer owns it or can change it, so it is not used. "
+                "Install Codex again from your own account, then run `codex login`."
+            )
+    return INSTALL_HINT
 
 
 # Environment the Codex CLI gets: what it needs to run and reach the network,
@@ -848,7 +883,9 @@ class ChatGPTProvider:
         argv: list[str] | None = None,
         transport_factory: Callable[[list[str], str | None], Transport] | None = None,
         turn_timeout_s: float = 90.0,
+        config: Any = None,
     ):
+        self._config = config
         self.model = "" if model in ("", "default") else model
         self.name = f"chatgpt:{self.model or 'default'}"
         self.codex_bin = codex_bin
@@ -863,7 +900,7 @@ class ChatGPTProvider:
     def _launch(self) -> list[str]:
         if self._argv is None:
             if not self.codex_bin:
-                raise ProviderError(ownership_issue() or INSTALL_HINT)
+                raise ProviderError(why_missing(self._config))
             self._argv = launch_argv(self.codex_bin)
         return self._argv
 
@@ -1058,4 +1095,5 @@ def create(model: str, config: Any) -> ChatGPTProvider:
         workdir=str(data_dir / "chatgpt-workdir"),
         effort=getattr(config, "codex_effort", "low"),
         fast=bool(getattr(config, "codex_fast", False)),
+        config=config,
     )

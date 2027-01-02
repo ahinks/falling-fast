@@ -83,6 +83,7 @@ Item {
     signal answerKept(int aid, bool save)
     signal cardHovered(int aid, bool hovered)
     signal settingsRequested
+    signal quitRequested
     signal talkPressed
     signal talkReleased
     // A pill shown here was answered; running out answers No, or nothing
@@ -265,7 +266,7 @@ Item {
             spacing: 14
             visible: !popover.consentAsked && !popover.activityShown
 
-            // Mark, name, what is happening, settings.
+            // Mark, name, what is happening.
             RowLayout {
                 spacing: 10
 
@@ -328,41 +329,6 @@ Item {
                     color: popover.listening ? popover.theme.accent : popover.theme.text
                     font.pixelSize: 13
                     font.weight: Font.Medium
-                }
-
-                Rectangle {
-                    id: settingsButton
-                    implicitWidth: 34
-                    implicitHeight: 34
-                    radius: 17
-                    color: popover.theme.button
-                    border.width: activeFocus ? 2 : 0
-                    border.color: popover.theme.focus
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Settings"
-                    Accessible.onPressAction: popover.settingsRequested()
-                    Keys.onSpacePressed: popover.settingsRequested()
-
-                    Shape {
-                        anchors.centerIn: parent
-                        width: 24
-                        height: 24
-                        scale: 0.75
-                        ShapePath {
-                            strokeColor: popover.theme.textSecondary
-                            strokeWidth: 1.8
-                            fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap
-                            PathSvg {
-                                path: "M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"
-                            }
-                        }
-                    }
-
-                    TapHandler {
-                        onTapped: popover.settingsRequested()
-                    }
                 }
             }
 
@@ -884,12 +850,35 @@ Item {
                 }
             }
 
-            GlassButton {
-                objectName: "activityOpen"
-                Layout.alignment: Qt.AlignRight
-                theme: popover.theme
-                label: "Activity"
-                onClicked: popover.activityShown = true
+            // Where else to go, in words, and the way out.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                QuitButton {
+                    objectName: "quit"
+                    theme: popover.theme
+                    busy: (popover.cards || []).some(c => c.busy)
+                    onQuitRequested: popover.quitRequested()
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                GlassButton {
+                    objectName: "activityOpen"
+                    theme: popover.theme
+                    label: "Activity"
+                    onClicked: popover.activityShown = true
+                }
+
+                GlassButton {
+                    objectName: "settingsOpen"
+                    theme: popover.theme
+                    label: "Settings"
+                    onClicked: popover.settingsRequested()
+                }
             }
         }
     }

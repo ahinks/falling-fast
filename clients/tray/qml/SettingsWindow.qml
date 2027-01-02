@@ -58,8 +58,8 @@ Item {
         return Number(n).toLocaleString(Qt.locale("en_US"), "f", 0) + " " + one + (n === 1 ? "" : "s");
     }
 
-    implicitWidth: 560
-    implicitHeight: scrolling ? 700 : column.implicitHeight + 48
+    implicitWidth: 720
+    implicitHeight: scrolling ? 700 : header.height + Math.max(column.implicitHeight, places.implicitHeight + 50) + 62
 
     Accessible.role: Accessible.Pane
     Accessible.name: "Settings"
@@ -80,78 +80,205 @@ Item {
         settings.closeRequested();
     }
 
-    // Scrolls to a section, as a row of "Is it ready?" names it.
-    function show(section: string) {
-        const heading = {
+    // Some assistant has a task: Quit says so first.
+    property bool busy: false
+    signal quitRequested
+
+    // The sections, in the page's order, by the name "Is it ready?" uses.
+    readonly property var headings: ({
+            "ready": readyHeading,
             "models": modelsHeading,
+            "pointer": pointerHeading,
             "engines": enginesHeading,
             "browser": browserHeading,
-            "ais": aisHeading
-        }[section];
-        if (heading)
-            scroll.contentY = Math.max(0, Math.min(column.y + heading.y - 12, scroll.contentHeight - scroll.height));
+            "ais": aisHeading,
+            "voice": voiceHeading,
+            "look": lookHeading,
+            "safety": safetyHeading,
+            "learned": learnedHeading,
+            "privacy": privacyHeading
+        })
+    // The one picked at the side, until the page is scrolled on. The last
+    // ones never reach the top, so where the page stands does not tell them apart.
+    property string picked: ""
+    property real pickedAt: 0
+    readonly property string current: {
+        if (picked !== "" && scroll.contentY === pickedAt)
+            return picked;
+        let last = "ready";
+        for (const id in headings)
+            if (headings[id].visible && headings[id].y <= scroll.contentY + 40)
+                last = id;
+        return last;
+    }
+
+    // Scrolls to a section.
+    function show(section: string) {
+        const heading = headings[section];
+        if (!heading)
+            return;
+        scroll.cancelFlick();
+        scroll.contentY = section === "ready" ? 0 : Math.max(0, Math.min(heading.y - 4, scroll.contentHeight - scroll.height));
+        pickedAt = scroll.contentY;
+        picked = section;
     }
 
     Keys.onEscapePressed: settings.close()
 
+    // The title and Done stay in place while the page scrolls.
+    ColumnLayout {
+        id: header
+        x: 24
+        y: 20
+        width: settings.width - 48
+        spacing: 8
+
+        RowLayout {
+            Layout.fillWidth: true
+
+            Text {
+                objectName: "settingsTitle"
+                Layout.fillWidth: true
+                text: "Settings"
+                color: settings.theme.text
+                font.pixelSize: 22
+                font.weight: Font.Bold
+                Accessible.role: Accessible.Heading
+
+                DragHandler {
+                    target: null
+                    onActiveChanged: if (active)
+                        settings.moveRequested()
+                }
+            }
+
+            GlassButton {
+                objectName: "closeSettings"
+                theme: settings.theme
+                label: "Done"
+                primary: true
+                onClicked: settings.close()
+            }
+        }
+
+        Text {
+            objectName: "settingsMessage"
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: [settings.view.banner || "", settings.view.message || "", settings.view.keyring_error || ""].filter(t => t !== "").join(" ")
+            color: settings.theme.alert
+            font.pixelSize: 13
+            wrapMode: Text.WordWrap
+        }
+    }
+
+    // Every section, one click away.
+    Flickable {
+        id: side
+        x: 14
+        anchors.top: header.bottom
+        anchors.topMargin: 14
+        anchors.bottom: quitButton.top
+        anchors.bottomMargin: 10
+        width: 166
+        contentHeight: places.implicitHeight
+        interactive: settings.scrolling && contentHeight > height
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        Column {
+            id: places
+            width: side.width
+
+            Repeater {
+                model: Object.keys(settings.headings)
+
+                Rectangle {
+                    id: place
+                    required property string modelData
+                    readonly property bool chosen: settings.current === modelData
+                    objectName: "section-" + modelData
+                    visible: settings.headings[modelData].visible
+                    width: places.width
+                    height: 32
+                    radius: 10
+                    color: chosen ? settings.theme.segment : "transparent"
+                    border.width: activeFocus ? 2 : 0
+                    border.color: settings.theme.focus
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: placeName.text
+                    Accessible.description: chosen ? "Shown now" : "Go to this section"
+                    Accessible.onPressAction: clicked()
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+
+                    function clicked() {
+                        settings.commit();
+                        settings.show(modelData);
+                    }
+
+                    Text {
+                        id: placeName
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 10
+                        width: parent.width - 20
+                        text: settings.headings[place.modelData].text
+                        color: place.chosen ? settings.theme.segmentText : settings.theme.segmentIdleText
+                        font.pixelSize: 14
+                        font.weight: place.chosen ? Font.DemiBold : Font.Medium
+                        elide: Text.ElideRight
+                    }
+
+                    TapHandler {
+                        onTapped: place.clicked()
+                    }
+                }
+            }
+        }
+    }
+
+    QuitButton {
+        id: quitButton
+        objectName: "quitFromSettings"
+        x: 18
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 18
+        theme: settings.theme
+        idleLabel: "Quit Falling Fast"
+        busy: settings.busy
+        onQuitRequested: {
+            settings.commit();
+            settings.quitRequested();
+        }
+    }
+
     Flickable {
         id: scroll
         objectName: "settingsScroll"
-        anchors.fill: parent
-        anchors.margins: 1
+        anchors.top: header.bottom
+        anchors.topMargin: 14
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 1
+        anchors.left: side.right
+        anchors.leftMargin: 20
+        anchors.right: parent.right
+        anchors.rightMargin: 1
         contentWidth: width
-        contentHeight: column.implicitHeight + 48
+        contentHeight: column.implicitHeight + 24
         interactive: settings.scrolling
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
         ColumnLayout {
             id: column
-            x: 24
-            y: 24
-            width: scroll.width - 48
+            width: scroll.width - 23
             spacing: 14
-
-            RowLayout {
-                Layout.fillWidth: true
-
-                Text {
-                    objectName: "settingsTitle"
-                    Layout.fillWidth: true
-                    text: "Settings"
-                    color: settings.theme.text
-                    font.pixelSize: 22
-                    font.weight: Font.Bold
-                    Accessible.role: Accessible.Heading
-
-                    DragHandler {
-                        target: null
-                        onActiveChanged: if (active)
-                            settings.moveRequested()
-                    }
-                }
-
-                GlassButton {
-                    objectName: "closeSettings"
-                    theme: settings.theme
-                    label: "Done"
-                    primary: true
-                    onClicked: settings.close()
-                }
-            }
-
-            Text {
-                objectName: "settingsMessage"
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: [settings.view.banner || "", settings.view.message || "", settings.view.keyring_error || ""].filter(t => t !== "").join(" ")
-                color: settings.theme.alert
-                font.pixelSize: 13
-                wrapMode: Text.WordWrap
-            }
 
             // ---------------------------------------------------------- Is it ready
             Heading {
+                id: readyHeading
+                Layout.topMargin: 0
                 text: "Is it ready?"
             }
 
@@ -356,6 +483,7 @@ Item {
 
             // ---------------------------------------------------------- Pointer model
             Heading {
+                id: pointerHeading
                 text: "Pointer model"
             }
 
@@ -594,6 +722,7 @@ Item {
 
             // ---------------------------------------------------------- Voice
             Heading {
+                id: voiceHeading
                 text: "Voice"
             }
 
@@ -634,6 +763,7 @@ Item {
 
             // ---------------------------------------------------------- Look
             Heading {
+                id: lookHeading
                 text: "Look"
             }
 
@@ -692,6 +822,7 @@ Item {
 
             // ---------------------------------------------------------- Safety
             Heading {
+                id: safetyHeading
                 text: "Safety"
             }
 
@@ -828,6 +959,7 @@ Item {
 
             // ---------------------------------------------------------- Learned
             Heading {
+                id: learnedHeading
                 objectName: "learnedHeading"
                 visible: settings.learned !== null
                 text: "What it learned"
@@ -923,6 +1055,7 @@ Item {
 
             // ---------------------------------------------------------- Privacy and Drive
             Heading {
+                id: privacyHeading
                 text: "Privacy and Drive"
             }
 

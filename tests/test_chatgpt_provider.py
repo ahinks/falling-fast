@@ -282,7 +282,7 @@ def test_doctor_missing_cli_with_ownership_checks(monkeypatch, provider):
     if provider == "fake:demo":
         assert fix is None
     else:
-        assert fix == chatgpt.INSTALL_HINT and "Install it yourself" in fix and "never" not in fix
+        assert "Install it yourself" in fix and "never" not in fix
 
 
 def test_chatgpt_needs_no_api_key_and_no_model():
@@ -945,3 +945,33 @@ def test_an_unknown_name_says_what_the_plan_lists():
 def test_a_codex_without_a_usable_list_gets_the_name_as_typed():
     assert ask_name("Astra 6.3", ProviderError("no such method"))[0] == "Astra 6.3"
     assert ask_name("Astra 6.3", [])[0] == "Astra 6.3"
+
+
+def test_the_windows_hint_names_the_account_and_an_installer_that_needs_no_node(monkeypatch):
+    monkeypatch.setenv("USERNAME", "sam")
+    windows = chatgpt.install_hint("win32")
+    assert "chatgpt.com/codex/install.ps1" in windows and "npm" not in windows
+    assert "account sam" in windows and "not run as administrator" in windows
+    assert "npm install -g @openai/codex" in chatgpt.install_hint("linux")
+    assert all("codex login" in chatgpt.install_hint(p) for p in ("win32", "linux"))
+
+
+def test_check_now_shows_the_whole_hint(monkeypatch):
+    from fallingfast import setup_check
+
+    monkeypatch.setenv("USERNAME", "a-rather-long-account-name")
+    hint = chatgpt.install_hint("win32")
+    assert setup_check.why(ProviderError(hint), "chatgpt") == hint
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="mode bits; Windows: test_winacl.py")
+def test_a_codex_that_others_can_change_is_named(tmp_path):
+    exe = tmp_path / ".local/bin/codex"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o777)
+    assert chatgpt.find_codex(None, env={}, home=tmp_path) != str(exe)
+    assert str(exe) in chatgpt.why_missing(None, env={}, home=tmp_path)
+    exe.unlink()
+    nowhere = chatgpt.why_missing(SimpleNamespace(codex_bin=str(exe)), env={}, home=tmp_path)
+    assert nowhere == chatgpt.INSTALL_HINT

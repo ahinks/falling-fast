@@ -66,7 +66,7 @@ def why(exc: Exception, vendor: str) -> str:
     if vendor in LOCAL:
         return "The server on your computer did not answer. Start it, and load the model."
     if vendor in ("chatgpt", "codex") and isinstance(exc, ProviderError):
-        return str(exc)[:200]  # says how to install Codex or sign in
+        return str(exc)[:500]  # says how to install Codex or sign in
     return "It could not be reached. Check the key and the internet connection."
 
 

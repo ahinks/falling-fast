@@ -585,7 +585,7 @@ Item {
         visible: scene.name === "settings" && scene.glassShown
         x: (parent.width - width) / 2
         y: 50
-        width: 560
+        width: 720
         height: parent.height - 110
         theme: looks
         scrolling: true

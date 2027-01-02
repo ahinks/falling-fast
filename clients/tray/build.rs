@@ -23,6 +23,7 @@ const QML: &[&str] = &[
     "qml/SayBubble.qml",
     "qml/Ink.qml",
     "qml/GlassButton.qml",
+    "qml/QuitButton.qml",
     "qml/GlassChoice.qml",
     "qml/GlassField.qml",
     "qml/GlassToggle.qml",

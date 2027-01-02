@@ -69,6 +69,8 @@ def test_a_program_others_can_replace_is_refused(tmp_path, monkeypatch, open_to_
         subprocess.run(["icacls", str(what), "/grant", "*S-1-1-0:(M)"], check=True, capture_output=True)
     found = None if open_to_all else str(exe)
     assert chatgpt.find_codex(None, env={}, home=tmp_path / "nobody") == found
+    if open_to_all:
+        assert str(exe) in chatgpt.why_missing(None, env={}, home=tmp_path / "nobody")
     assert chatgpt.find_codex(SimpleNamespace(codex_bin=str(exe)), env={}) == found
     # npm's codex.cmd is never picked: it would go through cmd.exe.
     (tmp_path / "npm").mkdir()
