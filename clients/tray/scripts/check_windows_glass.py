@@ -94,7 +94,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data:
             settings = Path(data, "FallingFast")
             settings.mkdir()
-            (settings / "tray.toml").write_text(f'provider = "{provider}"\n', "utf-8")
+            (settings / "tray.toml").write_text(f'provider = "{provider}"\nwelcomed = true\n', "utf-8")
             app = subprocess.Popen(
                 [exe, "--fake", "--bench"],
                 stdin=subprocess.PIPE,

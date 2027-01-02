@@ -127,6 +127,8 @@ Ubuntu 24.04 ships Qt 6.4. CI builds on Arch Linux and Windows
   `Overlay.qml` is the companion overlay: a click-through window per screen
   with `Drop.qml` (flight, motion states, number), `SayBubble.qml` and
   `Ink.qml`, and a window per `ConfirmPill.qml`, the only part that takes
-  input. `Render.qml` is the `--render` scene.
+  input. `GetStarted.qml` is the first start's page, in the Settings window's
+  place until it was seen (`welcomed` in `tray.toml`). `Render.qml` is the
+  `--render` scene.
 
 Ported code from Airglide keeps its MIT notice in `THIRD_PARTY_NOTICES.md`.

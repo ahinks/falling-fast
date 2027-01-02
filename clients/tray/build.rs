@@ -32,6 +32,7 @@ const QML: &[&str] = &[
     "qml/SetupCheck.qml",
     "qml/OtherAis.qml",
     "qml/SettingsWindow.qml",
+    "qml/GetStarted.qml",
     "qml/Activity.qml",
     "qml/LocalEngines.qml",
 ];

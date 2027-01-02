@@ -27,6 +27,12 @@ Window {
     readonly property bool acting: overlayView.acting || false
     // Some assistant has a task, which quitting stops.
     readonly property bool busy: popover.cards.some(c => c.busy)
+    // The practice run from Get started: its result is shown, not only its moves.
+    property bool firstTry: false
+    onBusyChanged: if (!busy && firstTry) {
+        firstTry = false;
+        open("");
+    }
     // A question's pill ran out: it waits in the popover.
     readonly property bool asking: (overlayView.pills || []).some(p => p.waiting)
 
@@ -89,7 +95,7 @@ Window {
         // A missing key: Settings opens with the plain message.
         onSettingsNeeded: {
             if (desktop.keysSettled)
-                settingsWindow.open();
+                settingsWindow.openFirst();
             else
                 settingsWindow.wanted = true;
         }
@@ -117,7 +123,7 @@ Window {
         // A tap then hands the keyboard to the lowest-numbered pill.
         pillFloating: overlay.pillShowing
         onKeysSettledChanged: if (keysSettled && settingsWindow.wanted)
-            settingsWindow.open()
+            settingsWindow.openFirst()
         onTalkTapped: token => popoverWindow.toggle(token)
         onPillFocusRequested: token => {
             if (!overlay.focusLowestPill(token))
@@ -325,22 +331,64 @@ Window {
     // exists only while it is open, so a key typed in it is gone with it.
     Window {
         id: settingsWindow
-        title: "Falling Fast Settings"
+        title: started ? "Get started with Falling Fast" : "Falling Fast Settings"
         visible: false
         color: "transparent"
         flags: Qt.Window | Qt.FramelessWindowHint
         property string blurKind: "TintOnly"
         // To open once the desktop's question about the keys is answered.
         property bool wanted: false
-        readonly property real panelWidth: 720
-        readonly property real panelHeight: Math.min(700, Math.max(420, Screen.desktopAvailableHeight - settingsTheme.shadowMargins[1] - settingsTheme.shadowMargins[3] - 40))
+        // The Get started page is shown in place of Settings.
+        property bool started: false
+        readonly property real roomHigh: Math.min(700, Math.max(420, Screen.desktopAvailableHeight - settingsTheme.shadowMargins[1] - settingsTheme.shadowMargins[3] - 40))
+        readonly property real panelWidth: started ? 560 : 720
+        readonly property real panelHeight: Math.min(roomHigh, (settingsPage.item as GetStarted)?.implicitHeight ?? roomHigh)
         width: panelWidth + settingsTheme.shadowMargins[0] + settingsTheme.shadowMargins[2]
         height: panelHeight + settingsTheme.shadowMargins[1] + settingsTheme.shadowMargins[3]
 
         function open() {
+            openPage(false);
+        }
+
+        // By itself: a key is missing, or this is the first start. Get
+        // started, until it was seen once.
+        function openFirst() {
+            if (!visible)
+                openPage(!backend.welcomed);
+        }
+
+        function openStart() {
+            openPage(true);
+        }
+
+        function openPage(start: bool) {
             wanted = false;
+            commit();
+            started = start;
             popoverWindow.hide();
             desktop.activate(settingsWindow, "");
+        }
+
+        // What was typed is saved, whichever way the page goes.
+        function commit() {
+            (settingsPage.item as SettingsWindow)?.commit();
+            (settingsPage.item as GetStarted)?.commit();
+        }
+
+        // Finished or skipped: it does not open by itself again.
+        function seen() {
+            if (started && !backend.welcomed)
+                backend.settingsSet("welcomed", "true");
+        }
+
+        function tryTask(mode: string, text: string) {
+            seen();
+            backend.setMode(mode);
+            // Before this one goes: a popover that loses the focus closes.
+            popoverWindow.open("");
+            hide();
+            popoverWindow.firstTry = mode === "dry-run";
+            backend.submit(text);
         }
 
         function applyBlur() {
@@ -357,8 +405,14 @@ Window {
             }
         }
         onHeightChanged: applyBlur()
+        onWidthChanged: applyBlur()
+        onActiveChanged: if (active)
+            (settingsPage.item as GetStarted)?.cameBack()
         // Closed by the window manager: what was typed is still saved.
-        onClosing: (settingsPage.item as SettingsWindow)?.commit()
+        onClosing: {
+            commit();
+            seen();
+        }
 
         Loader {
             id: settingsPage
@@ -369,8 +423,46 @@ Window {
             width: settingsWindow.panelWidth
             height: settingsWindow.panelHeight
             active: settingsWindow.visible
+            // Keys go to the page (Escape closes it).
+            focus: true
 
-            sourceComponent: SettingsWindow {
+            sourceComponent: settingsWindow.started ? startPage : allSettings
+        }
+
+        Component {
+            id: startPage
+
+            GetStarted {
+                focus: true
+                theme: settingsTheme
+                stopKey: desktop.stopKey
+                view: JSON.parse(backend.settingsView || "{}")
+                onChanged: (field, value) => backend.settingsSet(field, value)
+                onKeySaved: key => backend.saveKey("provider", key)
+                onKeyRemoved: backend.removeKey("provider")
+                onCheckRequested: backend.checkSetup()
+                onCopyRequested: kind => backend.copyText(kind)
+                onLinkRequested: url => Qt.openUrlExternally(url)
+                onBrowserSetupRequested: backend.browserSetup()
+                onBrowserLookRequested: backend.lookForBrowser()
+                onBrowserStoreRequested: name => backend.addToBrowser(name)
+                onTryRequested: (mode, text) => settingsWindow.tryTask(mode, text)
+                onSettingsRequested: {
+                    settingsWindow.seen();
+                    settingsWindow.open();
+                }
+                onCloseRequested: {
+                    settingsWindow.seen();
+                    settingsWindow.hide();
+                }
+                onMoveRequested: settingsWindow.startSystemMove()
+            }
+        }
+
+        Component {
+            id: allSettings
+
+            SettingsWindow {
                 focus: true
                 theme: settingsTheme
                 stopKey: desktop.stopKey
@@ -391,6 +483,7 @@ Window {
                 onBrowserLookRequested: backend.lookForBrowser()
                 onBrowserStoreRequested: name => backend.addToBrowser(name)
                 onSetupCheckRequested: backend.checkSetup()
+                onStartRequested: settingsWindow.openStart()
                 busy: popoverWindow.busy
                 onQuitRequested: Qt.quit()
                 onCloseRequested: settingsWindow.hide()
@@ -446,6 +539,13 @@ Window {
         backend.setScreens(overlay.screensJson, Qt.platform.pluginName);
         backend.start();
         desktop.startHotkeys();
+        // The first start. The desktop may have a question of its own first.
+        if (!backend.welcomed) {
+            if (desktop.keysSettled)
+                settingsWindow.openFirst();
+            else
+                settingsWindow.wanted = true;
+        }
     }
 
     Connections {

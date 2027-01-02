@@ -16,6 +16,7 @@ screen, so nothing below counts as working until someone has ticked it.
 ## 1. Start and look (10 minutes)
 
 - [ ] Open **Falling Fast** from the app menu. Expect: a tray icon, no terminal or console window.
+- [ ] The very first start. Expect: **Get started** opens by itself. Skip it, quit and start again: it stays away, and Settings, Is it ready?, **Get started** brings it back.
 - [ ] Click the tray icon, then click it again. Expect: the popover opens, then closes and stays closed.
 - [ ] Right click the tray icon. Expect: the menu, with Quit. Quit also ends the brain (`ss -ltn | grep 8765` shows nothing).
 - [ ] Put a busy photo behind the popover. Expect: every word is easy to read. Plasma blurs behind the glass; on Windows the glass is nearly solid, with a soft shadow and no box around it.

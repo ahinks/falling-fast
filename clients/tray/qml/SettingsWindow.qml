@@ -35,6 +35,7 @@ Item {
     signal browserLookRequested
     signal browserStoreRequested(string name)
     signal setupCheckRequested
+    signal startRequested
     // What it learned: `what` is "on", "auto", "name" or "remove"; `id` is
     // empty for all of it.
     signal learnedEdited(string id, string what, string value)
@@ -292,6 +293,10 @@ Item {
                     settings.setupCheckRequested();
                 }
                 onShowRequested: section => settings.show(section)
+                onStartRequested: {
+                    settings.commit();
+                    settings.startRequested();
+                }
             }
 
             // ---------------------------------------------------------- Models

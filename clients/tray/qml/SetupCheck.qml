@@ -13,6 +13,7 @@ Rectangle {
     property var setup: ({})
 
     signal checkRequested
+    signal startRequested
     // The section that fixes a row: "models", "engines", "browser" or "ais".
     signal showRequested(string section)
 
@@ -115,6 +116,14 @@ Rectangle {
                 label: check.setup.working ? "Checking" : "Check now"
                 enabled: !(check.setup.working || false)
                 onClicked: check.checkRequested()
+            }
+
+            GlassButton {
+                objectName: "showStart"
+                theme: check.theme
+                label: "Get started"
+                Accessible.name: "Open the Get started page"
+                onClicked: check.startRequested()
             }
 
             Text {

@@ -1,4 +1,4 @@
-// `fallingfast-tray --render <popover|activity|settings|overlay> <light|dark> <background.png>
+// `fallingfast-tray --render <popover|activity|settings|start|overlay> <light|dark> <background.png>
 // <out.png> [peak] [blur]`: the popover, the Settings window (every section
 // open), or the overlay's pieces (drops in
 // three states with labels and bubbles, a confirm pill, ink), over a
@@ -23,8 +23,10 @@ Window {
     color: "black"
     readonly property bool overlay: component === "overlay"
     readonly property bool settings: component === "settings"
-    width: overlay ? 720 : (settings ? 720 + 2 * 80 : 392 + 2 * 80)
-    height: overlay ? 500 : (settings ? settingsPanel.implicitHeight + 40 + 120 : popover.implicitHeight + 40 + 120)
+    readonly property bool start: component === "start"
+    readonly property Item panel: settings ? settingsPanel : start ? startPanel : popover
+    width: overlay ? 720 : panel.width + 2 * 80
+    height: overlay ? 500 : panel.implicitHeight + 40 + 120
 
     Image {
         anchors.fill: parent
@@ -46,7 +48,7 @@ Window {
     // Every kind of text the popover shows, in every tone a card takes.
     Popover {
         id: popover
-        visible: !scene.overlay && !scene.settings
+        visible: !scene.overlay && !scene.settings && !scene.start
         x: 80
         y: 40
         width: 392
@@ -159,6 +161,38 @@ Window {
                 saved: "Saved as Documents/Falling Fast/Rename the photos.txt"
             }
         ]
+    }
+
+    // Get started, at its last step: the others are done.
+    GetStarted {
+        id: startPanel
+        visible: scene.start
+        x: 80
+        y: 40
+        width: 560
+        height: implicitHeight
+        theme: looks
+        scrolling: false
+        step: 3
+        view: ({
+                providers: [],
+                provider: "ChatGPT plan",
+                ptt_key: "Ctrl+Space",
+                message: "Settings could not be read.",
+                setup: {
+                    took: "1.1 s",
+                    rows: [
+                        {
+                            id: "model",
+                            state: "ready",
+                            text: ""
+                        }
+                    ]
+                },
+                browser: {
+                    connected: 1
+                }
+            })
     }
 
     // Settings with every kind of text it shows: a remote server's warning,

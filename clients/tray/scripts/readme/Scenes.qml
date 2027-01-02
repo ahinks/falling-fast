@@ -27,6 +27,7 @@ Item {
             "confirm": [1200, 640],
             "activity": [900, 600],
             "settings": [900, 1000],
+            "start": [900, 720],
             "looks": [1600, 880],
             "how-it-works": [1600, 860]
         })
@@ -578,6 +579,34 @@ Item {
         activityExpanded: true
         activity: scene.usage
         cards: [scene.threeCards[2]]
+    }
+
+    // Get started, with the AI still to come.
+    GetStarted {
+        visible: scene.name === "start" && scene.glassShown
+        x: (parent.width - width) / 2
+        y: 50
+        width: 560
+        height: implicitHeight
+        theme: looks
+        scrolling: false
+        windows: true
+        view: ({
+                provider: "ChatGPT plan",
+                codex_install: "irm https://chatgpt.com/codex/install.ps1 | iex",
+                setup: {
+                    why: "Codex is not installed for this Windows account.",
+                    rows: [
+                        {
+                            id: "model",
+                            state: "todo"
+                        }
+                    ]
+                },
+                browser: {
+                    connected: 0
+                }
+            })
     }
 
     // 5. Settings

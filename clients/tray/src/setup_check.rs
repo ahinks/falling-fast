@@ -218,7 +218,16 @@ impl SetupCheck {
                 "ais",
             )),
         }
-        json!({"working": self.working, "error": self.error, "rows": rows})
+        let took = match &self.model {
+            Some((spec, tried)) if spec == facts.spec && tried.ok => format!("{:.1} s", (tried.ms / 1000.0).max(0.1)),
+            _ => String::new(),
+        };
+        // Without the model's name in front: Get started has one thing to say.
+        let why = match &self.model {
+            Some((spec, tried)) if spec == facts.spec && !tried.ok => tried.text.as_str(),
+            _ => "",
+        };
+        json!({"working": self.working, "error": self.error, "rows": rows, "took": took, "why": why})
     }
 
     fn model_row(&self, facts: &Facts, row: &dyn Fn(&str, &str, &str, String, &str) -> Value) -> Value {
@@ -288,6 +297,8 @@ mod tests {
             "one at a time"
         );
         check.done(outcome("openrouter:haiku", GOOD));
+        assert_eq!(check.view(&facts())["took"], "0.8 s");
+        assert_eq!(check.view(&facts())["why"], "");
         let view = check.view(&facts());
         assert_eq!(view["working"], false);
         assert_eq!(

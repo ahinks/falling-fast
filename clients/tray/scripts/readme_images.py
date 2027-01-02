@@ -38,6 +38,7 @@ SCENES = {
     "confirm": ("light", "dark"),
     "activity": ("light", "dark"),
     "settings": ("light", "dark"),
+    "start": ("light", "dark"),
     "looks": ("both",),
     "how-it-works": ("light", "dark"),
 }

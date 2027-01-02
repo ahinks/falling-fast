@@ -136,5 +136,7 @@ QtObject {
     // A card's number, as on its drop.
     readonly property color badge: smoked ? "#7c3aed" : "#6d28d9"
     readonly property color badgeText: "#ffffff"
+    // A finished step's tick, with badgeText on it.
+    readonly property color done: "#15803d"
     readonly property color stopDot: smoked ? "#ff5a7e" : "#e0446a"
 }

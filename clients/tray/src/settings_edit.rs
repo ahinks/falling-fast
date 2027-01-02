@@ -251,6 +251,8 @@ impl SettingsController {
             "start_at_login": s.start_at_login,
             "shake_to_open": s.shake_to_open,
             "tell_me": s.tell_me,
+            "codex_install": CODEX_INSTALL,
+            "pull_command": pull_command(s).unwrap_or_default(),
             "drive_consent": s.drive_consent,
             "drive_platform": drive_platform,
             "banner": self.banner(s),
@@ -418,6 +420,7 @@ impl SettingsController {
             "wake_phrase" => s.wake_phrase = on(),
             "shake_to_open" => s.shake_to_open = on(),
             "tell_me" => s.tell_me = on(),
+            "welcomed" => s.welcomed = on(),
             "confirmations" => s.confirmations = on(),
             "hard_blocks" => s.hard_blocks = on(),
             "codex_fast" => s.codex_fast = on(),
@@ -626,8 +629,13 @@ impl SettingsController {
     /// The text a Copy button puts on the clipboard (`claude-code`, `codex`,
     /// `cursor`, `hermes`, `mcp-url`, `mcp-header`). The token is read from the keyring
     /// here, for this one copy, and goes to the clipboard and nowhere else.
-    pub fn copy_text(&self, kind: &str) -> Result<String, String> {
+    /// `codex-install` and `codex-login` are OpenAI's own commands for the
+    /// ChatGPT plan; `pull` downloads the chosen local model.
+    pub fn copy_text(&self, s: &Settings, kind: &str) -> Result<String, String> {
         match kind {
+            "codex-install" => Ok(CODEX_INSTALL.into()),
+            "codex-login" => Ok("codex login".into()),
+            "pull" => pull_command(s).ok_or_else(|| "There is nothing to copy there.".into()),
             "claude-code" => Ok(mcp_server::snippet(McpClient::ClaudeCode, &self.fallingfast)),
             "codex" => Ok(mcp_server::snippet(McpClient::Codex, &self.fallingfast)),
             "cursor" => Ok(mcp_server::snippet(McpClient::Cursor, &self.fallingfast)),
@@ -867,6 +875,22 @@ pub fn read_keys(secrets: &Secrets, accounts: &[String]) -> (Vec<(String, bool)>
     (flags, error)
 }
 
+/// As OpenAI's page for Codex gives it. Windows: no Node.js needed.
+#[cfg(windows)]
+const CODEX_INSTALL: &str = "irm https://chatgpt.com/codex/install.ps1 | iex";
+#[cfg(not(windows))]
+const CODEX_INSTALL: &str = "npm install -g @openai/codex";
+
+/// What downloads the chosen local model; None when it is not Ollama's, or has
+/// a name that would mean more than a name in a terminal.
+fn pull_command(s: &Settings) -> Option<String> {
+    let spec = settings::spec(s);
+    let model = spec.strip_prefix("ollama:")?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._:/-".contains(c);
+    (model.starts_with(|c: char| c.is_ascii_alphanumeric()) && model.chars().all(plain))
+        .then(|| format!("ollama pull {model}"))
+}
+
 /// How long a copied secret may stay on the clipboard (0: as long as it is
 /// there; only the token's header is a secret).
 pub fn clipboard_clear_ms(kind: &str) -> i32 {
@@ -1029,7 +1053,7 @@ mod tests {
         assert_eq!(c.view(&s, true)["pointer"]["servers"][0]["key_saved"], true);
         // Copying is the one way the token leaves, and only when asked.
         assert_eq!(
-            c.copy_text("mcp-header").unwrap(),
+            c.copy_text(&Settings::default(), "mcp-header").unwrap(),
             format!("Authorization: Bearer {token}")
         );
     }
@@ -1365,7 +1389,7 @@ mod tests {
     fn the_start_makes_a_token_in_the_keyring_and_a_new_one_replaces_it() {
         let secrets = Secrets::in_memory();
         let mut c = SettingsController::new(secrets.clone()).with_mcp("/nonexistent/fallingfast".into(), 1);
-        assert!(c.copy_text("mcp-header").is_err(), "no token yet");
+        assert!(c.copy_text(&Settings::default(), "mcp-header").is_err(), "no token yet");
         let _ = c.mcp_job(false).run(); // fails to start, after making the token
         let first = secrets.get(mcp_server::TOKEN_ACCOUNT).unwrap().unwrap();
         assert_eq!(first.len(), 64);
@@ -1383,21 +1407,70 @@ mod tests {
     fn copy_texts_name_the_installed_command() {
         let c = SettingsController::new(Secrets::in_memory()).with_mcp("/usr/bin/fallingfast".into(), 8766);
         assert_eq!(
-            c.copy_text("claude-code").unwrap(),
+            c.copy_text(&Settings::default(), "claude-code").unwrap(),
             "claude mcp add --scope user fallingfast -- /usr/bin/fallingfast mcp"
         );
         assert!(
-            c.copy_text("codex")
+            c.copy_text(&Settings::default(), "codex")
                 .unwrap()
                 .contains("command = \"/usr/bin/fallingfast\"")
         );
         assert!(
-            c.copy_text("cursor")
+            c.copy_text(&Settings::default(), "cursor")
                 .unwrap()
                 .contains("\"command\": \"/usr/bin/fallingfast\"")
         );
-        assert_eq!(c.copy_text("mcp-url").unwrap(), "http://127.0.0.1:8766/mcp");
-        assert!(c.copy_text("else").is_err());
+        assert_eq!(
+            c.copy_text(&Settings::default(), "mcp-url").unwrap(),
+            "http://127.0.0.1:8766/mcp"
+        );
+        assert!(c.copy_text(&Settings::default(), "else").is_err());
+    }
+
+    #[test]
+    fn get_started_copies_a_command_that_fits_this_computer() {
+        let (mut c, mut s) = controller();
+        let install = c.copy_text(&s, "codex-install").unwrap();
+        assert_eq!(
+            install,
+            if cfg!(windows) {
+                "irm https://chatgpt.com/codex/install.ps1 | iex"
+            } else {
+                "npm install -g @openai/codex"
+            }
+        );
+        assert_eq!(c.view(&s, true)["codex_install"], install);
+        assert_eq!(c.copy_text(&s, "codex-login").unwrap(), "codex login");
+        // Only a model Ollama has can be pulled.
+        assert!(c.copy_text(&s, "pull").is_err());
+        assert_eq!(c.view(&s, true)["pull_command"], "");
+        c.apply(&mut s, "provider", "Local").unwrap();
+        assert_eq!(c.copy_text(&s, "pull").unwrap(), "ollama pull qwen3-vl:4b-instruct");
+        c.apply(&mut s, "model", "hf.co/org/some-model:Q4_K_M").unwrap();
+        assert_eq!(
+            c.view(&s, true)["pull_command"],
+            "ollama pull hf.co/org/some-model:Q4_K_M"
+        );
+        for odd in ["a; rm -rf ~", "a b", "--help", "a$(b)", "a|b", "a`b`"] {
+            c.apply(&mut s, "model", odd).unwrap();
+            assert!(c.copy_text(&s, "pull").is_err(), "{odd}");
+        }
+        c.apply(&mut s, "model", "").unwrap();
+        c.apply(&mut s, "local.vendor", "lmstudio").unwrap();
+        assert!(c.copy_text(&s, "pull").is_err());
+    }
+
+    #[test]
+    fn get_started_is_shown_until_it_was_seen_and_that_restarts_nothing() {
+        let (mut c, mut s) = controller();
+        assert!(!s.welcomed);
+        let older: Settings = toml::from_str("provider = \"OpenAI\"\n").unwrap();
+        assert!(!older.welcomed, "an older file shows it once");
+        let before = s.clone();
+        c.apply(&mut s, "welcomed", "true").unwrap();
+        assert!(s.welcomed && !brain_differs(&before, &s));
+        let kept: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+        assert!(kept.welcomed);
     }
 
     #[test]

@@ -105,6 +105,8 @@ pub struct Settings {
     pub shake_to_open: bool,
     /// A notification when a task ends or waits for an answer.
     pub tell_me: bool,
+    /// The Get started page was seen: it opens by itself until then.
+    pub welcomed: bool,
     pub drive_consent: bool,
     pub local: LocalServer,
     pub pointer: PointerMode,
@@ -140,6 +142,7 @@ impl Default for Settings {
             wake_phrase: false,
             shake_to_open: false,
             tell_me: true,
+            welcomed: false,
             look: Look::default(),
             speak_replies: true,
             drive_consent: false,

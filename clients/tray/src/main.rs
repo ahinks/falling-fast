@@ -9,7 +9,7 @@
 //!
 //! `--self-test` loads the UI offscreen (no brain, no global keys), checks
 //! the desktop's answers, prints `ok` and exits; `--version`
-//! prints the version; `--render <popover|activity|settings|overlay> <light|dark>
+//! prints the version; `--render <popover|activity|settings|start|overlay> <light|dark>
 //! <background.png> <out.png> [peak] [blur]` renders the popover, the Settings window or the
 //! overlay's drops, pill, bubbles and ink, offscreen in one look, with
 //! the sheen at its peak everywhere and the floor for a blurred desktop when
@@ -173,8 +173,7 @@ fn main() -> ExitCode {
 }
 
 fn render_args(args: &[String]) -> Result<Render, String> {
-    const USAGE: &str =
-        "usage: --render <popover|activity|settings|overlay> <light|dark> <background.png> <out.png> [peak] [blur]";
+    const USAGE: &str = "usage: --render <popover|activity|settings|start|overlay> <light|dark> <background.png> <out.png> [peak] [blur]";
     let [component, look, background, out, options @ ..] = args else {
         return Err(USAGE.into());
     };
@@ -187,6 +186,7 @@ fn render_args(args: &[String]) -> Result<Render, String> {
         "popover" => "popover",
         "activity" => "activity",
         "settings" => "settings",
+        "start" => "start",
         "overlay" => "overlay",
         _ => return Err(USAGE.into()),
     };

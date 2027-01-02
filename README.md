@@ -67,11 +67,21 @@ It installs about 180 MB, most of it its own copy of Python. [Package details](c
 ## First five minutes
 
 1. Open **Falling Fast** from the app menu. A purple drop appears in the tray.
-2. Settings opens by itself. Pick a model and paste its key, or pick a model that runs on your own computer.
-3. Press **Check now** at the top of Settings. It tries your model, your browser, your voice and your pointer, says what is ready, and takes you to what is not.
-4. Tap **Ctrl+Space** and type `scroll down`. You are in **Dry run**: it shows what it would do and clicks nothing.
+2. **Get started** opens by itself, the first time. Pick your AI: a ChatGPT plan, an API key, or a model on this computer. What is missing comes with the command that installs it.
+3. Connect your browser there, or leave it for later.
+4. Press **Practice: scroll down**. You are in **Dry run**: it shows what it would do and clicks nothing.
 5. Hold **Ctrl+Space** and say something harder, like "find the invoice from March and open it".
 6. When you trust it, switch to **Background**.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/falling-fast-start-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/falling-fast-start-light.png">
+    <img src="assets/falling-fast-start-light.png" alt="The Get started page: pick your AI, connect your browser, try a first task. Codex is missing, so it shows the command that installs it." width="620">
+  </picture>
+</p>
+
+You can skip that page at any point. It is back under **Settings, Is it ready?, Get started**. **Check now** beside it tries your model, browser, voice and pointer at once.
 
 Everything else is at the bottom of that small window: **Activity**, **Settings** and **Quit**. A right-click on the drop has the same, and Settings has a list of its sections at the side. If a task is running, Quit says so first.
 

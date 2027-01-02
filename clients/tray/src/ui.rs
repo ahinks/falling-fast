@@ -2130,6 +2130,8 @@ pub mod qobject {
         #[qproperty(bool, sees_screen, READ, NOTIFY)]
         /// Settings: shaking the mouse opens the popover (never on Wayland).
         #[qproperty(bool, shake_to_open, READ, NOTIFY)]
+        /// The Get started page was seen (or this is the benchmark).
+        #[qproperty(bool, welcomed, READ, NOTIFY)]
         type AssistantsModel = super::AssistantsModelRust;
 
         /// Start the brain and the first assistant (once).
@@ -2419,6 +2421,7 @@ pub struct AssistantsModelRust {
     part_marked: bool,
     sees_screen: bool,
     shake_to_open: bool,
+    welcomed: bool,
     shake: Shake,
     ui: Option<Assistants>,
     /// From the start: applies changed Settings, lists apps.
@@ -2536,6 +2539,7 @@ impl Default for AssistantsModelRust {
             part_marked: false,
             sees_screen: false,
             shake_to_open: false,
+            welcomed: settings.welcomed || crate::bench::on(),
             shake: Shake::default(),
             ui: None,
             settings_changed: None,
@@ -3021,6 +3025,11 @@ impl qobject::AssistantsModel {
             self.as_mut().rust_mut().drive_consent = settings.drive_consent;
             self.as_mut().drive_consent_changed();
         }
+        let welcomed = settings.welcomed || crate::bench::on();
+        if self.welcomed != welcomed {
+            self.as_mut().rust_mut().welcomed = welcomed;
+            self.as_mut().welcomed_changed();
+        }
         let seconds = settings.confirm_countdown();
         if self.confirm_seconds != seconds {
             self.as_mut().rust_mut().confirm_seconds = seconds;
@@ -3276,7 +3285,7 @@ impl qobject::AssistantsModel {
     }
 
     fn copy_text(mut self: Pin<&mut Self>, kind: &QString) {
-        match self.controller.copy_text(&kind.to_string()) {
+        match self.controller.copy_text(&self.settings, &kind.to_string()) {
             Ok(text) => {
                 let kind = kind.to_string();
                 crate::app::copy_to_clipboard(&QString::from(text.as_str()), settings_edit::clipboard_clear_ms(&kind));
